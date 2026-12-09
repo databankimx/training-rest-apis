@@ -1,0 +1,7 @@
+{
+  "title": "Collections and Single Items",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Build the collection URL and the single-item URL for a resource, and explain why collections use plural nouns.",
+  "prerequisites": ["Resources Are Nouns"]
+}
