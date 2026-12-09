@@ -1,0 +1,7 @@
+{
+  "title": "POST Creates or Acts",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Use POST to create a quote and to calculate a payment, and explain why POST is not safe to repeat.",
+  "prerequisites": ["GET Reads"]
+}

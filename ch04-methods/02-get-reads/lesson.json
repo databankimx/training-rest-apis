@@ -1,0 +1,7 @@
+{
+  "title": "GET Reads",
+  "runtime": "none",
+  "minutes": 4,
+  "objective": "Use GET to read a ping, a quote, and a schedule, and explain why GET has no body.",
+  "prerequisites": ["Methods as Verbs"]
+}
