@@ -1,0 +1,7 @@
+{
+  "title": "Summary: Bodies and Errors",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Recall which methods carry bodies, the order of the body checks, and how the Errors array is filled.",
+  "prerequisites": ["The Errors Array"]
+}

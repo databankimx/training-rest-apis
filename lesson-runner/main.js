@@ -33,7 +33,7 @@ const { syntaxCommand, parseDiagnostics, outputMatches } = require('./core/check
 const { testCommandFor, parseTestResults, summarizeTests, TEST_FILE_NAMES, prettifyXml } = require('./core/tests');
 const { FILE_TYPE_KEY, USER_CHOICE_KEY, commandForFile, parseRegistryValue } = require('./core/editor');
 const { libraryFileName, libraryFilePath, markLine } = require('./core/library');
-const { LANGUAGES, OUTPUT_SKIP_FOLDERS: OUTPUT_SKIP_FOLDER_NAMES, DATA_FOLDER, inCourse } = require('./core/layout');
+const { LANGUAGES, OUTPUT_SKIP_FOLDERS: OUTPUT_SKIP_FOLDER_NAMES, DATA_FOLDER, EXAMPLE_FILES, inCourse } = require('./core/layout');
 const { changedLines } = require('./core/diff');
 const { isGatedStep } = require('./core/gating');
 const { sampleFileNames, dataFilesMentioned } = require('./core/data-files');
@@ -94,10 +94,24 @@ function codeFiles(item, prefix) {
   return files;
 }
 
-// The examples in a step's lesson text, as the code for each language. Null when the lesson has none.
+// The code a reading step's Source pane shows and runs, for each language: the step's sample file, found from its chapter
+// and step folder names. A step with no sample files uses the examples in its lesson text instead. Null when it has neither.
 function exampleSource(item) {
+  const fromFiles = sampleFiles(item);
+  if (fromFiles) return fromFiles;
   if (!fs.existsSync(item.markdownPath)) return null;
   return sourceFromExamples(fs.readFileSync(item.markdownPath, 'utf8'));
+}
+
+function sampleFiles(item) {
+  const step = path.basename(item.dir);
+  const chapter = path.basename(path.dirname(item.dir));
+  const files = {};
+  for (const language of LANGUAGES) {
+    const file = inCourse(courseRoot, EXAMPLE_FILES[language](chapter, step));
+    if (fs.existsSync(file)) files[language] = fs.readFileSync(file, 'utf8');
+  }
+  return Object.keys(files).length > 0 ? files : null;
 }
 
 // The languages a step's Source pane can run: its own list, or the languages of its examples. A chapter has none.

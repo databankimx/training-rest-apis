@@ -1,0 +1,8 @@
+{
+  "name": "loan-calculator-samples",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "decimal.js": "10.6.0"
+  }
+}

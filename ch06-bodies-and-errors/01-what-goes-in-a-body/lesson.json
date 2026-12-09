@@ -1,0 +1,7 @@
+{
+  "title": "What Goes in a Body",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Name which methods send a body and which responses carry one, and connect the body to its Content-Type header.",
+  "prerequisites": ["5. Status Codes"]
+}

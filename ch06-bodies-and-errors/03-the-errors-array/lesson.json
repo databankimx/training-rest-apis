@@ -1,0 +1,7 @@
+{
+  "title": "The Errors Array",
+  "runtime": "none",
+  "minutes": 6,
+  "objective": "Read an Errors array with several problems in it, and explain why messages are sentences and every problem is reported.",
+  "prerequisites": ["Checking the Body"]
+}

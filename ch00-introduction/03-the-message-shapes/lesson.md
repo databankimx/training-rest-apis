@@ -61,3 +61,80 @@ A loan request inherits from the request base and adds the three loan terms. The
     "TermMonths": 12
 }
 ```
+
+## Try it
+
+Build the loan request from the example above, and print it as JSON. Notice the PascalCase names on the wire, even though each language writes its own properties in its own style.
+
+~~~examples readonly
+```csharp
+using System.Text.Json;
+using LoanCalculator;
+
+var request = new LoanRequest { RequestId = "123ABC", Amount = 10000m, AnnualRate = 0.06m, TermMonths = 12 };
+Console.WriteLine(JsonSerializer.Serialize(request));
+```
+```python
+from decimal import Decimal
+from loancalculator.shapes import LoanRequest, to_json
+
+request = LoanRequest(request_id="123ABC", amount=Decimal("10000"), annual_rate=Decimal("0.06"), term_months=12)
+print(to_json(request))
+```
+```javascript
+import { toJson } from './loancalculator/shapes.js';
+
+const request = { requestId: '123ABC', amount: 10000, annualRate: 0.06, termMonths: 12 };
+console.log(toJson(request));
+```
+~~~
+
+## The library code behind these calls
+
+The examples above call the library. Here is the code that runs inside those calls, in each language.
+
+~~~examples readonly
+```csharp
+// From samples/csharp/LoanCalculator/Shapes.cs
+public record RequestBase
+{
+    public required string RequestId { get; init; }
+}
+
+public record LoanRequest : RequestBase
+{
+    public required decimal Amount { get; init; }
+    public required decimal AnnualRate { get; init; }
+    public required int TermMonths { get; init; }
+}
+```
+```python
+# From samples/python/loancalculator/shapes.py
+@dataclass(kw_only=True)
+class RequestBase:
+    request_id: str
+
+
+@dataclass(kw_only=True)
+class LoanRequest(RequestBase):
+    amount: Decimal
+    annual_rate: Decimal
+    term_months: int
+```
+```javascript
+// From samples/javascript/loancalculator/shapes.js
+export function toWire(object) {
+  const wire = {};
+  for (const [name, value] of Object.entries(object)) {
+    if (value === undefined || value === null) continue;
+    const wireName = name.charAt(0).toUpperCase() + name.slice(1);
+    wire[wireName] = Decimal.isDecimal(value) ? value.toNumber() : value;
+  }
+  return wire;
+}
+
+export function toJson(object) {
+  return JSON.stringify(toWire(object));
+}
+```
+~~~

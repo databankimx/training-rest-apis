@@ -378,3 +378,6 @@ Thumbs.db
 
 # Tutorial working folders (not published)
 resources/
+
+# Keep the Python launch configuration for the examples
+!samples/python/.vscode/

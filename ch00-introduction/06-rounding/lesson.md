@@ -27,3 +27,52 @@ This is where learners get caught, so read this part twice. Each language has it
 * JavaScript's `Math.round` rounds halves upward, but floating-point arithmetic can still move a value across a halfway point, so it can't be trusted for money without care.
 
 Every sample in this tutorial names its rounding mode in the call, so the rule is written down in the code and not hidden in a default. If you copy a formula from one language to another without checking the rounding, the numbers can change by a cent, and a cent is enough to make two platforms disagree.
+
+## Try it
+
+Each platform's default rounding gives a different answer for a halfway value. The first line in each block uses the default, and the second uses the rule the spec requires. Run them and compare.
+
+~~~examples readonly
+```csharp
+using LoanCalculator;
+
+Console.WriteLine(Payment.RoundToCents(0.125m));    // 0.13: half away from zero
+Console.WriteLine(Payment.RoundToCents(1.005m));    // 1.01: decimal keeps 1.005 exact
+```
+```python
+from decimal import Decimal
+from loancalculator.payment import round_to_cents
+
+print(round_to_cents(Decimal("0.125")))             # 0.13: half away from zero
+print(round_to_cents(Decimal("1.005")))             # 1.01: Decimal keeps 1.005 exact
+```
+```javascript
+import { roundToCents } from './loancalculator/payment.js';
+
+console.log(roundToCents('0.125').toFixed(2));      // 0.13: half away from zero
+console.log(roundToCents('1.005').toFixed(2));      // 1.01: decimal.js keeps 1.005 exact
+```
+~~~
+
+## The library code behind these calls
+
+The examples above call the library. Here is the code that runs inside those calls, in each language.
+
+~~~examples readonly
+```csharp
+// From samples/csharp/LoanCalculator/Payment.cs
+    public static decimal RoundToCents(decimal value) =>
+        Math.Round(value, 2, MidpointRounding.AwayFromZero);
+```
+```python
+# From samples/python/loancalculator/payment.py
+def round_to_cents(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+```
+```javascript
+// From samples/javascript/loancalculator/payment.js
+export function roundToCents(value) {
+  return D(value).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+}
+```
+~~~
