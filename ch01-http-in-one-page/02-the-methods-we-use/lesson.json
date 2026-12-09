@@ -1,0 +1,7 @@
+{
+  "title": "The Methods We Use",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Match GET, POST, and DELETE to the calculator endpoints that use them.",
+  "prerequisites": ["What a Request and a Response Are"]
+}

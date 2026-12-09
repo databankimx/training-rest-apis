@@ -47,3 +47,8 @@ test('the renderer without a highlighter still renders plain code blocks', () =>
   const html = md.render('```python\nprint(1)\n```\n');
   assert.match(html, /<pre><code class="language-python">print\(1\)/);
 });
+
+test('PowerShell blocks are colored, under pwsh or powershell', () => {
+  assert.match(highlightCode('Invoke-RestMethod -Uri http://localhost:5000/ping', 'pwsh'), /hljs-/);
+  assert.match(highlightCode('Invoke-RestMethod -Uri http://localhost:5000/ping', 'powershell'), /hljs-/);
+});

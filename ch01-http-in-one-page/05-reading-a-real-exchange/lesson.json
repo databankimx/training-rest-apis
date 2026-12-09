@@ -1,0 +1,7 @@
+{
+  "title": "Reading a Real Exchange",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Send a ping and a calculate-payment request with Invoke-RestMethod or curl.exe, and identify the start line, headers, and body in each response.",
+  "prerequisites": ["Headers This API Uses"]
+}

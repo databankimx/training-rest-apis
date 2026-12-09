@@ -1,0 +1,7 @@
+{
+  "title": "Headers This API Uses",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Explain what Content-Type and Location tell the other side, and recognize each one in an exchange.",
+  "prerequisites": ["Status Codes We Use"]
+}

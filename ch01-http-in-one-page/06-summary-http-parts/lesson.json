@@ -1,0 +1,7 @@
+{
+  "title": "Summary: The Parts of an HTTP Exchange",
+  "runtime": "none",
+  "minutes": 4,
+  "objective": "Recall the structure of an exchange, and the methods, status codes, and headers the calculator uses.",
+  "prerequisites": ["Reading a Real Exchange"]
+}

@@ -14,6 +14,7 @@ hljs.registerLanguage('javascript', require('highlight.js/lib/languages/javascri
 hljs.registerLanguage('markdown', require('highlight.js/lib/languages/markdown'));
 hljs.registerLanguage('json', require('highlight.js/lib/languages/json'));
 hljs.registerLanguage('xml', require('highlight.js/lib/languages/xml'));
+hljs.registerLanguage('powershell', require('highlight.js/lib/languages/powershell'));
 
 const ALIASES = {
   csharp: 'csharp',
@@ -27,6 +28,9 @@ const ALIASES = {
   json: 'json',
   jsonl: 'json',
   xml: 'xml',
+  powershell: 'powershell',
+  pwsh: 'powershell',
+  ps1: 'powershell',
 };
 
 function escapeHtml(text) {
