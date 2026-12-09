@@ -1,0 +1,7 @@
+{
+  "title": "The Resource Design",
+  "runtime": "none",
+  "minutes": 8,
+  "objective": "Create a quote with POST /loan-quotes, read it back with GET /loan-quotes/{id}, and explain why only the create response carries a RequestId.",
+  "prerequisites": ["Two Ways to Model the Calculation"]
+}

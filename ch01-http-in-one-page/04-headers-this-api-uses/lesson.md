@@ -12,7 +12,7 @@ When a `POST /loan-quotes` succeeds, the server answers `201 Created` and includ
 
 ```
 HTTP/1.1 201 Created
-Location: /loan-quotes/7f3a
+Location: /loan-quotes/3f2a9c1e-8b7d-4e6a-9f10-2c5d8e7b1a44
 Content-Type: application/json
 ```
 
