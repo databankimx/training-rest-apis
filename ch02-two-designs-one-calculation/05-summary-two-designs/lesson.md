@@ -6,6 +6,7 @@ This summary lists both designs. It has no explanations, so use the earlier step
 
 * `POST /loan-quotes` takes the request base and the loan terms. Returns `201 Created`, a `Location` header, and the quote.
 * `GET /loan-quotes/{id}` returns the quote. No `RequestId`.
+* `PUT /loan-quotes/{id}` takes the request base and the loan terms. Returns `200 OK` and the updated quote.
 * A quote has `Id` (GUID), `Amount`, `AnnualRate`, `TermMonths`, and `MonthlyPayment`.
 * Quotes are kept in memory.
 

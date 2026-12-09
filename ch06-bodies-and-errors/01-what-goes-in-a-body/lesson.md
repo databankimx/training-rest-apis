@@ -2,7 +2,7 @@
 
 A body is optional. The calculator's requests and responses use JSON objects, and the two places a body appears are these:
 
-* A `POST` sends a request object, such as the loan terms, in its body.
+* A `POST` or a `PUT` sends a request object, such as the loan terms, in its body.
 * Most responses send a response object back in theirs.
 
 A `GET` and a `DELETE` send no body. Their addresses say what they want, so there is nothing to add. A `204 No Content` response has no body either.

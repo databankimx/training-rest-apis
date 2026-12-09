@@ -10,6 +10,7 @@ This is the final specification for the loan calculator. It has no explanations.
 * `GET /loan-quotes` lists the quotes.
 * `GET /loan-quotes/{id}` returns one quote.
 * `GET /loan-quotes/{id}/schedule` returns the payment schedule for one quote, as a `Payments` array of rows.
+* `PUT /loan-quotes/{id}` replaces a quote's loan terms, works out the payment again, and returns the updated quote with 200 OK. The request takes the request base and the three loan terms.
 * `DELETE /loan-quotes/{id}` removes a quote and returns 204 No Content.
 * `POST /calculate-payment` takes the loan terms and returns the result. It stores nothing.
 
@@ -31,7 +32,7 @@ This is the final specification for the loan calculator. It has no explanations.
 
 ## Status codes
 
-* 200 OK: a successful read, a successful calculation, or a successful Ping or Test.
+* 200 OK: a successful read, a successful update, a successful calculation, or a successful Ping or Test.
 * 201 Created: a quote was created.
 * 204 No Content: a quote was deleted. There is no body.
 * 400 Bad Request: the body is missing or invalid, `RequestId` is missing, or a loan term is outside its limits.

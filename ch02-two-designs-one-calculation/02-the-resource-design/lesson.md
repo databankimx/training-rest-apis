@@ -42,4 +42,4 @@ The body holds the same quote fields as the create response, with `Success` and 
 
 ## The rest of the resource design
 
-The design also lists quotes, reads a quote's payment schedule, and deletes a quote. Those endpoints are in the Chapter 0 specification. This chapter doesn't use them yet, and later chapters build each one.
+The design also lists quotes, reads a quote's payment schedule, changes a quote's terms, and deletes a quote. Those endpoints are in the Chapter 0 specification. This chapter doesn't use them yet, and later chapters build each one.

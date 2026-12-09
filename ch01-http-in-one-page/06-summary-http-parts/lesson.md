@@ -12,6 +12,7 @@ This summary lists what the chapter covers. It has no explanations, so use the e
 
 * `GET` reads. No body.
 * `POST` sends a request object. Has a body.
+* `PUT` replaces a quote's terms. Has a body.
 * `DELETE` removes. No body.
 
 ## Status codes used

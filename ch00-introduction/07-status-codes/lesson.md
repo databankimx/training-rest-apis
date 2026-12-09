@@ -14,6 +14,7 @@ That separation is useful. A caller can branch on the status code without readin
 | `GET /loan-quotes` or `GET /loan-quotes/{id}` finds the quote | 200 OK |
 | `GET /loan-quotes/{id}/schedule` returns the schedule | 200 OK |
 | `POST /calculate-payment` returns the result | 200 OK |
+| `PUT /loan-quotes/{id}` changes the quote's terms | 200 OK |
 | `DELETE /loan-quotes/{id}` removes the quote | 204 No Content |
 | The body is missing, or isn't valid JSON | 400 Bad Request |
 | `RequestId` is missing or empty | 400 Bad Request |

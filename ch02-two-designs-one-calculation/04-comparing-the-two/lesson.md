@@ -6,6 +6,7 @@ Send the same loan terms to both designs. The payments match, and the difference
 |---|---|---|
 | Create or calculate | `POST /loan-quotes`, returns `201 Created` | `POST /calculate-payment`, returns `200 OK` |
 | Read back | `GET /loan-quotes/{id}` | Not available |
+| Change the terms | `PUT /loan-quotes/{id}`, returns `200 OK` | Not available |
 | Result | A quote with an `Id` and `MonthlyPayment` | `MonthlyPayment` only |
 | Stores anything | Yes, in memory | No |
 | Response has `RequestId` | Yes, on the create response only | Yes |

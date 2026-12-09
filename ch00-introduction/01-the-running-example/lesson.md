@@ -8,10 +8,23 @@ The service is deliberately dull. Its rules are plain arithmetic that you can ch
 
 The service comes in two designs, and Chapter 2 introduces both.
 
-* **Resource style.** You create a loan quote, which is a stored record of a calculation. You can read it back, list all the quotes, read a quote's payment schedule, and delete it. Quotes are things the API keeps track of, so the URLs name them: `/loan-quotes`.
+* **Resource style.** You create a loan quote, which is a stored record of a calculation. You can read it back, list all the quotes, read a quote's payment schedule, change its terms, and delete it. Quotes are things the API keeps track of, so the URLs name them: `/loan-quotes`.
 * **Action style.** You call one action, `calculate-payment`, with the loan terms. It returns the result and stores nothing. An action is something the API does, so the URL names the verb: `/calculate-payment`.
 
 Both designs produce the same numbers. Put the two requests side by side, and the difference is in how the request is shaped, not in the arithmetic. That's deliberate. It lets you judge each design on its own merits, instead of judging one by how it happens to compute.
+
+## Create, read, update, and delete
+
+Most resource APIs come down to four operations on their resources. Their first letters make the acronym CRUD: create, read, update, and delete. When you design a resource, check each one. If an operation is missing, the reason should be a decision you made, not something you forgot.
+
+For the loan quote, the four operations map onto HTTP methods like this:
+
+* **Create:** `POST /loan-quotes` makes a new quote.
+* **Read:** `GET /loan-quotes` lists the quotes, and `GET /loan-quotes/{id}` reads one. The payment schedule is a read of one part of a quote, too.
+* **Update:** `PUT /loan-quotes/{id}` replaces a quote's loan terms and works out the payment again.
+* **Delete:** `DELETE /loan-quotes/{id}` removes a quote.
+
+The action design doesn't fit CRUD. `calculate-payment` keeps nothing, so there's nothing to create, read, update, or delete. Ping and Test aren't resource operations either, because they belong to the API rather than to any resource.
 
 ## Where the quotes live
 

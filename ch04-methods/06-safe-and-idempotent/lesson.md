@@ -11,6 +11,7 @@ The calculator's methods line up as follows:
 |---|---|---|
 | `GET` | Yes | Yes |
 | `POST` | No | No |
+| `PUT` | No | Yes |
 | `DELETE` | No | Yes |
 
 `POST` is neither. Repeating `POST /loan-quotes` adds another quote each time. That's the reason a retry after a timeout can leave you with duplicates, and Chapter 12 covers how to prevent it.

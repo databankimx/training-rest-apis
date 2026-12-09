@@ -4,7 +4,7 @@ This summary lists the rules for bodies and errors. It has no explanations, so u
 
 ## Bodies
 
-* `POST` sends a request object in its body. `GET` and `DELETE` send none.
+* `POST` and `PUT` send a request object in their bodies. `GET` and `DELETE` send none.
 * A body is JSON, and its `Content-Type` is `application/json`.
 * `204 No Content` has no body.
 
