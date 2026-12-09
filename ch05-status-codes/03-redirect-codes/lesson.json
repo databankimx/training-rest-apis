@@ -1,0 +1,7 @@
+{
+  "title": "Redirect Codes",
+  "runtime": "none",
+  "minutes": 4,
+  "objective": "Describe what 301, 302, and 304 tell a client, and name the one Chapter 11 uses.",
+  "prerequisites": ["Success Codes"]
+}

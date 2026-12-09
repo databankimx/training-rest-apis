@@ -30,3 +30,41 @@ This summary lists what the chapter covers. It has no explanations, so use the e
 
 * `Invoke-RestMethod` for the body.
 * `curl.exe -i` for the start line and headers.
+
+## Check yourself
+
+```quiz
+Where does a response's status appear?
+○ In the body.
+→ The body holds the response object. The status comes earlier.
+○ In the Content-Type header.
+→ Content-Type says how to read the body, not whether the request worked.
+○ In the Location header.
+→ Location names a new resource after a 201. It is not the status.
+◉ In the start line.
+→ Right. The start line holds the version, the status code, and the status text.
+```
+
+```quiz
+Which method reads a quote?
+◉ GET.
+→ Right. GET reads a resource and has no body.
+○ POST.
+→ POST creates a quote or sends a request for work.
+○ DELETE.
+→ DELETE removes a quote.
+○ PATCH.
+→ PATCH changes part of a resource, and the calculator does not use it.
+```
+
+```quiz
+Which header tells the server how to read the body?
+○ Location.
+→ Location names a new resource after a 201.
+◉ Content-Type.
+→ Right. Content-Type says whether the body is JSON, for example.
+○ Host.
+→ Host names the server the request is for.
+○ Errors.
+→ Errors is a field in the response body, not an HTTP header.
+```

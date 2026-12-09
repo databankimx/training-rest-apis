@@ -1,0 +1,7 @@
+{
+  "title": "Choosing a Code",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Work through the questions that pick a status code for an outcome, and apply them to the calculator's scenarios.",
+  "prerequisites": ["Server Error Codes"]
+}

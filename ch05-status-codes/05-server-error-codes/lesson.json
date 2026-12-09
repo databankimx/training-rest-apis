@@ -1,0 +1,7 @@
+{
+  "title": "Server Error Codes",
+  "runtime": "none",
+  "minutes": 4,
+  "objective": "Distinguish 500, 502, 503, and 504, and say which ones a bug in the calculator produces.",
+  "prerequisites": ["Client Error Codes"]
+}

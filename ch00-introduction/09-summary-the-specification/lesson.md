@@ -45,3 +45,41 @@ This is the final specification for the loan calculator. It has no explanations.
 * Resource style: an in-memory dictionary keyed by `Id`. It's lost when the program stops.
 * Action style: no storage.
 * Serverless platforms use only the action style.
+
+## Check yourself
+
+```quiz
+What does Errors contain when a request succeeds?
+○ null
+→ Errors is never null. A caller can loop over it without a check.
+◉ An empty array.
+→ Right. Errors is always an array, and it is empty when Success is true.
+○ The string "none".
+→ Errors is an array of strings, so it never holds a single string.
+○ It is missing from the response.
+→ Errors is always present, which is why no caller needs a null check.
+```
+
+```quiz
+Which rounding rule does the specification use for each payment?
+○ Banker's rounding.
+→ Banker's rounding sends halves to the nearest even cent. The spec does not use it.
+○ Always round up.
+→ Always rounding up overpays each month. The spec does not use it.
+◉ Half away from zero.
+→ Right. A value exactly halfway between two cents goes to the larger cent.
+○ Truncate after two decimal places.
+→ Truncation always rounds down. The spec does not use it.
+```
+
+```quiz
+Which status code does a successful DELETE return?
+◉ 204 No Content.
+→ Right. The quote is removed, and there is no body to return.
+○ 200 OK.
+→ 200 is for responses that carry a body. A successful DELETE has none.
+○ 201 Created.
+→ 201 is for a new resource. DELETE removes one.
+○ 404 Not Found.
+→ 404 means the quote was not found, not that it was removed.
+```
