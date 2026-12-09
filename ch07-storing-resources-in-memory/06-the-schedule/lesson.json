@@ -1,0 +1,7 @@
+{
+  "title": "The Schedule",
+  "runtime": "none",
+  "minutes": 7,
+  "objective": "Read a quote's payment schedule from the stored terms, and say why the final payment is different.",
+  "prerequisites": ["List and Delete"]
+}

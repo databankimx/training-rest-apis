@@ -15,7 +15,7 @@ A successful create answers `201 Created`, with a `Location` header that names t
 ```
 HTTP/1.1 201 Created
 Location: /loan-quotes/3f2a9c1e-8b7d-4e6a-9f10-2c5d8e7b1a44
-Content-Type: application/json
+Content-Type: application/json; charset=utf-8
 
 {"RequestId":"123ABC","Success":true,"Errors":[],"Id":"3f2a9c1e-8b7d-4e6a-9f10-2c5d8e7b1a44","Amount":10000,"AnnualRate":0.06,"TermMonths":12,"MonthlyPayment":860.66}
 ```

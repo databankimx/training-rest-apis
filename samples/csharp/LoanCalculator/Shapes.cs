@@ -18,11 +18,15 @@ public record LoanRequest : RequestBase
 
 public record ResponseBase
 {
+    // The order numbers keep the base fields first in the JSON, as the specification lists them. Derived fields come after.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyOrder(-3)]
     public string? RequestId { get; init; }
 
+    [JsonPropertyOrder(-2)]
     public bool Success { get; init; } = true;
 
+    [JsonPropertyOrder(-1)]
     public List<string> Errors { get; init; } = new();
 }
 

@@ -1,0 +1,7 @@
+{
+  "title": "Create, Read, and Update",
+  "runtime": "none",
+  "minutes": 8,
+  "objective": "Change a stored quote with update, and see that it keeps its Id and gets a new payment.",
+  "prerequisites": ["The Store"]
+}
