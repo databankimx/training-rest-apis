@@ -1,7 +1,0 @@
-{
-  "title": "DELETE Removes",
-  "runtime": "none",
-  "minutes": 4,
-  "objective": "Use DELETE to remove a quote, and explain why a second DELETE returns 404 without changing the outcome.",
-  "prerequisites": ["POST Creates or Acts"]
-}

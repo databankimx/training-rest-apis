@@ -1,0 +1,8 @@
+{
+  "name": "ch01-http-in-one-page-samples",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}

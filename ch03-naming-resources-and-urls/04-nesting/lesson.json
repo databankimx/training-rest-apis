@@ -1,7 +1,0 @@
-{
-  "title": "Nesting",
-  "runtime": "none",
-  "minutes": 4,
-  "objective": "Write the schedule URL for one quote, and explain why the calculator nests only one level.",
-  "prerequisites": ["Kebab-Case URLs"]
-}

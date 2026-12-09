@@ -1,7 +1,0 @@
-{
-  "title": "Identifiers",
-  "runtime": "none",
-  "minutes": 5,
-  "objective": "Explain why the server gives each quote its own Id, and what a GUID is.",
-  "prerequisites": ["Why the Resource Design Needs Memory"]
-}

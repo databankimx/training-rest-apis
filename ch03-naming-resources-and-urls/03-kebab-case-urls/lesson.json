@@ -1,7 +1,0 @@
-{
-  "title": "Kebab-Case URLs",
-  "runtime": "none",
-  "minutes": 6,
-  "objective": "Write a URL in kebab-case, and explain why URLs use lowercase hyphens while code and JSON follow their own rules.",
-  "prerequisites": ["Collections and Single Items"]
-}

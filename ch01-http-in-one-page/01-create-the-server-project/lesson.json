@@ -1,0 +1,7 @@
+{
+  "title": "Create the Server Project",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Create an empty project for your server, with the packages it needs and nothing else.",
+  "prerequisites": []
+}

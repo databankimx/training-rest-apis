@@ -1,0 +1,62 @@
+"""The reference server for the loan calculator in Python, built on FastAPI.
+
+Start it from the ch01-http-in-one-page/samples/python folder with `python -m ch01_reference_server.app`.
+It listens on http://localhost:5000, the address the lessons use. Its responses match the C# reference server.
+"""
+import json
+from datetime import datetime, timezone
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+
+app = FastAPI(title="Loan Calculator", version="1.0")
+
+
+def is_json(request: Request) -> bool:
+    return request.headers.get("content-type", "").lower().startswith("application/json")
+
+
+def rejected(status: int, request_id: str | None, errors: list) -> JSONResponse:
+    body = {}
+    if request_id is not None:
+        body["RequestId"] = request_id
+    body["Success"] = False
+    body["Errors"] = errors
+    return JSONResponse(body, status_code=status)
+
+
+def unsupported_type() -> JSONResponse:
+    return rejected(415, None, ["The Content-Type must be application/json."])
+
+
+@app.get("/")
+def index():
+    return PlainTextResponse("Loan Calculator reference server. Try GET /ping.")
+
+
+@app.get("/ping")
+def ping():
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return PlainTextResponse(f"{stamp} - Loan Calculator is online")
+
+
+@app.post("/test")
+async def test(request: Request):
+    if not is_json(request):
+        return unsupported_type()
+    errors = []
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return rejected(400, None, ["The body must be a JSON object."])
+    request_id = body.get("RequestId")
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": errors})
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="localhost", port=5000)

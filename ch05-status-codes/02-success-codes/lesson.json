@@ -1,7 +1,0 @@
-{
-  "title": "Success Codes",
-  "runtime": "none",
-  "minutes": 5,
-  "objective": "Choose between 200, 201, 202, and 204 for a given successful request, and explain which ones the calculator uses.",
-  "prerequisites": ["The Five Families"]
-}

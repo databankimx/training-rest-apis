@@ -1,7 +1,0 @@
-{
-  "title": "The Store",
-  "runtime": "none",
-  "minutes": 8,
-  "objective": "Create a store, add a quote, and read it back with the library's QuoteStore.",
-  "prerequisites": ["Identifiers"]
-}

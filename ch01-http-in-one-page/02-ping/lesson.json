@@ -1,0 +1,7 @@
+{
+  "title": "Ping",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Write the server's start-up code and the Ping endpoint, and check that the server answers.",
+  "prerequisites": []
+}

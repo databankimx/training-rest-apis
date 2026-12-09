@@ -1,0 +1,7 @@
+{
+  "title": "The Test Endpoint, Without Checks",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Add the Test endpoint in its first form, which trusts the body, and see how it fails on bad input.",
+  "prerequisites": []
+}

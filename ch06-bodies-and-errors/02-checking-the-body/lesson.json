@@ -1,7 +1,0 @@
-{
-  "title": "Checking the Body",
-  "runtime": "none",
-  "minutes": 7,
-  "objective": "Put the calculator's body checks in order, and say which status code each failure produces.",
-  "prerequisites": ["What Goes in a Body"]
-}

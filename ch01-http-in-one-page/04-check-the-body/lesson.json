@@ -1,0 +1,7 @@
+{
+  "title": "Check the Body",
+  "runtime": "none",
+  "minutes": 30,
+  "objective": "Add the body and RequestId checks, in the order the design requires, so every bad request gets a 400 with a list of problems.",
+  "prerequisites": []
+}

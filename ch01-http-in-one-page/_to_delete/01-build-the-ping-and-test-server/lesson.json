@@ -1,0 +1,7 @@
+{
+  "title": "Build the Ping and Test Server",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Start the reference server in your language and check its Ping and Test endpoints.",
+  "prerequisites": []
+}

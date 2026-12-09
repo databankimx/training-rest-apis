@@ -1,7 +1,0 @@
-{
-  "title": "The Five Families",
-  "runtime": "none",
-  "minutes": 4,
-  "objective": "Name the five families of status codes, and say who a code in each family points to.",
-  "prerequisites": ["4. Methods"]
-}

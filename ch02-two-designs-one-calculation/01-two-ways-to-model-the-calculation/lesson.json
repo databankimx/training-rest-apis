@@ -1,7 +1,0 @@
-{
-  "title": "Two Ways to Model the Calculation",
-  "runtime": "none",
-  "minutes": 5,
-  "objective": "Distinguish resource style from action style, and say when each one fits.",
-  "prerequisites": ["1. HTTP in One Page"]
-}

@@ -1,7 +1,0 @@
-{
-  "title": "Comparing the Two",
-  "runtime": "none",
-  "minutes": 5,
-  "objective": "Compare the two designs' calls and results for the same loan terms, and explain which differences come from storage.",
-  "prerequisites": ["The Action Design"]
-}

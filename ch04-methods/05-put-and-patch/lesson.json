@@ -1,7 +1,0 @@
-{
-  "title": "PUT and PATCH: Not Used Here",
-  "runtime": "none",
-  "minutes": 5,
-  "objective": "Explain what PUT and PATCH do, and why the calculator doesn't need either.",
-  "prerequisites": ["DELETE Removes"]
-}

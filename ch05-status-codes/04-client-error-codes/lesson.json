@@ -1,7 +1,0 @@
-{
-  "title": "Client Error Codes",
-  "runtime": "none",
-  "minutes": 7,
-  "objective": "Choose between 400, 404, 405, and 415 for a client mistake, and explain how 422 and 409 differ from 400.",
-  "prerequisites": ["Redirect Codes"]
-}

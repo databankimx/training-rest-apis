@@ -721,7 +721,7 @@ function createWindow({ mode, lesson, width = 1280, height = 820, saved = null }
     ...placement,
     minWidth: 720,
     minHeight: 520,
-    title: 'Unit Testing With Fixtures and Mocks',
+    title: 'Developing RESTful APIs',
     icon: fs.existsSync(path.join(rendererDir, 'app.png')) ? path.join(rendererDir, 'app.png') : undefined,
     autoHideMenuBar: true,
     webPreferences: {

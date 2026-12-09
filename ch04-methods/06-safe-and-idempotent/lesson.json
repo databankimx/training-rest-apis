@@ -1,7 +1,0 @@
-{
-  "title": "Safe and Idempotent",
-  "runtime": "none",
-  "minutes": 6,
-  "objective": "Classify GET, POST, and DELETE as safe or idempotent, and explain why a retry can duplicate a POST.",
-  "prerequisites": ["PUT and PATCH: Not Used Here"]
-}

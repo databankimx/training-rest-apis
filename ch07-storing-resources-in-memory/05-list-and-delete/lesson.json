@@ -1,7 +1,0 @@
-{
-  "title": "List and Delete",
-  "runtime": "none",
-  "minutes": 8,
-  "objective": "List every stored quote, delete one, and say what the second delete returns.",
-  "prerequisites": ["Create, Read, and Update"]
-}

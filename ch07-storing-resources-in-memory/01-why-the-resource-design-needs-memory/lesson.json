@@ -1,7 +1,0 @@
-{
-  "title": "Why the Resource Design Needs Memory",
-  "runtime": "none",
-  "minutes": 5,
-  "objective": "Explain why a quote needs somewhere to live between requests, and why the action design doesn't need that.",
-  "prerequisites": ["Summary: Bodies and Errors"]
-}

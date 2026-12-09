@@ -1,7 +1,0 @@
-{
-  "title": "Summary: Methods",
-  "runtime": "none",
-  "minutes": 4,
-  "objective": "Recall each method's meaning, the calculator's use of it, and whether it is safe and idempotent.",
-  "prerequisites": ["Safe and Idempotent"]
-}

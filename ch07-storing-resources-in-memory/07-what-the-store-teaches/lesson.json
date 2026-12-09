@@ -1,7 +1,0 @@
-{
-  "title": "What the Store Teaches, and What It Doesn't",
-  "runtime": "none",
-  "minutes": 6,
-  "objective": "Name what the in-memory store teaches, what it can't do, and which platforms it rules out.",
-  "prerequisites": ["The Schedule"]
-}

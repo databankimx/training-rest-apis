@@ -1,0 +1,7 @@
+{
+  "title": "Shared Errors and the Content-Type Check",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Add the Content-Type check that runs before the body is read, and put the error response in one shared place.",
+  "prerequisites": []
+}
