@@ -1,0 +1,7 @@
+{
+  "title": "The Payment Formula",
+  "runtime": "none",
+  "minutes": 8,
+  "objective": "Apply the payment formula by hand, including the zero-interest case, to reproduce the worked examples.",
+  "prerequisites": ["The Loan Terms and Their Limits"]
+}

@@ -1,0 +1,7 @@
+{
+  "title": "The Core Endpoints",
+  "runtime": "none",
+  "minutes": 6,
+  "objective": "State what Ping and Test return, and why every API in the tutorial has both.",
+  "prerequisites": ["The Running Example"]
+}

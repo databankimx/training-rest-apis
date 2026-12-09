@@ -1,0 +1,7 @@
+{
+  "title": "Summary: The Specification",
+  "runtime": "none",
+  "minutes": 6,
+  "objective": "Recall the endpoints, message shapes, rules, status codes, and storage rule of the loan calculator specification.",
+  "prerequisites": ["Storage"]
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Storage",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Explain where each design keeps its data, and why the serverless chapters use only the action design.",
+  "prerequisites": ["Status Codes"]
+}

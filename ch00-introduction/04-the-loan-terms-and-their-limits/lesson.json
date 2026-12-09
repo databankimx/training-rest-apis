@@ -1,0 +1,7 @@
+{
+  "title": "The Loan Terms and Their Limits",
+  "runtime": "none",
+  "minutes": 6,
+  "objective": "List the three loan terms with their limits, and explain why each limit is where it is.",
+  "prerequisites": ["The Message Shapes"]
+}

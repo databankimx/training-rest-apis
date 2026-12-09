@@ -1,0 +1,7 @@
+{
+  "title": "Status Codes",
+  "runtime": "none",
+  "minutes": 6,
+  "objective": "Match each scenario to its HTTP status code, and explain why a response object can carry a status other than 200.",
+  "prerequisites": ["Rounding"]
+}
