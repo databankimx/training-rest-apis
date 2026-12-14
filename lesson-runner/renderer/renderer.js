@@ -282,6 +282,10 @@
       ui.fileSelect.hidden = true;
       return;
     }
+    if (code.server) {
+      renderServerFileSelect(code);
+      return;
+    }
     const ext = code.active ? EXTENSIONS[code.active] : 'txt';
     const editedName = code.edit === 'test' ? `test.${ext}` : code.edit === 'library' ? (code.libraryFileNames?.[code.active] ?? `${code.libraryName}.${ext}`) : `main.${ext}`;
     const options = code.edit === 'none' ? [['code', `${editedName} (read-only)`]] : [['code', editedName]];
@@ -322,6 +326,8 @@
   }
 
   function saveEditorText() {
+    // A project file is read only, so there is nothing to keep from the editor.
+    if (state.code !== null && state.code.server) return;
     const key = editKey();
     if (state.code !== null && key !== null && !ui.editor.hidden) state.code.edits[key] = ui.editor.value;
   }
@@ -374,6 +380,11 @@
 
   // Sets up the Source tab for a lesson. A step without code shows a note, and a code step shows its editor.
   async function renderSource(lesson) {
+    // Another lesson's server keeps running only while its page is open. Leaving the lesson stops it.
+    if (state.serverRunning && state.code !== null && state.code.id !== lesson.id) {
+      window.runner.stopServer().catch(() => {});
+      state.serverRunning = false;
+    }
     const hasCode = lesson.languages.length > 0;
     ui.noCode.hidden = hasCode;
     ui.noToolchain.hidden = true;
@@ -384,9 +395,10 @@
     ui.modified.hidden = true;
     setRunButtonsVisible(hasCode);
     // Check applies only to a step with an expected output, which is homework. Other code steps get Run alone.
-    ui.check.hidden = !(lesson.expected || lesson.isTest);
+    ui.check.hidden = !(lesson.expected || lesson.isTest || lesson.serverTests);
+    ui.check.textContent = lesson.serverTests ? 'Test' : 'Check';
     // A test step's Run button runs the tests, so it says so.
-    ui.run.querySelector('span:last-child').textContent = lesson.isTest ? 'Test' : 'Run';
+    ui.run.querySelector('span:last-child').textContent = lesson.server ? 'Start server' : lesson.isTest ? 'Test' : 'Run';
     ui.editor.hidden = true;
     ui.promptView.hidden = true;
     ui.solutions.hidden = true;
@@ -419,9 +431,17 @@
       edit: lesson.edit,
       libraryName: lesson.libraryName,
       libraryFileNames: lesson.libraryFileNames,
+      server: lesson.server ?? null,
+      projectFiles: {},
+      projectText: {},
     };
     ui.noCode.textContent = lesson.edit === 'none' ? 'Nothing to edit in this step. Run and Check execute the tests as they are.' : '';
     ui.noCode.hidden = lesson.edit !== 'none';
+    if (lesson.server) {
+      for (const language of lesson.languages) {
+        state.code.projectFiles[language] = await window.runner.listProjectFiles(lesson.id, language);
+      }
+    }
     renderFileSelect();
 
     await loadToolchains();
@@ -478,6 +498,10 @@
   function showCode() {
     const code = state.code;
     if (code === null) return;
+    if (code.server) {
+      showServerCode(code);
+      return;
+    }
     ui.solutionsToggle.textContent = code.solutionsOpen
       ? 'Hide solutions'
       : code.solutionsRevealed
@@ -609,13 +633,21 @@
 
   function setRunning(running) {
     state.running = running;
-    ui.stopRun.disabled = !running;
+    ui.stopRun.disabled = !(running || state.serverRunning);
     if (running) {
       ui.run.disabled = true;
       ui.check.disabled = true;
     } else if (state.code !== null) {
-      setRunEnabled(state.code.active !== null);
+      if (state.code.server) updateServerButtons();
+      else setRunEnabled(state.code.active !== null && !state.serverRunning);
     }
+  }
+
+  // A server step's buttons. Start server is off while the server runs. Test stays on, because it checks the running server.
+  function updateServerButtons() {
+    const hasLanguage = state.code !== null && state.code.active !== null;
+    ui.run.disabled = !hasLanguage || state.serverRunning;
+    ui.check.disabled = !hasLanguage;
   }
 
   // What Run and Check send. With the solutions open, that's the solution for the active language. Otherwise it's the
@@ -629,6 +661,10 @@
 
   async function runCode() {
     const code = state.code;
+    if (code !== null && code.server) {
+      await startProjectServer(code);
+      return;
+    }
     if (code === null || code.active === null || state.running || state.current === null) return;
     const source = sourceForRun(code);
     ui.output.textContent = '';
@@ -645,6 +681,10 @@
   // The Check button: a syntax check, then the output check if the syntax passes. Results are shown in the output pane.
   async function checkCode() {
     const code = state.code;
+    if (code !== null && code.server) {
+      await runProjectTests(code);
+      return;
+    }
     if (code === null || code.active === null || state.running || state.current === null) return;
     const language = code.active;
     const source = sourceForRun(code);
@@ -738,12 +778,112 @@
     }
   }
 
+  // ---- Server steps: the project's files, the server that keeps running, and its automatic check ----
+
+  function renderServerFileSelect(code) {
+    const files = code.active ? (code.projectFiles[code.active] ?? []) : [];
+    const selected = code.file.startsWith('project:') ? code.file : `project:${files[0] ?? ''}`;
+    ui.fileSelect.replaceChildren(
+      ...files.map((name) => {
+        const option = document.createElement('option');
+        option.value = `project:${name}`;
+        option.textContent = `${name} (read-only)`;
+        option.selected = option.value === selected;
+        return option;
+      }),
+    );
+    ui.fileSelect.hidden = files.length < 2;
+  }
+
+  // Shows one file of the step's project, read only. The learner builds a project of their own, and this view is the
+  // course's copy to compare it with.
+  async function showServerCode(code) {
+    const files = code.active ? (code.projectFiles[code.active] ?? []) : [];
+    ui.solutions.hidden = true;
+    ui.promptView.hidden = true;
+    ui.modified.hidden = true;
+    ui.resetSource.hidden = true;
+    if (code.active === null || files.length === 0) {
+      ui.editor.hidden = true;
+      return;
+    }
+    if (!code.file.startsWith('project:') || !files.includes(code.file.slice('project:'.length))) {
+      code.file = `project:${files[0]}`;
+    }
+    const name = code.file.slice('project:'.length);
+    const key = `${code.active}:${name}`;
+    try {
+      if (!(key in code.projectText)) {
+        code.projectText[key] = await window.runner.readProjectFile(code.id, code.active, name);
+      }
+    } catch (error) {
+      appendOutput(`${error.message}\n`, 'error');
+      return;
+    }
+    // A newer selection may have been made while the file was read.
+    if (state.code !== code || code.file !== `project:${name}`) return;
+    ui.editor.hidden = false;
+    ui.editor.readOnly = true;
+    ui.editor.value = code.projectText[key];
+    renderServerFileSelect(code);
+    refreshHighlight();
+    if (!state.running) updateServerButtons();
+  }
+
+  // Start server: the output pane shows the server's own output, and the step stays busy until the server is stopped.
+  async function startProjectServer(code) {
+    if (code.active === null || state.running || state.serverRunning || state.current === null) return;
+    ui.output.textContent = '';
+    state.activeOutput = null;
+    setRunning(true);
+    try {
+      await window.runner.startServer(state.current.id, code.active);
+    } catch (error) {
+      appendOutput(`${error.message}\n`, 'error');
+    } finally {
+      if (!state.serverRunning) setRunning(false);
+    }
+  }
+
+  // Test: runs the step's automatic check against its server, starting the server first if it is not running.
+  async function runProjectTests(code) {
+    if (code.active === null || state.running || state.current === null) return;
+    ui.output.textContent = '';
+    state.activeOutput = null;
+    state.testing = true;
+    setRunning(true);
+    try {
+      await window.runner.runServerTests(state.current.id, code.active);
+    } catch (error) {
+      appendOutput(`${error.message}\n`, 'error');
+      state.testing = false;
+      setRunning(false);
+    }
+  }
+
+  // A server event: it is ready to answer, or it has stopped.
+  function handleServerEvent(event) {
+    if (event.state === 'ready') {
+      state.serverRunning = true;
+      appendOutput(`\nThe server is ready at ${event.address}. Test runs the automatic check. Stop ends the server.\n`, 'status');
+      if (!state.testing) setRunning(false);
+    } else if (event.state === 'stopped') {
+      state.serverRunning = false;
+      const exit = event.code === null || event.code === undefined ? '' : ` with exit code ${event.code}`;
+      appendOutput(`\nThe server stopped${exit}.\n`, 'status');
+      if (!state.testing) setRunning(false);
+    }
+  }
+
   function handleRunEvent(event) {
     if (event.kind === 'stdout') {
       appendOutput(event.text);
     } else if (event.kind === 'stderr') {
       appendOutput(event.text, 'error');
+    } else if (event.kind === 'server') {
+      handleServerEvent(event);
     } else if (event.kind === 'done') {
+      state.testing = false;
       if (event.timedOut) {
         appendOutput('\nThe program was stopped because it ran for too long.\n', 'error');
       } else {

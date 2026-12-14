@@ -1,6 +1,6 @@
 namespace LoanCalculator;
 
-// Checks the loan terms against their limits (Chapter 0, step 4). Each failed check adds one message.
+// Checks the loan terms against their limits. Each failed check adds one message.
 // Values that aren't numbers or whole months are rejected when the body is read, before this runs.
 public static class Validation
 {

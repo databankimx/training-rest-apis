@@ -7,12 +7,15 @@
 //   ```mermaid         a diagram. Mermaid draws it when the lesson is shown; its source is escaped, never run as HTML.
 //   ~~~spoiler         a hidden example that the learner can show. A tilde fence lets it hold a code block.
 //   ~~~examples        the same example in each course language, shown as tabs. It holds three fenced blocks,
-//                      labelled csharp and python (this course's languages). Each one is editable and runs in place. Write
+//                      labelled csharp, python, and javascript (this course's languages). Each one is editable and runs in place. Write
 //                      ~~~examples source for the block the step's Source pane should show. Without that mark, the
 //                      first examples block is used.
 //
 //   ~~~shadow         code in which the text between {{ghost}} and {{/ghost}} is shown faded, like an editor's
 //                      suggestion. The rest is shown normally. Used for completion and inline-edit examples.
+//   ~~~paths          a development path. A line @all starts text every reader sees. A line @csharp, @python, or
+//                      @javascript starts that language's section, and consecutive language sections show as tabs.
+//                      A code fence inside a section can hold any line, including one that starts with @.
 // Everything the renderer adds is escaped, and the renderer attaches no inline scripts or handlers,
 // because the page's Content Security Policy forbids them.
 
@@ -31,7 +34,7 @@ const RIGHT = '◉';
 const FEEDBACK = '→';
 
 // The languages a lesson's examples must cover, in tab order. The first one is the default.
-// This course teaches C# and Python. A JavaScript tab is an error, because the course doesn't use it.
+// This course teaches C#, Python, and JavaScript. Any other language name is an error, because the course doesn't use it.
 const { LANGUAGES, LABELS } = require('./layout');
 
 // Splits a quiz block into its question and choices. A choice line starts with ○ or ◉. The line
@@ -223,6 +226,95 @@ function examplesInfo(info) {
   return { source: flags.includes('source'), readonly: flags.includes('readonly') };
 }
 
+// A ~~~paths block is split into sections. A marker line starts a section, unless it sits inside a code fence, so a sample
+// that contains a line beginning with @ doesn't break the block.
+const PATH_MARKER = /^@([A-Za-z]+)\s*$/;
+
+function splitPaths(source) {
+  const leading = [];
+  const sections = [];
+  let current = null;
+  let inCode = false;
+  for (const line of source.split('\n')) {
+    if (/^\s*```/.test(line)) inCode = !inCode;
+    const match = inCode ? null : PATH_MARKER.exec(line);
+    if (match) {
+      current = { kind: match[1], lines: [] };
+      sections.push(current);
+    } else if (current) {
+      current.lines.push(line);
+    } else if (line.trim() !== '') {
+      leading.push(line.trim());
+    }
+  }
+  return { leading, sections };
+}
+
+// Groups the sections into shared text and tab groups, and lists every problem with the block. A tab group is a run of
+// language sections between two @all sections. Each group must give every course language exactly once.
+function analysePaths(source) {
+  const { leading, sections } = splitPaths(source);
+  const errors = [];
+  const blocks = [];
+  if (leading.length > 0) errors.push('text comes before the first @ marker');
+  if (sections.length === 0) errors.push('no @ markers');
+
+  let group = null;
+  const closeGroup = () => {
+    if (!group) return;
+    const missing = LANGUAGES.filter((language) => !(language in group.variants));
+    if (missing.length > 0) errors.push(`a tab group is missing ${missing.map((language) => LABELS[language]).join(', ')}`);
+    blocks.push({ type: 'tabs', variants: group.variants });
+    group = null;
+  };
+
+  for (const section of sections) {
+    const text = section.lines.join('\n').trim();
+    if (section.kind === 'all') {
+      closeGroup();
+      if (text === '') errors.push('an @all section is empty');
+      blocks.push({ type: 'all', text });
+    } else if (LANGUAGES.includes(section.kind)) {
+      if (text === '') errors.push(`the @${section.kind} section is empty`);
+      if (!group) group = { variants: {} };
+      if (section.kind in group.variants) errors.push(`@${section.kind} appears twice in one tab group`);
+      group.variants[section.kind] = text;
+    } else {
+      errors.push(`unknown marker @${section.kind}`);
+    }
+  }
+  closeGroup();
+  return { blocks, errors };
+}
+
+// The problems with a ~~~paths block, or an empty list when the block is valid.
+function pathsErrors(source) {
+  return analysePaths(source).errors;
+}
+
+// Renders a ~~~paths block. Shared text renders in place. Each tab group becomes an examples block, so the language
+// tabs and the remembered choice work the same way they do for ~~~examples.
+function renderPaths(md, source, env) {
+  const escape = md.utils.escapeHtml;
+  const { blocks, errors } = analysePaths(source);
+  if (errors.length > 0) {
+    return `<div class="quiz quiz-error">${escape(`Path error: ${errors.join('; ')}.`)}</div>\n`;
+  }
+  return blocks.map((block) => {
+    if (block.type === 'all') return md.render(block.text, env);
+    const shown = LANGUAGES.filter((language) => language in block.variants);
+    const tabs = shown.map(
+      (language) =>
+        `<button type="button" class="language-tab" data-language="${language}">${escape(LABELS[language])}</button>`,
+    ).join('');
+    const panes = shown.map(
+      (language) =>
+        `<div class="example-pane" data-language="${language}" hidden>\n${md.render(block.variants[language], env)}</div>`,
+    ).join('\n');
+    return `<div class="examples" data-examples>\n<div class="language-tabs">${tabs}</div>\n${panes}\n</div>\n`;
+  }).join('');
+}
+
 function createRenderer(options = {}) {
   const md = new MarkdownIt({ html: false, linkify: true, typographer: false, highlight: options.highlight || null });
   const defaultFence = md.renderer.rules.fence;
@@ -236,6 +328,7 @@ function createRenderer(options = {}) {
     const examples = examplesInfo(info);
     if (examples) return renderExamples(md, token.content, examples);
     if (info === 'shadow') return renderShadow(md, token.content);
+    if (info === 'paths') return renderPaths(md, token.content, env);
     return defaultFence(tokens, index, options, env, self);
   };
 
@@ -252,6 +345,6 @@ function createRenderer(options = {}) {
   return md;
 }
 
-module.exports = { createRenderer, parseQuiz, parseExamples, examplesErrors, LANGUAGES };
+module.exports = { createRenderer, parseQuiz, parseExamples, examplesErrors, pathsErrors, analysePaths, LANGUAGES };
 
 module.exports.examplesInfo = examplesInfo;

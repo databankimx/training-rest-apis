@@ -1,4 +1,4 @@
-"""Checks the loan terms against their limits (Chapter 0, step 4). Each failed check adds one message."""
+"""Checks the loan terms against their limits. Each failed check adds one message."""
 from decimal import Decimal, InvalidOperation
 
 MAX_AMOUNT = Decimal("10000000")

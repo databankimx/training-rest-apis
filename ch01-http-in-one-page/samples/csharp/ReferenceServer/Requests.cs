@@ -3,8 +3,8 @@ using Microsoft.AspNetCore.Http;
 
 namespace LoanCalculator.Ch01.ReferenceServer;
 
-// The request checks from Chapter 6, in the order that chapter gives. Each check adds its messages to the errors list,
-// so one response reports every problem. Chapter 1 needs the body and the RequestId checks; Chapter 6 adds the rest.
+// Checks on the request body and RequestId. Each check adds its messages to the errors list,
+// so one response reports every problem.
 public static class Requests
 {
     public static bool IsJson(HttpRequest request) =>

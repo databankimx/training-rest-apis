@@ -1,6 +1,6 @@
 namespace LoanCalculator;
 
-// Monthly payment and payment schedule. Every amount is rounded to cents, half away from zero (Chapter 0, step 6).
+// Monthly payment and payment schedule. Every amount is rounded to cents, half away from zero.
 public static class Payment
 {
     private const int MonthsPerYear = 12;

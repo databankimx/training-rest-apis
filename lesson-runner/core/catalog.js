@@ -6,6 +6,8 @@
 
 'use strict';
 
+const { serverSettingsFor } = require('./project');
+
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -55,6 +57,7 @@ function loadCatalog(courseRoot) {
         minutes: meta.minutes ?? null,
         objective: meta.objective ?? '',
         runtime: meta.runtime ?? 'none',
+        server: serverSettingsFor(meta),
         spoiler: meta.spoiler === true,
         section: meta.section ?? null,
         dir: stepDir,

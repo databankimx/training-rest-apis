@@ -1,5 +1,7 @@
 # Check the Body
 
+~~~paths
+@all
 The previous step showed three failures: a crash, a crash, and a success that wasn't one. The fix is a set of checks that run in a fixed order, and that collect every problem they find. This step adds the body checks. The next step adds the `Content-Type` check.
 
 The order matters. Each check depends on the one before it:
@@ -8,10 +10,9 @@ The order matters. Each check depends on the one before it:
 2. The body must be a JSON object, with curly braces, and not an array or a bare number. A `RequestId` lives inside an object, so this check comes before the field check.
 3. `RequestId` must be a string, and it can't be empty or only spaces. A blank `RequestId` would make the response impossible to match to its request.
 
-Every check that fails adds its message to one `Errors` list, and the checks keep running after the first failure. A caller who sends three mistakes gets three messages back in one response, so they can fix all three at once. The specification in Chapter 6 requires this.
+Every check that fails adds its message to one `Errors` list, and the checks keep running after the first failure. A caller who sends three mistakes gets three messages back in one response, so they can fix all three at once.
 
-## C#
-
+@csharp
 The checks are reusable, and every endpoint added later needs them. So they go in their own file, `Requests.cs`, and the controller calls them. **Create** `ReferenceServer\Requests.cs` with this file:
 
 ```csharp
@@ -20,8 +21,8 @@ using Microsoft.AspNetCore.Http;
 
 namespace LoanCalculator.Ch01.ReferenceServer;
 
-// The request checks from Chapter 6, in the order that chapter gives. Each check adds its messages to the errors list,
-// so one response reports every problem. Chapter 1 needs the body and the RequestId checks; Chapter 6 adds the rest.
+// Checks on the request body and RequestId. Each check adds its messages to the errors list,
+// so one response reports every problem.
 public static class Requests
 {
     public static bool IsJson(HttpRequest request) =>
@@ -118,14 +119,15 @@ public sealed class CoreController : ControllerBase
 
 The controller now reads the checks in order. If the body fails, it returns `400` and stops. If `RequestId` fails, it returns `400` with the problem. Only a request that passes every check gets a `200`.
 
-## Python
+Restart the server with `dotnet run` from `ReferenceServer`.
 
+@python
 **Replace** the contents of `ch01_reference_server\app.py` with this file:
 
 ```python
 """The reference server for the loan calculator in Python, built on FastAPI.
 
-Start it from the ch01-http-in-one-page/my-server folder with `python -m ch01_reference_server.app`.
+Start it from your project folder with `python -m ch01_reference_server.app`.
 """
 import json
 from datetime import datetime, timezone
@@ -180,13 +182,14 @@ if __name__ == "__main__":
 
 The new `rejected` function builds every error response in one place. Each error has the same shape: `Success` is `false`, and `Errors` lists the problems. Every check in `test` appends its reason through `rejected` and returns at once.
 
-## JavaScript
+Restart the server with `python -m ch01_reference_server.app`.
 
+@javascript
 **Replace** the contents of `server.js` with this file:
 
 ```javascript
 // The reference server for the loan calculator in JavaScript, built on Express.
-// Start it from the ch01-http-in-one-page/my-server folder with `node server.js`.
+// Start it from your project folder with `node server.js`.
 import express from 'express';
 
 const app = express();
@@ -237,15 +240,20 @@ app.listen(5000, 'localhost', () => {
 
 The `rejected` function does the same job it does in Python. The `/test` route runs the same three checks, in the same order, and reports the same messages.
 
+Restart the server with `node server.js`.
+
+@all
 ## Try it
 
-Restart the server, and send the same four requests as before. The good one still works:
+Start the server with the command from your language's tab above, and wait for its listening message. Stop the old copy first with Ctrl+C if it's still running.
+
+Then send the good request, which still works:
 
 ```pwsh
 curl.exe -i -X POST http://localhost:5000/test -H "Content-Type: application/json" -d '{"RequestId":"123ABC"}'
 ```
 
-Now the bad ones. Each should return `400 Bad Request` with an `Errors` list:
+Then the bad ones. Each should return `400 Bad Request` with an `Errors` list:
 
 ```pwsh
 curl.exe -i -X POST http://localhost:5000/test -H "Content-Type: application/json" -d '{"Amount":10000}'
@@ -261,4 +269,5 @@ The missing `RequestId` returns this body:
 
 The `Errors` array is the same shape every time, and it's never `null`. A caller can always loop over it.
 
-Notice what's missing from the `RequestId` in the error body. When the request has no usable `RequestId`, the server can't copy one back, so the field is left out. That's the rule from Chapter 0: the response carries the `RequestId` only when the request had one.
+Notice what's missing from the `RequestId` in the error body. When the request has no usable `RequestId`, the server can't copy one back, so the field is left out. The response carries the `RequestId` only when the request had one.
+~~~

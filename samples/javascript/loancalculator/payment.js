@@ -1,4 +1,4 @@
-// Monthly payment and payment schedule. Every amount is rounded to cents, half away from zero (Chapter 0, step 6).
+// Monthly payment and payment schedule. Every amount is rounded to cents, half away from zero.
 import Decimal from 'decimal.js';
 
 const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });

@@ -1,11 +1,12 @@
 # Shared Errors and the Content-Type Check
 
+~~~paths
+@all
 The server now checks the body, but one check is still missing. The `Content-Type` header tells the server how to read the body. A request that says `text/plain` isn't JSON, however it's written, and the server should refuse it before it tries to parse it.
 
 This step adds that check. It runs first, before the body is read, because the header decides whether reading the body makes any sense. It also moves the error response into one shared place, so every endpoint in the API builds its errors the same way.
 
-## C#
-
+@csharp
 Every controller in this API needs the same error responses, so the shared code goes in a base class. **Create** `ReferenceServer\Controllers\ApiControllerBase.cs` with this file:
 
 ```csharp
@@ -28,7 +29,7 @@ public abstract class ApiControllerBase : ControllerBase
 `ApiControllerBase` is an abstract class, which means it can't answer requests on its own. Other controllers inherit from it and get two helpers:
 
 * `Rejected` builds the error response. It takes the status, the `RequestId` if there is one, and the list of errors. Every error in the API goes through it.
-* `RejectUnsupportedType` answers `415 Unsupported Media Type`, with the message the specification names.
+* `RejectUnsupportedType` answers `415 Unsupported Media Type`, with a message that says what the header needs.
 
 **Replace** the contents of `ReferenceServer\Controllers\CoreController.cs` with this file. It now inherits from `ApiControllerBase`, and `Test` checks the header first:
 
@@ -39,7 +40,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
 
-// The two core endpoints every API has (Chapter 0 specifies them, and Chapter 1 builds them): Ping and Test.
+// Ping and Test, the two core endpoints.
 public sealed class CoreController : ApiControllerBase
 {
     [HttpGet("")]
@@ -78,8 +79,9 @@ public sealed class CoreController : ApiControllerBase
 
 The `Test` method runs the checks in the order the design gives: the type, then the body, then the `RequestId`. The header check comes first because the other two checks assume the body is JSON.
 
-## Python
+Restart the server with `dotnet run` from `ReferenceServer`.
 
+@python
 **Replace** the contents of `ch01_reference_server\app.py` with this file:
 
 ```python
@@ -149,8 +151,9 @@ if __name__ == "__main__":
 
 The file now has two additions. `is_json` reads the `Content-Type` header, and `unsupported_type` builds the `415` response through the same `rejected` function the other checks use. `test` checks the type before it reads anything.
 
-## JavaScript
+Restart the server with `python -m ch01_reference_server.app`.
 
+@javascript
 **Replace** the contents of `server.js` with this file:
 
 ```javascript
@@ -161,7 +164,7 @@ import express from 'express';
 
 const app = express();
 
-// Read every body as text, so the checks below run in the order the specification gives.
+// Read every body as text, so the checks can run before any parsing.
 app.use(express.text({ type: () => true, limit: '1mb' }));
 
 function isJson(req) {
@@ -212,9 +215,14 @@ app.listen(5000, 'localhost', () => {
 
 `isJson` reads the header, and the `/test` route calls it first. A `415` goes through the same `rejected` function as the other errors.
 
+Restart the server with `node server.js`.
+
+@all
 ## Try it
 
-Restart the server, and send a request with the wrong type. The body is valid, but the header says it's plain text:
+Start the server with the command from your language's tab above, and wait for its listening message. Stop the old copy first with Ctrl+C if it's still running.
+
+Then send a request with the wrong type. The body is valid, but the header says it's plain text:
 
 ```pwsh
 curl.exe -i -X POST http://localhost:5000/test -H "Content-Type: text/plain" -d '{"RequestId":"123ABC"}'
@@ -239,3 +247,4 @@ curl.exe -i -X POST http://localhost:5000/test -H "Content-Type: application/jso
 Your server now answers Ping and Test. Every error goes through one response shape, and every check runs in the order the design gives. The finished version of these files is in `ch01-http-in-one-page\samples`. Compare your files with those, and fix any differences before you go on.
 
 The rest of this chapter explains the HTTP parts that this server uses.
+~~~

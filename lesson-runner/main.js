@@ -28,6 +28,7 @@ const {
 } = require('./core/state');
 const { loadWindowState, saveWindowState, isVisibleOn } = require('./core/window-state');
 const { probeAll } = require('./core/toolchains');
+const { isLogLine, listProjectFiles, projectFolderFor, serverCommandFor, serverSettingsFor, waitForReady } = require('./core/project');
 const { FILE_NAMES, codeTargetPath, commandFor, environmentFor, prepareRunFolder, runEnvironment, runFolderFor, prerequisiteProblem, runnableCode } = require('./core/run');
 const { syntaxCommand, parseDiagnostics, outputMatches } = require('./core/check');
 const { testCommandFor, parseTestResults, summarizeTests, TEST_FILE_NAMES, prettifyXml } = require('./core/tests');
@@ -167,7 +168,9 @@ function openLesson(id) {
     progress: lessonProgress(state, id),
     // For a code step: the languages it covers, its starter code in each, and whether its solutions are revealed.
     // The solutions themselves are not sent until the learner opens the gate.
-    languages: isCodeStep ? codeLanguages(item) : [],
+    languages: isCodeStep ? codeLanguages(item) : serverLanguages(item),
+    server: item.server ?? null,
+    serverTests: Boolean(item.server) && fs.existsSync(path.join(item.dir, 'tests')),
     starters: isCodeStep ? startingCode(item) : {},
     expected: isCodeStep ? (item.expected ?? null) : null,
     isTest: isTestStep(item),
@@ -306,6 +309,143 @@ function openPopout(id) {
     sendPopoutState();
   });
   sendPopoutState();
+}
+
+// ---- Server steps: a project's files, a server that keeps running, and the automatic check against it ----
+
+// How long a server may take to answer. C# builds before it starts, so it gets longer.
+const SERVER_START_MS = { csharp: 120000, python: 30000, javascript: 30000 };
+let activeServer = null;
+
+// The languages that have a project folder with files, for a step that has a server.
+function serverLanguages(item) {
+  if (!item.server) return [];
+  return LANGUAGES.filter((language) => listProjectFiles(projectFolderFor(item.dir, language)).length > 0);
+}
+
+// The step, checked to have a server and a project in this language.
+function serverStep(id, language) {
+  const item = findItem(id);
+  if (!item || item.kind !== 'step' || !item.server) throw new Error('This step has no server.');
+  if (!LANGUAGES.includes(language)) throw new Error(`The runner has no project for ${language}.`);
+  if (listProjectFiles(projectFolderFor(item.dir, language)).length === 0) {
+    throw new Error('This step has no project in that language.');
+  }
+  return item;
+}
+
+// Reads one file of a step's project. Only files the project lists can be read.
+function readProjectFile(id, language, name) {
+  const item = serverStep(id, language);
+  const root = path.resolve(projectFolderFor(item.dir, language));
+  if (!listProjectFiles(root).includes(name)) throw new Error('That file is not part of the project.');
+  return fs.readFileSync(path.join(root, ...name.split('/')), 'utf8');
+}
+
+// Stops the server. On Windows, taskkill ends the whole process tree, so `dotnet run` and the app it started both stop.
+function stopServer(wait = false) {
+  if (activeServer === null) return;
+  const { child } = activeServer;
+  activeServer = null;
+  if (process.platform === 'win32' && child.pid) {
+    const args = ['/pid', String(child.pid), '/T', '/F'];
+    if (wait) require('node:child_process').spawnSync('taskkill', args, { windowsHide: true });
+    else spawn('taskkill', args, { windowsHide: true });
+  } else {
+    child.kill();
+  }
+}
+
+// Starts a step's server from a fresh copy of its project, and reports when the ready address answers.
+async function startServer(sender, id, language) {
+  const item = serverStep(id, language);
+  stopActiveRun();
+  stopServer();
+  const tool = (await toolchains())[language];
+  if (!tool || !tool.available) throw new Error(`${language} is not installed on this computer.`);
+  const problem = prerequisiteProblem(language, courseRoot);
+  if (problem) throw new Error(problem);
+  const dir = runFolderFor(language, id, courseRoot, app.getPath('userData'));
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.cpSync(projectFolderFor(item.dir, language), dir, { recursive: true });
+  prepareRunFolder(language, dir, courseRoot, 'none', false, item.packages, true);
+  const { command, args } = serverCommandFor(language, item.server.entry[language] ?? null, environmentFor(courseRoot));
+  const send = (payload) => {
+    if (!sender.isDestroyed()) sender.send('run:event', payload);
+  };
+  const child = spawn(command, args, { cwd: dir, windowsHide: true, shell: false, env: runEnvironment(courseRoot) });
+  child.stdin.end();
+  const server = { child, lessonId: id, language };
+  activeServer = server;
+  send({ kind: 'stdout', text: `Starting the server: ${[command, ...args].join(' ')}\n` });
+  child.stdout.on('data', (chunk) => send({ kind: 'stdout', text: chunk.toString() }));
+  child.stderr.on('data', (chunk) => {
+    // A server writes its log lines to the error stream. Those are shown as normal output, and the rest stays red.
+    for (const line of chunk.toString().split(/(?<=\n)/)) {
+      if (line !== '') send({ kind: isLogLine(line) ? 'stdout' : 'stderr', text: line });
+    }
+  });
+  child.on('error', (error) => send({ kind: 'stderr', text: `${error.message}\n` }));
+  const exited = new Promise((resolve) => {
+    child.on('close', (code) => {
+      if (activeServer === server) activeServer = null;
+      send({ kind: 'server', state: 'stopped', code });
+      resolve(false);
+    });
+  });
+  const ready = await Promise.race([waitForReady(item.server.ready, { timeoutMs: SERVER_START_MS[language] }), exited]);
+  if (activeServer !== server) return { ready: false };
+  if (ready) {
+    send({ kind: 'server', state: 'ready', address: item.server.ready });
+  } else {
+    send({ kind: 'stderr', text: 'The server did not answer in time.\n' });
+    stopServer();
+  }
+  return { ready: Boolean(ready) };
+}
+
+// Runs a step's automatic check against its server. The server is started first, unless it is already running for this step.
+async function runServerTests(sender, id, language) {
+  const item = serverStep(id, language);
+  const testsModule = require('./core/tests');
+  const name = testsModule.TEST_FILE_NAMES[language];
+  const source = path.join(item.dir, 'tests', name);
+  if (!fs.existsSync(source)) throw new Error('This step has no automatic check in that language.');
+  stopActiveRun();
+  // A server this check starts is stopped when the check ends. A server that was already running is left running.
+  let startedHere = false;
+  if (activeServer === null || activeServer.lessonId !== id || activeServer.language !== language) {
+    const started = await startServer(sender, id, language);
+    if (!started.ready) throw new Error('The server did not start, so the check was not run.');
+    startedHere = true;
+  }
+  const dir = runFolderFor(language, `${id}-check`, courseRoot, app.getPath('userData'));
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  prepareRunFolder(language, dir, courseRoot, 'none', true, item.packages);
+  fs.copyFileSync(source, path.join(dir, name));
+  const run = testsModule.testCommandFor(language, environmentFor(courseRoot));
+  const reportPath = run.reportFile ? path.join(dir, run.reportFile) : null;
+  if (reportPath) fs.rmSync(reportPath, { force: true });
+  const send = (payload) => {
+    if (!sender.isDestroyed()) sender.send('run:event', payload);
+  };
+  const child = spawn(run.command, run.args, { cwd: dir, windowsHide: true, shell: false, env: runEnvironment(courseRoot) });
+  child.stdin.end();
+  activeRun = child;
+  const timer = setTimeout(() => child.kill(), TIME_LIMIT_MS[language]);
+  child.stdout.on('data', (chunk) => send({ kind: 'stdout', text: chunk.toString() }));
+  child.stderr.on('data', (chunk) => send({ kind: 'stderr', text: chunk.toString() }));
+  child.on('error', (error) => send({ kind: 'stderr', text: `${error.message}\n` }));
+  child.on('close', (exitCode) => {
+    clearTimeout(timer);
+    if (activeRun === child) activeRun = null;
+    const hasReport = Boolean(reportPath && fs.existsSync(reportPath));
+    if (hasReport) lastReportPath = reportPath;
+    if (startedHere) stopServer();
+    send({ kind: 'done', code: exitCode, timedOut: false, reportFile: hasReport, outputFiles: [] });
+  });
 }
 
 // Stops the run in progress, if there is one.
@@ -595,7 +735,11 @@ function registerHandlers() {
     const parts = checkParts(readParts(courseRoot), chapters.map((chapter) => chapter.id));
     return groupByPart(summarize(chapters), parts);
   });
-  ipcMain.handle('lesson:open', (_event, id) => openLesson(String(id)));
+  ipcMain.handle('lesson:open', (_event, id) => {
+    // A server belongs to the lesson it started in. Opening another lesson ends it, and waits for it to end.
+    if (activeServer !== null && activeServer.lessonId !== String(id)) stopServer(true);
+    return openLesson(String(id));
+  });
   ipcMain.handle('state:get', () => loadState(stateFile()));
   ipcMain.handle('state:visit', (_event, id) => {
     const items = currentItems();
@@ -689,6 +833,17 @@ function registerHandlers() {
   });
   ipcMain.handle('run:stop', () => {
     stopActiveRun();
+    stopServer();
+  });
+  ipcMain.handle('project:files', (_event, id, language) => {
+    const item = serverStep(String(id), String(language));
+    return listProjectFiles(projectFolderFor(item.dir, String(language)));
+  });
+  ipcMain.handle('project:read', (_event, id, language, name) => readProjectFile(String(id), String(language), String(name)));
+  ipcMain.handle('server:start', (event, id, language) => startServer(event.sender, String(id), String(language)));
+  ipcMain.handle('server:test', (event, id, language) => runServerTests(event.sender, String(id), String(language)));
+  ipcMain.handle('server:stop', () => {
+    stopServer();
   });
   ipcMain.handle('popout:open', (_event, id) => {
     openPopout(String(id));
@@ -752,6 +907,12 @@ app.whenReady().then(() => {
       mainWindow = createWindow({});
     }
   });
+});
+
+// The app is quitting: end the server first, and wait for it, so no server is left holding its port.
+app.on('before-quit', () => {
+  stopActiveRun();
+  stopServer(true);
 });
 
 app.on('window-all-closed', () => {

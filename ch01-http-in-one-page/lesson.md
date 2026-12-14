@@ -2,7 +2,7 @@
 
 This chapter builds the first two endpoints of the loan calculator, Ping and Test. You'll write the server one piece at a time in the language you're following, and then you'll send it requests and read what comes back.
 
-The steps are short on purpose. Each one adds one idea, shows the complete file as it stands, and explains the design choice in it. Start from an empty folder, and build the server in `ch01-http-in-one-page\my-server`. The finished version is in `ch01-http-in-one-page\samples`.
+The steps are short on purpose. Each one adds one idea, shows the complete file as it stands, and explains the design choice in it. You'll create your own project for the server, outside the course folder, and build it there. The finished version is in `ch01-http-in-one-page\samples`, and you can compare your files with it.
 
 Once the server runs, the rest of the chapter explains HTTP, the text protocol that carries each request and response, using the exchanges you've just made. HTTP is the protocol that web browsers, phones, and servers use to talk to each other. You don't need to know all of it to build an API. You do need to recognize its parts, because when something goes wrong, the answer is usually sitting in one of them.
 

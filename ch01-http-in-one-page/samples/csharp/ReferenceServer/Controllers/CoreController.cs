@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
 
-// The two core endpoints every API has (Chapter 0 specifies them, and Chapter 1 builds them): Ping and Test.
+// Ping and Test, the two core endpoints.
 public sealed class CoreController : ApiControllerBase
 {
     [HttpGet("")]

@@ -117,8 +117,10 @@ function csharpProjectText(libraryProject, options = {}) {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+  // A server needs the web SDK, which brings the ASP.NET Core types. Other projects use the console SDK.
+  const sdk = options.web ? 'Microsoft.NET.Sdk.Web' : 'Microsoft.NET.Sdk';
   const lines = [
-    '<Project Sdk="Microsoft.NET.Sdk">',
+    `<Project Sdk="${sdk}">`,
     '',
     '  <PropertyGroup>',
     options.test ? '    <IsTestProject>true</IsTestProject>' : '    <OutputType>Exe</OutputType>',
@@ -147,7 +149,7 @@ function csharpProjectText(libraryProject, options = {}) {
 // Gets a run folder ready for a language before its code is written. C# gets its project file, and a library edit gets a copy
 // of the C# library. JavaScript always gets a copy of the library. A Python library edit gets a copy of the Python package. A
 // Python run with no library edit needs nothing, because PYTHONPATH already points at the library.
-function prepareRunFolder(language, dir, courseRoot, edit, isTest = false, packages = []) {
+function prepareRunFolder(language, dir, courseRoot, edit, isTest = false, packages = [], web = false) {
   if (language === 'csharp') {
     // The project compiles every .cs file in the folder, so a file left by an earlier shape of the step would be compiled too,
     // and a duplicate type fails the build. Remove the file this run does not use.
@@ -162,7 +164,7 @@ function prepareRunFolder(language, dir, courseRoot, edit, isTest = false, packa
       });
       libraryProject = path.join(dir, LIBRARY.csharp.copyName, path.basename(CSHARP_LIBRARY_PROJECT.at(-1)));
     }
-    fs.writeFileSync(path.join(dir, CSHARP_PROJECT_FILE), csharpProjectText(libraryProject, { test: isTest, copied, packages }), 'utf8');
+    fs.writeFileSync(path.join(dir, CSHARP_PROJECT_FILE), csharpProjectText(libraryProject, { test: isTest, copied, packages, web }), 'utf8');
   }
   if (language === 'javascript') {
     fs.cpSync(libraryJavaScriptFolderFor(courseRoot), path.join(dir, LIBRARY.javascript.copyName), { recursive: true, force: true });

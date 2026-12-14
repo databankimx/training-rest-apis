@@ -1,0 +1,7 @@
+{
+  "title": "Copy the Shared Library",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Copy the loan calculator library from the course into your project, and check that the copy calculates the same results as the course.",
+  "prerequisites": []
+}

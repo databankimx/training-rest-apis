@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace LoanCalculator;
 
-// The request and response shapes from Chapter 0, step 3. C# property names are PascalCase, which is also the JSON on the wire.
+// The request and response shapes. C# property names are PascalCase, which is also the JSON on the wire.
 // A null RequestId or MonthlyPayment is left out of the JSON, which is how a GET response has no RequestId.
 public record RequestBase
 {
@@ -18,7 +18,7 @@ public record LoanRequest : RequestBase
 
 public record ResponseBase
 {
-    // The order numbers keep the base fields first in the JSON, as the specification lists them. Derived fields come after.
+    // The base fields come first in the JSON, and derived fields come after.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyOrder(-3)]
     public string? RequestId { get; init; }

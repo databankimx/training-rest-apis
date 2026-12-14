@@ -1,11 +1,12 @@
 # The Test Endpoint, Without Checks
 
+~~~paths
+@all
 Test is the second core endpoint. It takes a request object, reads the `RequestId` from it, and sends the same `RequestId` back. That's all it does, so it's the simplest endpoint that reads a body. You'll write it in two passes. This pass trusts the body completely, so you'll see what happens when a caller sends something unexpected. The next step adds the checks.
 
 Test is a `POST`, not a `GET`. The method says what the request is for. A `GET` only reads, and Test receives a body that the server processes, so `POST` is the right method. Chapter 4 covers methods in full.
 
-## C#
-
+@csharp
 **Replace** the contents of `ReferenceServer\Controllers\CoreController.cs` with this file. It keeps Ping and adds `Test`:
 
 ```csharp
@@ -47,14 +48,15 @@ public sealed class CoreController : ControllerBase
 
 The new method reads the body as text, parses it as JSON, and pulls out `RequestId`. It returns the same `RequestId` in the answer. Two lines carry the design, and both are trusting: `JsonDocument.Parse` assumes the body is valid JSON, and `GetProperty` assumes `RequestId` exists. Neither assumption holds for every caller.
 
-## Python
+Restart the server with `dotnet run` from `ReferenceServer`.
 
+@python
 **Replace** the contents of `ch01_reference_server\app.py` with this file:
 
 ```python
 """The reference server for the loan calculator in Python, built on FastAPI.
 
-Start it from the ch01-http-in-one-page/my-server folder with `python -m ch01_reference_server.app`.
+Start it from your project folder with `python -m ch01_reference_server.app`.
 """
 import json
 from datetime import datetime, timezone
@@ -90,13 +92,14 @@ if __name__ == "__main__":
 
 The new `test` function reads the body and parses it with `json.loads`. Then it reads `body["RequestId"]` directly, which assumes the key exists.
 
-## JavaScript
+Restart the server with `python -m ch01_reference_server.app`.
 
+@javascript
 **Replace** the contents of `server.js` with this file:
 
 ```javascript
 // The reference server for the loan calculator in JavaScript, built on Express.
-// Start it from the ch01-http-in-one-page/my-server folder with `node server.js`.
+// Start it from your project folder with `node server.js`.
 import express from 'express';
 
 const app = express();
@@ -126,9 +129,14 @@ app.listen(5000, 'localhost', () => {
 
 The first line of the new code reads every body as text, whatever its `Content-Type`. The route then calls `JSON.parse` and reads `body.RequestId` directly, with no checks.
 
+Restart the server with `node server.js`.
+
+@all
 ## Try it
 
-Start the server again from the same folder as before, and wait for it to listen. Then, in the second terminal, send a good request:
+Start the server with the command from your language's tab above, and wait for its listening message. Stop the old copy first with Ctrl+C if it's still running.
+
+Then send a good request first:
 
 ```pwsh
 curl.exe -i -X POST http://localhost:5000/test -H "Content-Type: application/json" -d '{"RequestId":"123ABC"}'
@@ -165,4 +173,5 @@ Look at what each server returns:
 * C# and Python answer `500 Internal Server Error`. The server crashed on a request it should have refused.
 * JavaScript answers `200 OK` for the missing `RequestId`, with no `RequestId` in the body. That's worse than a crash, because the caller believes the request worked.
 
-Neither answer matches the specification, which says a bad request gets a `400` and an `Errors` list that names the problem. The fault isn't in one language. It's in the design of this first version, which trusts the body. The next step adds the checks, in the order the design requires.
+Neither answer is what a caller needs. A bad request should get a `400` and an `Errors` list that names the problem. The fault isn't in one language. It's in the design of this first version, which trusts the body. The next step adds the checks, in the order the design requires.
+~~~

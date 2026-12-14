@@ -5,7 +5,7 @@ import express from 'express';
 
 const app = express();
 
-// Read every body as text, so the checks below run in the order the specification gives.
+// Read every body as text, so the checks can run before any parsing.
 app.use(express.text({ type: () => true, limit: '1mb' }));
 
 function isJson(req) {

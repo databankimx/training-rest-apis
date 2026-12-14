@@ -1,4 +1,4 @@
-"""Monthly payment and payment schedule. Every amount is rounded to cents, half away from zero (Chapter 0, step 6)."""
+"""Monthly payment and payment schedule. Every amount is rounded to cents, half away from zero."""
 from decimal import Decimal, ROUND_HALF_UP
 
 MONTHS_PER_YEAR = 12
