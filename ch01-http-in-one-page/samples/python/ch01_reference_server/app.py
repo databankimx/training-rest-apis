@@ -1,7 +1,7 @@
 """The reference server for the loan calculator in Python, built on FastAPI.
 
-Start it from the ch01-http-in-one-page/samples/python folder with `python -m ch01_reference_server.app`.
-It listens on http://localhost:5000, the address the lessons use. Its responses match the C# reference server.
+Start it from your project folder with `python -m ch01_reference_server.app`.
+It listens on http://localhost:5000.
 """
 import json
 from datetime import datetime, timezone
@@ -10,7 +10,8 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-app = FastAPI(title="Loan Calculator", version="1.0")
+# Without this setting, GET /test/ would redirect to /test. With it, a missing value gets a 404.
+app = FastAPI(title="Loan Calculator", version="1.0", redirect_slashes=False)
 
 
 def is_json(request: Request) -> bool:
@@ -41,21 +42,29 @@ def ping():
     return PlainTextResponse(f"{stamp} - Loan Calculator is online")
 
 
+def test_answer(request_id) -> JSONResponse:
+    """The one answer both Test endpoints give: the same RequestId, back as a successful response."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
 @app.post("/test")
 async def test(request: Request):
     if not is_json(request):
         return unsupported_type()
-    errors = []
     try:
         body = json.loads(await request.body())
     except ValueError:
         return rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": errors})
+    return test_answer(body.get("RequestId"))
+
+
+@app.get("/test/{request_id}")
+def test_by_url(request_id: str):
+    return test_answer(request_id)
 
 
 if __name__ == "__main__":

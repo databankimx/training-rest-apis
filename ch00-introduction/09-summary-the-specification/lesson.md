@@ -1,11 +1,12 @@
 # Summary: The Specification
 
-This is the final specification for the loan calculator. It has no explanations. For the reasons behind each item, go back to the earlier steps in this chapter.
+This is the final specification for the loan calculator.
 
 ## Endpoints
 
 * `GET /ping` returns `<timestamp> - <api name> is online`, where the timestamp is ISO 8601 in UTC.
 * `POST /test` takes a request object and returns a response object with the same `RequestId`.
+* `GET /test/{RequestId}` returns the same response, with the `RequestId` taken from the address.
 * `POST /loan-quotes` creates a quote and returns it with 201 Created and a `Location` header.
 * `GET /loan-quotes` lists the quotes.
 * `GET /loan-quotes/{id}` returns one quote.

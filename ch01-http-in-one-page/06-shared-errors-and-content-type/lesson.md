@@ -87,8 +87,8 @@ Restart the server with `dotnet run` from `ReferenceServer`.
 ```python
 """The reference server for the loan calculator in Python, built on FastAPI.
 
-Start it from the ch01-http-in-one-page/samples/python folder with `python -m ch01_reference_server.app`.
-It listens on http://localhost:5000, the address the lessons use. Its responses match the C# reference server.
+Start it from your project folder with `python -m ch01_reference_server.app`.
+It listens on http://localhost:5000.
 """
 import json
 from datetime import datetime, timezone
@@ -158,8 +158,8 @@ Restart the server with `python -m ch01_reference_server.app`.
 
 ```javascript
 // The reference server for the loan calculator in JavaScript, built on Express.
-// Start it from the ch01-http-in-one-page/samples/javascript folder with `node ch01-reference-server/server.js`.
-// It listens on http://localhost:5000, the address the lessons use. Its responses match the C# reference server.
+// Start it from your project folder with `node server.js`.
+// It listens on http://localhost:5000.
 import express from 'express';
 
 const app = express();

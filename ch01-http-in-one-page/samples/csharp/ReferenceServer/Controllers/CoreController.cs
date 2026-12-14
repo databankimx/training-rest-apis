@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
 
-// Ping and Test, the two core endpoints.
+// Ping, and the two Test endpoints. Both Test endpoints give the same answer.
 public sealed class CoreController : ApiControllerBase
 {
     [HttpGet("")]
@@ -35,6 +35,19 @@ public sealed class CoreController : ApiControllerBase
         if (errors.Count > 0)
         {
             return Rejected(400, requestId, errors);
+        }
+        return Answer(requestId);
+    }
+
+    [HttpGet("test/{requestId}")]
+    public IActionResult TestByUrl(string requestId) => Answer(requestId);
+
+    // The one answer both Test endpoints give: the same RequestId, back as a successful response.
+    private IActionResult Answer(string? requestId)
+    {
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return Rejected(400, null, new List<string> { "RequestId is required." });
         }
         return Ok(new ResponseBase { RequestId = requestId, Success = true });
     }

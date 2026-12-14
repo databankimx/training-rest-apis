@@ -1,0 +1,14 @@
+{
+  "title": "The Same Check in the URL",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Add GET /test/{RequestId}, which gives the same answer as POST and can be tried in a browser address bar.",
+  "prerequisites": [],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping"
+  }
+}

@@ -10,6 +10,7 @@ That separation is useful. A caller can branch on the status code without readin
 |---|---|
 | `GET /ping` answers | 200 OK |
 | `POST /test` with a valid request | 200 OK |
+| `GET /test/{RequestId}` with a valid value | 200 OK |
 | `POST /loan-quotes` creates a quote | 201 Created, with a `Location` header |
 | `GET /loan-quotes` or `GET /loan-quotes/{id}` finds the quote | 200 OK |
 | `GET /loan-quotes/{id}/schedule` returns the schedule | 200 OK |

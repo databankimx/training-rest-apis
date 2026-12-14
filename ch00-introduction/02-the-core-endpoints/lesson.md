@@ -20,6 +20,14 @@ Test takes a request object and returns a response object. The response carries 
 
 Test uses the request and response base types, which the next step explains. That's why it comes second. Ping proves the platform can answer. Test proves the messages can travel.
 
+Test has a second form that takes its value from the address instead of the body:
+
+```
+GET /test/{RequestId}
+```
+
+The `RequestId` goes in the path, so a browser can call it from the address bar. It gives the same response as the `POST` form. A `GET` is a safe method, which means calling it changes nothing on the server. The step where the endpoint is built explains what that means in practice.
+
 ## Why these two come first
 
 Both are small enough to test completely. Ping has no inputs and one output. Test has one input, and its output is fixed by that input. Once each platform's first two steps work, you know the server, the routing, the JSON handling, and the test harness all function before any arithmetic is involved. If the arithmetic goes wrong later, you'll know where to look.

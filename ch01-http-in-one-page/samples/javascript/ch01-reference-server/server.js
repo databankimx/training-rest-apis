@@ -1,6 +1,6 @@
 // The reference server for the loan calculator in JavaScript, built on Express.
-// Start it from the ch01-http-in-one-page/samples/javascript folder with `node ch01-reference-server/server.js`.
-// It listens on http://localhost:5000, the address the lessons use. Its responses match the C# reference server.
+// Start it from your project folder with `node server.js`.
+// It listens on http://localhost:5000.
 import express from 'express';
 
 const app = express();
@@ -29,6 +29,14 @@ app.get('/ping', (req, res) => {
   res.type('text/plain').send(`${stamp} - Loan Calculator is online`);
 });
 
+// The one answer both Test endpoints give: the same RequestId, back as a successful response.
+function testAnswer(res, requestId) {
+  if (typeof requestId !== 'string' || requestId.trim() === '') {
+    return rejected(res, 400, null, ['RequestId is required.']);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+}
+
 app.post('/test', (req, res) => {
   if (!isJson(req)) {
     return rejected(res, 415, null, ['The Content-Type must be application/json.']);
@@ -42,12 +50,10 @@ app.post('/test', (req, res) => {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     return rejected(res, 400, null, ['The body must be a JSON object.']);
   }
-  const requestId = body.RequestId;
-  if (typeof requestId !== 'string' || requestId.trim() === '') {
-    return rejected(res, 400, null, ['RequestId is required.']);
-  }
-  res.json({ RequestId: requestId, Success: true, Errors: [] });
+  return testAnswer(res, body.RequestId);
 });
+
+app.get('/test/:requestId', (req, res) => testAnswer(res, req.params.requestId));
 
 app.listen(5000, 'localhost', () => {
   console.log('Now listening on http://localhost:5000');

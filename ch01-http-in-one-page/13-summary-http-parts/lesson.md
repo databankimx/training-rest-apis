@@ -1,6 +1,21 @@
 # Summary: The Parts of an HTTP Exchange
 
-This summary lists what the chapter covers. It has no explanations, so use the earlier steps for the reasons.
+## What the server does so far
+
+* `GET /` answers with a short hint, and `GET /ping` answers with the time and the words "online".
+* `POST /test` takes a JSON object with a `RequestId`, checks it, and returns the same `RequestId`.
+* `GET /test/{RequestId}` gives the same answer, with the value in the address. Both Test routes call one shared answer.
+* The checks run in a fixed order: the `Content-Type` first, then the body must be valid JSON, then the body must be an object, then `RequestId` must be present.
+* Every error has the same shape: `Success` is `false`, and `Errors` lists each problem.
+
+```mermaid
+flowchart LR
+    Client["Client"] -->|"GET /ping"| Ping["Ping: a plain-text status line"]
+    Client -->|"POST /test with a JSON body"| TestPost["Test (POST): reads RequestId from the body"]
+    Client -->|"GET /test/RequestId"| TestGet["Test (GET): reads RequestId from the address"]
+    TestPost --> Answer["Shared answer: checks RequestId and echoes it back"]
+    TestGet --> Answer
+```
 
 ## Structure
 
@@ -10,7 +25,7 @@ This summary lists what the chapter covers. It has no explanations, so use the e
 
 ## Methods used
 
-* `GET` reads. No body.
+* `GET` reads. No body. The server uses it for `GET /ping` and `GET /test/{RequestId}`.
 * `POST` sends a request object. Has a body.
 * `PUT` replaces a quote's terms. Has a body.
 * `DELETE` removes. No body.
@@ -18,6 +33,7 @@ This summary lists what the chapter covers. It has no explanations, so use the e
 ## Status codes used
 
 * `200 OK`: the request worked.
+* `415 Unsupported Media Type`: the `Content-Type` was not `application/json`.
 * `201 Created`: a quote was created. Includes `Location`.
 * `400 Bad Request`: the request was wrong. See `Errors`.
 * `404 Not Found`: the URL names nothing that exists.

@@ -3,5 +3,17 @@
   "runtime": "none",
   "minutes": 25,
   "objective": "Add the Content-Type check that runs before the body is read, and put the error response in one shared place.",
-  "prerequisites": []
+  "prerequisites": [],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/test",
+      "field": "RequestId"
+    }
+  }
 }
