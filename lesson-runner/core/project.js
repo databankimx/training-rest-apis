@@ -42,7 +42,9 @@ function listProjectFiles(folder) {
 function serverSettingsFor(meta) {
   const server = meta && typeof meta.server === 'object' ? meta.server : null;
   if (!server || typeof server.ready !== 'string' || server.ready === '') return null;
-  return { entry: server.entry && typeof server.entry === 'object' ? server.entry : {}, ready: server.ready };
+  const req = server.request && typeof server.request === 'object' ? server.request : null;
+  const request = req && req.path && req.field ? { method: req.method ?? 'POST', path: req.path, field: req.field } : null;
+  return { entry: server.entry && typeof server.entry === 'object' ? server.entry : {}, ready: server.ready, request };
 }
 
 // A line a server writes to its error stream that is only a log message, such as uvicorn's "INFO:" or the .NET "info:" lines.

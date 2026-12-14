@@ -24,6 +24,7 @@
     source: document.getElementById('source'),
     sourceLanguages: document.getElementById('source-languages'),
     sourceFiles: document.getElementById('source-files'),
+    requestPanel: document.getElementById('request-panel'),
     fileSelect: document.getElementById('file-select'),
     promptView: document.getElementById('prompt-view'),
     editor: document.getElementById('editor'),
@@ -390,6 +391,7 @@
     ui.noToolchain.hidden = true;
     ui.sourceLanguages.replaceChildren();
     ui.sourceFiles.replaceChildren(...(lesson.dataFiles && lesson.dataFiles.length > 0 ? [dataFileControl(lesson.dataFiles)] : []));
+    ui.requestPanel.hidden = true;
     ui.solutionsToggle.hidden = !lesson.gated;
     ui.resetSource.hidden = !hasCode;
     ui.modified.hidden = true;
@@ -442,6 +444,7 @@
         state.code.projectFiles[language] = await window.runner.listProjectFiles(lesson.id, language);
       }
     }
+    renderRequestPanel(lesson);
     renderFileSelect();
 
     await loadToolchains();
@@ -538,6 +541,19 @@
   function selectLanguage(language) {
     const code = state.code;
     if (code === null) return;
+    // A server belongs to one language. Switching languages stops it, and clears the output and the last request's answer.
+    if (code.server && language !== code.active) {
+      if (state.running || state.serverRunning) {
+        window.runner.stopRun().catch(() => {});
+        state.serverRunning = false;
+        state.testing = false;
+        setRunning(false);
+      }
+      ui.output.textContent = '';
+      state.activeOutput = null;
+      const answer = ui.requestPanel.querySelector('.request-answer');
+      if (answer) answer.textContent = '';
+    }
     // Keep the edits made to the language being left.
     if (code.active !== null && !ui.editor.hidden && !isReadOnlyView(code)) code.edits[code.active] = ui.editor.value;
     chooseLanguage(language);
@@ -828,6 +844,57 @@
     renderServerFileSelect(code);
     refreshHighlight();
     if (!state.running) updateServerButtons();
+  }
+
+  // The interactive request panel: type the test data, press Send, and read the server's answer under it.
+  function renderRequestPanel(lesson) {
+    const panel = ui.requestPanel;
+    panel.replaceChildren();
+    panel.hidden = !(lesson.server && lesson.server.request);
+    if (panel.hidden) return;
+    const field = lesson.server.request.field;
+    const label = document.createElement('label');
+    label.textContent = `${field} (test data)`;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'Type a value, for example 123ABC';
+    input.spellcheck = false;
+    const send = document.createElement('button');
+    send.type = 'button';
+    send.className = 'text-button primary';
+    send.textContent = 'Send';
+    const row = document.createElement('div');
+    row.className = 'request-row';
+    row.append(label, input, send);
+    const answer = document.createElement('pre');
+    answer.className = 'request-answer';
+    panel.append(row, answer);
+    const submit = async () => {
+      if (state.running || state.code === null || state.code.active === null || state.current === null) return;
+      send.disabled = true;
+      answer.textContent = 'Sending...';
+      try {
+        const result = await window.runner.sendServerRequest(state.current.id, state.code.active, input.value);
+        answer.textContent = `${result.status}\n${prettyBody(result.body)}`;
+      } catch (error) {
+        answer.textContent = error.message;
+      } finally {
+        send.disabled = false;
+      }
+    };
+    send.addEventListener('click', submit);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') submit();
+    });
+  }
+
+  // Pretty-prints a JSON answer, and shows any other answer as it came.
+  function prettyBody(text) {
+    try {
+      return JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      return text;
+    }
   }
 
   // Start server: the output pane shows the server's own output, and the step stays busy until the server is stopped.

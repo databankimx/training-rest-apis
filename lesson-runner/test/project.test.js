@@ -95,3 +95,9 @@ test('server log lines are told apart from real errors', () => {
   assert.equal(isLogLine('Unhandled exception. System.InvalidOperationException\n'), false);
   assert.equal(isLogLine('fail: Microsoft.AspNetCore.Server.Kestrel[13]\n'), false);
 });
+
+test('a request in the server settings is read, and an incomplete one is ignored', () => {
+  const settings = serverSettingsFor({ server: { ready: 'http://localhost:5000/ping', request: { path: '/test', field: 'RequestId' } } });
+  assert.deepEqual(settings.request, { method: 'POST', path: '/test', field: 'RequestId' });
+  assert.equal(serverSettingsFor({ server: { ready: 'http://localhost:5000/ping', request: { path: '/test' } } }).request, null);
+});

@@ -136,7 +136,7 @@ Restart the server with `node server.js`.
 
 Start the server with the command from your language's tab above, and wait for its listening message. Stop the old copy first with Ctrl+C if it's still running.
 
-Then send a good request first:
+Then send a good request first. You can also type the value into the Send box in the source pane, and the server's answer appears under it:
 
 ```pwsh
 curl.exe -i -X POST http://localhost:5000/test -H "Content-Type: application/json" -d '{"RequestId":"123ABC"}'

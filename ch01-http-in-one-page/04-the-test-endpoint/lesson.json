@@ -3,5 +3,17 @@
   "runtime": "none",
   "minutes": 25,
   "objective": "Add the Test endpoint in its first form, which trusts the body, and see how it fails on bad input.",
-  "prerequisites": []
+  "prerequisites": [],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/test",
+      "field": "RequestId"
+    }
+  }
 }

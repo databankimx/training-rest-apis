@@ -142,6 +142,10 @@
       .data-control-name { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; }
       .data-control-editor { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; cursor: pointer; }
       .source-files { padding: 4px 8px; }
+      .request-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+      .request-row { display: flex; align-items: center; gap: 8px; }
+      .request-row input { flex: 1; min-width: 0; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; }
+      .request-answer { margin: 0; white-space: pre-wrap; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; min-height: 1em; }
       .missing-image { color: var(--error); font-style: italic; }
       .examples-note { color: var(--muted); font-style: italic; margin: 0 0 8px; }
       .nav-row.part { font-weight: 600; }
@@ -265,6 +269,7 @@
                 <select id="file-select" class="file-select" aria-label="File" hidden></select>
                 <div id="source-languages" class="language-tabs"></div>
                 <div id="source-files" class="source-files"></div>
+                <div id="request-panel" class="request-panel" hidden></div>
                 <div class="source-actions">
                   <span id="modified" class="modified" hidden>modified</span>
                   <button id="reset-source" class="link-button" type="button" hidden>Reset</button>
