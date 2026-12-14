@@ -98,7 +98,7 @@ jobs:
             -Dsonar.projectVersion=${{ github.run_number }}
             -Dsonar.sources=.
             -Dsonar.tests=lesson-runner/test
-            -Dsonar.exclusions=**/node_modules/**,lesson-runner/lcov.info
+            -Dsonar.exclusions=**/node_modules/**,lesson-runner/lcov.info,lesson-runner/test/**
             -Dsonar.javascript.lcov.reportPaths=lesson-runner/lcov.info
             ${{ steps.sonar_args.outputs.extra }}
 
