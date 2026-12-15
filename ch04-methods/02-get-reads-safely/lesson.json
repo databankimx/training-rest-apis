@@ -1,0 +1,9 @@
+{
+  "title": "GET Reads Safely",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Use GET for reads only, and recognize a GET that changes the store.",
+  "prerequisites": [
+    "What a Method Promises"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "title": "PUT and PATCH",
+  "runtime": "none",
+  "minutes": 18,
+  "objective": "Choose between PUT and PATCH for a change, and explain why a PATCH can be idempotent or not depending on what it does.",
+  "prerequisites": [
+    "POST Creates"
+  ]
+}
