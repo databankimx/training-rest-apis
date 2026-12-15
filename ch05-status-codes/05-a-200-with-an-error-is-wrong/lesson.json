@@ -1,0 +1,9 @@
+{
+  "title": "A 200 With an Error Is Wrong",
+  "runtime": "none",
+  "minutes": 14,
+  "objective": "Explain why a 200 that hides an error misleads scripts, caches, monitoring, and retry logic, and use a status code that matches the failure.",
+  "prerequisites": [
+    "Conflicts and Server Errors"
+  ]
+}

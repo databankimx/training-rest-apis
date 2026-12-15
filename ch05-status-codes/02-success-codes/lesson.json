@@ -1,0 +1,9 @@
+{
+  "title": "Success Codes",
+  "runtime": "none",
+  "minutes": 14,
+  "objective": "Choose between 200, 201, and 204 for a successful request, and say what each one tells the caller.",
+  "prerequisites": [
+    "The Five Classes"
+  ]
+}

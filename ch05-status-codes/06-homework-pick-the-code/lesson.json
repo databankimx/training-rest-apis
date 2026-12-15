@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Pick the Code",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Choose the status code for each case in a quote API, and explain why an always-200 design misleads the tools that read it.",
+  "prerequisites": [
+    "A 200 With an Error Is Wrong"
+  ]
+}

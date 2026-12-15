@@ -1,0 +1,9 @@
+{
+  "title": "Client Errors",
+  "runtime": "none",
+  "minutes": 18,
+  "objective": "Choose between 400, 422, and 404 for a request that fails, based on whether the request's shape or its values are wrong.",
+  "prerequisites": [
+    "Success Codes"
+  ]
+}

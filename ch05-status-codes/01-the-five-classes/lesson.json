@@ -1,0 +1,9 @@
+{
+  "title": "The Five Classes",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Name the five classes of status codes, and say what each one tells the caller to do next.",
+  "prerequisites": [
+    "Summary: Methods"
+  ]
+}

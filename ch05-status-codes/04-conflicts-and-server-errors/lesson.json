@@ -1,0 +1,9 @@
+{
+  "title": "Conflicts and Server Errors",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Use 409 for a request that clashes with the current state, and 500 for a server failure, and keep internal details out of a 500 response.",
+  "prerequisites": [
+    "Client Errors"
+  ]
+}
