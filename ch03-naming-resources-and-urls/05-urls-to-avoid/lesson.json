@@ -1,0 +1,9 @@
+{
+  "title": "URLs to Avoid",
+  "runtime": "none",
+  "minutes": 16,
+  "objective": "Recognize the URL patterns that add a second address for the same thing, or that frameworks treat differently, and say what to use instead.",
+  "prerequisites": [
+    "Nesting and When to Stop"
+  ]
+}

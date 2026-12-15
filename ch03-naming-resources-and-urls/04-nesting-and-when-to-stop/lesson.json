@@ -1,0 +1,9 @@
+{
+  "title": "Nesting and When to Stop",
+  "runtime": "none",
+  "minutes": 14,
+  "objective": "Nest a child resource under its parent when the child only exists inside it, and stop nesting when the child has its own identity or the path gets too deep.",
+  "prerequisites": [
+    "What the Server Keeps"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Nouns, Not Actions",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Tell a resource URL, which names a thing, from an action URL, which names a verb, and use the method for the verb.",
+  "prerequisites": [
+    "Two Designs, One Calculation"
+  ]
+}

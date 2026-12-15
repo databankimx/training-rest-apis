@@ -1,0 +1,9 @@
+{
+  "title": "What the Server Keeps",
+  "runtime": "none",
+  "minutes": 16,
+  "objective": "List the fields the server stores for a quote, say who sets each one, and explain why the payment is recalculated when the terms change.",
+  "prerequisites": [
+    "Collections and Identifiers"
+  ]
+}
