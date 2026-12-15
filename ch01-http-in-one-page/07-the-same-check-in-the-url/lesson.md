@@ -278,5 +278,5 @@ curl.exe -i http://localhost:5000/test/
 
 The answer is `404 Not Found`. The path `/test/` has no value, so no route matches it. The server doesn't guess, and it doesn't send you to another address.
 
-The Send box in the source pane still sends a `POST`, so it works the same as before. Use the browser or `curl` to try the `GET`.
+The request editor in the source pane still sends a `POST`, so it works the same as before. Use the browser or `curl` to try the `GET`.
 ~~~

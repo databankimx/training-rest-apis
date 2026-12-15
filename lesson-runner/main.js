@@ -29,6 +29,7 @@ const {
 const { loadWindowState, saveWindowState, isVisibleOn } = require('./core/window-state');
 const { probeAll } = require('./core/toolchains');
 const { isLogLine, listProjectFiles, projectFolderFor, serverCommandFor, serverSettingsFor, waitForReady } = require('./core/project');
+const { checkRequestText } = require('./core/request');
 const { FILE_NAMES, codeTargetPath, commandFor, environmentFor, prepareRunFolder, runEnvironment, runFolderFor, prerequisiteProblem, runnableCode } = require('./core/run');
 const { syntaxCommand, parseDiagnostics, outputMatches } = require('./core/check');
 const { testCommandFor, parseTestResults, summarizeTests, TEST_FILE_NAMES, prettifyXml } = require('./core/tests');
@@ -405,13 +406,14 @@ async function startServer(sender, id, language) {
   return { ready: Boolean(ready) };
 }
 
-// Sends one request for the interactive panel: the typed value goes in the field the lesson names. The server is started
-// first if it is not running, and stopped again after the answer if this request started it.
-async function sendServerRequest(sender, id, language, value) {
+// Sends one request from the request editor, exactly as the learner wrote it. The server is started first if it is not
+// running, and stopped again after the answer if this request started it.
+async function sendServerRequest(sender, id, language, text) {
   const item = serverStep(id, language);
   const request = item.server.request;
   if (!request) throw new Error('This step has no request to send.');
-  if (typeof value !== 'string' || value.length > 500) throw new Error('The value is too long to send.');
+  const problem = checkRequestText(text);
+  if (problem) throw new Error(problem);
   stopActiveRun();
   let startedHere = false;
   if (activeServer === null || activeServer.lessonId !== id || activeServer.language !== language) {
@@ -424,7 +426,7 @@ async function sendServerRequest(sender, id, language, value) {
     const response = await fetch(origin + request.path, {
       method: request.method,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ [request.field]: value }),
+      body: text,
     });
     return { status: `${response.status} ${response.statusText}`.trim(), body: await response.text() };
   } finally {
@@ -872,7 +874,7 @@ function registerHandlers() {
   ipcMain.handle('server:stop', () => {
     stopServer();
   });
-  ipcMain.handle('server:request', (event, id, language, value) => sendServerRequest(event.sender, String(id), String(language), value));
+  ipcMain.handle('server:request', (event, id, language, text) => sendServerRequest(event.sender, String(id), String(language), text));
   ipcMain.handle('popout:open', (_event, id) => {
     openPopout(String(id));
   });

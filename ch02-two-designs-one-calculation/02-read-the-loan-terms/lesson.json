@@ -1,0 +1,26 @@
+{
+  "title": "Read the Loan Terms",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Read the loan terms from the request body, calculate the payment from them, and return it with the RequestId.",
+  "prerequisites": [
+    "Calculate a Fixed Payment"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/calculate-payment",
+      "body": {
+        "RequestId": "",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

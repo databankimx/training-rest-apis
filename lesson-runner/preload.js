@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld('runner', {
   startServer: (id, language) => ipcRenderer.invoke('server:start', id, language),
   runServerTests: (id, language) => ipcRenderer.invoke('server:test', id, language),
   stopServer: () => ipcRenderer.invoke('server:stop'),
-  sendServerRequest: (id, language, value) => ipcRenderer.invoke('server:request', id, language, value),
+  sendServerRequest: (id, language, text) => ipcRenderer.invoke('server:request', id, language, text),
   checkCode: (id, language, code) => ipcRenderer.invoke('check:run', id, language, code),
   onRunEvent: (callback) => {
     ipcRenderer.on('run:event', (_event, payload) => callback(payload));

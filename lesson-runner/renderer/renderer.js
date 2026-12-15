@@ -551,8 +551,8 @@
       }
       ui.output.textContent = '';
       state.activeOutput = null;
-      const answer = ui.requestPanel.querySelector('.request-answer');
-      if (answer) answer.textContent = '';
+      // Both the panel's answer and the dialog's answer are cleared, so neither shows the other language's result.
+      for (const answer of ui.requestPanel.querySelectorAll('.request-answer')) answer.textContent = '';
     }
     // Keep the edits made to the language being left.
     if (code.active !== null && !ui.editor.hidden && !isReadOnlyView(code)) code.edits[code.active] = ui.editor.value;
@@ -846,46 +846,97 @@
     if (!state.running) updateServerButtons();
   }
 
-  // The interactive request panel: type the test data, press Send, and read the server's answer under it.
+  // The request panel: a button opens the request editor, where the body can be changed, a new RequestId generated, and
+  // the request sent to the running server. The last answer shows under the button.
   function renderRequestPanel(lesson) {
     const panel = ui.requestPanel;
     panel.replaceChildren();
     panel.hidden = !(lesson.server && lesson.server.request);
     if (panel.hidden) return;
-    const field = lesson.server.request.field;
-    const label = document.createElement('label');
-    label.textContent = `${field} (test data)`;
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.placeholder = 'Type a value, for example 123ABC';
-    input.spellcheck = false;
+    const request = lesson.server.request;
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'text-button primary';
+    open.textContent = 'Send a request...';
+    const answer = document.createElement('pre');
+    answer.className = 'request-answer';
+    const dialog = buildRequestDialog(request, answer);
+    panel.append(open, answer, dialog);
+    open.addEventListener('click', () => dialog.showModal());
+  }
+
+  // The request editor: the body is editable text, Generate fills in a new RequestId, and Send posts the text as written.
+  function buildRequestDialog(request, answer) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'request-dialog';
+    const title = document.createElement('h3');
+    title.textContent = `${request.method} ${request.path}`;
+    const hint = document.createElement('p');
+    hint.className = 'request-hint';
+    hint.textContent = 'Send posts this text to the running server. The server starts first if it is not running.';
+    const editor = document.createElement('textarea');
+    editor.spellcheck = false;
+    editor.rows = 10;
+    editor.value = JSON.stringify(request.body, null, 2) + '\n';
+    const result = document.createElement('pre');
+    result.className = 'request-answer';
+    const showAnswer = (text) => {
+      answer.textContent = text;
+      result.textContent = text;
+    };
+    const buttons = document.createElement('div');
+    buttons.className = 'request-buttons';
+    if (Object.prototype.hasOwnProperty.call(request.body, 'RequestId')) {
+      const generate = document.createElement('button');
+      generate.type = 'button';
+      generate.className = 'text-button';
+      generate.textContent = 'Generate RequestId';
+      generate.addEventListener('click', () => {
+        let body;
+        try {
+          body = JSON.parse(editor.value);
+        } catch {
+          showAnswer('The request must be valid JSON before a RequestId can be generated.');
+          return;
+        }
+        if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+          showAnswer('The request must be a JSON object.');
+          return;
+        }
+        body.RequestId = crypto.randomUUID();
+        editor.value = JSON.stringify(body, null, 2) + '\n';
+      });
+      buttons.append(generate);
+    }
     const send = document.createElement('button');
     send.type = 'button';
     send.className = 'text-button primary';
     send.textContent = 'Send';
-    const row = document.createElement('div');
-    row.className = 'request-row';
-    row.append(label, input, send);
-    const answer = document.createElement('pre');
-    answer.className = 'request-answer';
-    panel.append(row, answer);
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'text-button';
+    close.textContent = 'Close';
+    buttons.append(send, close);
     const submit = async () => {
       if (state.running || state.code === null || state.code.active === null || state.current === null) return;
       send.disabled = true;
-      answer.textContent = 'Sending...';
+      showAnswer('Sending...');
       try {
-        const result = await window.runner.sendServerRequest(state.current.id, state.code.active, input.value);
-        answer.textContent = `${result.status}\n${prettyBody(result.body)}`;
+        const sent = await window.runner.sendServerRequest(state.current.id, state.code.active, editor.value);
+        showAnswer(`${sent.status}\n${prettyBody(sent.body)}`);
       } catch (error) {
-        answer.textContent = error.message;
+        showAnswer(error.message);
       } finally {
         send.disabled = false;
       }
     };
     send.addEventListener('click', submit);
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') submit();
+    close.addEventListener('click', () => dialog.close());
+    editor.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.ctrlKey) submit();
     });
+    dialog.append(title, hint, editor, buttons, result);
+    return dialog;
   }
 
   // Pretty-prints a JSON answer, and shows any other answer as it came.
@@ -1567,10 +1618,64 @@
 
   // ---- Startup ----
 
+  // Drag handles between the panes. Sizes are kept in localStorage, and a failure to read or save them is ignored.
+  function setupSplitters() {
+    const sidebar = document.querySelector('.sidebar');
+    const sourcePane = document.querySelector('.source-pane');
+    const app = document.querySelector('.app');
+    let layout = {};
+    try { layout = JSON.parse(localStorage.getItem('runnerLayout') || '{}') || {}; } catch (_error) { layout = {}; }
+    const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
+    if (layout.sidebar) sidebar.style.width = `${layout.sidebar}px`;
+    if (layout.source) sourcePane.style.height = `${layout.source}px`;
+
+    const drag = (handle, onMove) => {
+      handle.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        handle.setPointerCapture(event.pointerId);
+        handle.classList.add('dragging');
+        const move = (moveEvent) => onMove(moveEvent);
+        const up = () => {
+          handle.removeEventListener('pointermove', move);
+          handle.removeEventListener('pointerup', up);
+          handle.classList.remove('dragging');
+          try { localStorage.setItem('runnerLayout', JSON.stringify(layout)); } catch (_error) { /* not saved, not critical */ }
+        };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', up);
+      });
+    };
+
+    const vertical = document.getElementById('split-sidebar');
+    drag(vertical, (() => {
+      let startX = 0;
+      let startWidth = 0;
+      let started = false;
+      return (event) => {
+        if (!started) { startX = event.clientX; startWidth = sidebar.getBoundingClientRect().width; started = true; }
+        layout.sidebar = Math.round(clamp(startWidth + event.clientX - startX, 220, window.innerWidth * 0.6));
+        sidebar.style.width = `${layout.sidebar}px`;
+      };
+    })());
+
+    const horizontal = document.getElementById('split-output');
+    drag(horizontal, (() => {
+      let startY = 0;
+      let startHeight = 0;
+      let started = false;
+      return (event) => {
+        if (!started) { startY = event.clientY; startHeight = sourcePane.getBoundingClientRect().height; started = true; }
+        layout.source = Math.round(clamp(startHeight - (event.clientY - startY), 200, app.getBoundingClientRect().height - 140));
+        sourcePane.style.height = `${layout.source}px`;
+      };
+    })());
+  }
+
   async function start() {
     setupGlyphs();
     setupTheme();
     setupZoom();
+    setupSplitters();
     setupTabs();
     setupSource();
     setupButtons();

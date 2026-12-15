@@ -27,6 +27,12 @@
 
       .app { display: flex; height: 100vh; }
 
+      /* Splitters between the panes. Drag to resize; the sizes are remembered between runs. */
+      .splitter { flex: none; background: var(--border); user-select: none; }
+      .splitter-x { width: 4px; cursor: col-resize; }
+      .splitter-y { height: 4px; cursor: row-resize; }
+      .splitter:hover, .splitter.dragging { background: var(--header); }
+
       /* Sidebar: chapters on top, the lessons of the chosen chapter below */
       .sidebar { width: 300px; min-width: 220px; flex: none; display: flex; flex-direction: column; background: var(--panel); }
       .brand { display: flex; align-items: center; gap: 10px; padding: 14px 16px; background: var(--header); color: #ffffff; font-size: 18px; font-weight: 600; white-space: nowrap; }
@@ -146,6 +152,13 @@
       .request-row { display: flex; align-items: center; gap: 8px; }
       .request-row input { flex: 1; min-width: 0; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; }
       .request-answer { margin: 0; white-space: pre-wrap; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; min-height: 1em; }
+      .request-dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 16px; width: min(640px, 90vw); }
+      .request-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+      .request-dialog h3 { margin: 0 0 6px; font-size: 14px; font-family: Consolas, "Cascadia Mono", monospace; }
+      .request-dialog .request-hint { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+      .request-dialog textarea { width: 100%; box-sizing: border-box; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 3px; padding: 6px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; resize: vertical; }
+      .request-dialog .request-buttons { display: flex; gap: 8px; margin: 8px 0; }
+      .request-dialog .request-answer { margin-top: 8px; }
       .missing-image { color: var(--error); font-style: italic; }
       .examples-note { color: var(--muted); font-style: italic; margin: 0 0 8px; }
       .nav-row.part { font-weight: 600; }
@@ -222,6 +235,7 @@
         <div class="pane-label">Lessons</div>
         <nav id="lessons" class="lessons-pane" aria-label="Lessons"></nav>
       </aside>
+      <div id="split-sidebar" class="splitter splitter-x" role="separator" aria-orientation="vertical" title="Drag to resize the chapters and lessons"></div>
 
       <section class="main">
         <header class="header">
@@ -250,6 +264,8 @@
           </div>
           <pre id="output" class="output"></pre>
         </div>
+
+        <div id="split-output" class="splitter splitter-y" role="separator" aria-orientation="horizontal" title="Drag to resize the output and source panes"></div>
 
         <div class="source-pane">
           <div class="tabs">

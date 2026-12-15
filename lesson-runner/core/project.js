@@ -39,11 +39,19 @@ function listProjectFiles(folder) {
 
 // The server settings a lesson declares, or null for a step without a server. The ready address is where the runner
 // waits for the server to answer.
+// The body the request editor starts with. A lesson gives the whole body, or, in the older form, the one field it sends.
+function requestBodyFor(req) {
+  if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) return req.body;
+  if (req.field) return { [req.field]: '' };
+  return null;
+}
+
 function serverSettingsFor(meta) {
   const server = meta && typeof meta.server === 'object' ? meta.server : null;
   if (!server || typeof server.ready !== 'string' || server.ready === '') return null;
   const req = server.request && typeof server.request === 'object' ? server.request : null;
-  const request = req && req.path && req.field ? { method: req.method ?? 'POST', path: req.path, field: req.field } : null;
+  const body = req ? requestBodyFor(req) : null;
+  const request = req && req.path && body ? { method: req.method ?? 'POST', path: req.path, body } : null;
   return { entry: server.entry && typeof server.entry === 'object' ? server.entry : {}, ready: server.ready, request };
 }
 
