@@ -4,11 +4,20 @@ Headers are the lines between the start line and the blank line. Most of them ar
 
 ## Content-Type
 
-`Content-Type` tells the other side how to read the body. Every request with a body sends `Content-Type: application/json`, and every response with a body sends it back. Without this header, the server doesn't know the body is JSON, and it answers with `415 Unsupported Media Type`. That status code is in the table in Chapter 0.
+`Content-Type` tells the other side how to read the body. Every request with a body sends `Content-Type: application/json`, and every response with a body sends it back. Without this header, the server doesn't know the body is JSON, and it answers with `415 Unsupported Media Type`:
+
+```
+HTTP/1.1 415 Unsupported Media Type
+Content-Type: application/json
+
+{"Success":false,"Errors":["The Content-Type must be application/json."]}
+```
+
+Step 06 added that check, and the status codes step explains the `415` response.
 
 ## Location
 
-When a `POST /loan-quotes` succeeds, the server answers `201 Created` and includes a `Location` header. It names the new quote, so the client knows where to read it back:
+The second header arrives in Chapter 2. When `POST /loan-quotes` succeeds, the server answers `201 Created` and includes a `Location` header. It names the new quote, so the client knows where to read it back:
 
 ```
 HTTP/1.1 201 Created

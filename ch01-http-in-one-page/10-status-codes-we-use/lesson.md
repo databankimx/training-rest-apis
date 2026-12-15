@@ -8,11 +8,13 @@ The first digit tells you the family:
 * `4xx` means the request was wrong, and the caller can fix it.
 * `5xx` means the server failed. That's a bug on the server's side.
 
-The loan calculator uses four codes in this tutorial:
+The server you built in this chapter uses four codes:
 
 * `200 OK`: the request worked, and the response has a body.
-* `201 Created`: a new quote was created. The response also says where it is.
 * `400 Bad Request`: the request was wrong. The `Errors` array says what to fix.
-* `404 Not Found`: the URL names something that doesn't exist, such as a quote that was never created.
+* `404 Not Found`: the URL names something that doesn't exist, such as `GET /test/` with no value after it.
+* `415 Unsupported Media Type`: the `Content-Type` header isn't `application/json`.
+
+`201 Created` arrives in Chapter 2, when a new quote is created. That response also says where the quote is.
 
 Chapter 0 lists every status code for the calculator, and Chapter 5 explains the rest of the family.

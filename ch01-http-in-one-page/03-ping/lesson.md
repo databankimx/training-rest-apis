@@ -124,23 +124,23 @@ python -m ch01_reference_server.app
 ```javascript
 // The reference server for the loan calculator in JavaScript, built on Express.
 // Start it from your project folder with `node server.js`.
-import express from 'express';
+import express from "express";
 
 const app = express();
 
 // GET / answers with a short hint, so a browser has something to show.
-app.get('/', (req, res) => {
-  res.type('text/plain').send('Loan Calculator reference server. Try GET /ping.');
+app.get("/", (req, res) => {
+  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
 });
 
 // GET /ping answers with the current time and the words "online".
-app.get('/ping', (req, res) => {
-  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-  res.type('text/plain').send(`${stamp} - Loan Calculator is online`);
+app.get("/ping", (req, res) => {
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
 });
 
-app.listen(5000, 'localhost', () => {
-  console.log('Now listening on http://localhost:5000');
+app.listen(5000, "localhost", () => {
+  console.log("Now listening on http://localhost:5000");
 });
 ```
 
@@ -262,12 +262,12 @@ Create a `tests` folder in your project, and add `tests\test.js` with this code:
 
 ```javascript
 // Automatic check for the Ping stage. The server must already be running on port 5000.
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
+import { test } from "node:test";
+import assert from "node:assert/strict";
 
-const BASE = 'http://localhost:5000';
+const BASE = "http://localhost:5000";
 
-test('Ping answers 200 with the online line', async () => {
+test("Ping answers 200 with the online line", async () => {
   const response = await fetch(`${BASE}/ping`);
   assert.equal(response.status, 200);
   assert.match(await response.text(), /Loan Calculator is online/);
