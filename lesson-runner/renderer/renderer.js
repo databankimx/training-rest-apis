@@ -1628,6 +1628,8 @@
     const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
     if (layout.sidebar) sidebar.style.width = `${layout.sidebar}px`;
     if (layout.source) sourcePane.style.height = `${layout.source}px`;
+    const chapters = document.getElementById('chapters');
+    if (layout.chapters) chapters.style.height = `${layout.chapters}px`;
 
     const drag = (handle, onMove) => {
       handle.addEventListener('pointerdown', (event) => {
@@ -1667,6 +1669,18 @@
         if (!started) { startY = event.clientY; startHeight = sourcePane.getBoundingClientRect().height; started = true; }
         layout.source = Math.round(clamp(startHeight - (event.clientY - startY), 200, app.getBoundingClientRect().height - 140));
         sourcePane.style.height = `${layout.source}px`;
+      };
+    })());
+
+    const chapterSplit = document.getElementById('split-chapters');
+    drag(chapterSplit, (() => {
+      let startY = 0;
+      let startHeight = 0;
+      let started = false;
+      return (event) => {
+        if (!started) { startY = event.clientY; startHeight = chapters.getBoundingClientRect().height; started = true; }
+        layout.chapters = Math.round(clamp(startHeight + event.clientY - startY, 120, sidebar.getBoundingClientRect().height - 160));
+        chapters.style.height = `${layout.chapters}px`;
       };
     })());
   }
