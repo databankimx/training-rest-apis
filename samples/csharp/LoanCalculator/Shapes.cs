@@ -2,13 +2,17 @@ using System.Text.Json.Serialization;
 
 namespace LoanCalculator;
 
-// The request and response shapes. C# property names are PascalCase, which is also the JSON on the wire.
-// A null RequestId or MonthlyPayment is left out of the JSON, which is how a GET response has no RequestId.
+/// <summary>
+/// The base class for all request types, containing common properties such as RequestId.
+/// </summary>
 public record RequestBase
 {
     public required string RequestId { get; init; }
 }
 
+/// <summary>
+/// Represents a loan request with the amount, annual interest rate, and term in months.
+/// </summary>
 public record LoanRequest : RequestBase
 {
     public required decimal Amount { get; init; }
@@ -16,6 +20,9 @@ public record LoanRequest : RequestBase
     public required int TermMonths { get; init; }
 }
 
+/// <summary>
+/// The base class for all response types, containing common properties such as RequestId, Success, and Errors.
+/// </summary>
 public record ResponseBase
 {
     // The base fields come first in the JSON, and derived fields come after.
@@ -30,6 +37,9 @@ public record ResponseBase
     public List<string> Errors { get; init; } = new();
 }
 
+/// <summary>
+/// Represents the response for a loan payment calculation, including the monthly payment amount.
+/// </summary>
 public record PaymentResponse : ResponseBase
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

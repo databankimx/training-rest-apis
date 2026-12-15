@@ -1,12 +1,23 @@
 namespace LoanCalculator;
 
-// Checks the loan terms against their limits. Each failed check adds one message.
-// Values that aren't numbers or whole months are rejected when the body is read, before this runs.
+/// <summary>
+/// Provides methods to validate loan terms such as amount, annual interest rate, and term in months.
+/// </summary>
 public static class Validation
 {
+    // Maximum allowed loan amount
     private const decimal MaxAmount = 10_000_000m;
+
+    // Maximum allowed term in months.
     private const int MaxTermMonths = 600;
 
+    /// <summary>
+    /// Validates the specified loan terms and returns a list of error messages for any invalid values.
+    /// </summary>
+    /// <param name="amount">The loan amount to validate.</param>
+    /// <param name="annualRate">The annual interest rate to validate.</param>
+    /// <param name="termMonths">The loan term in months to validate.</param>
+    /// <returns>A list of error messages for any invalid values.</returns>
     public static List<string> ValidateTerms(decimal amount, decimal annualRate, int termMonths)
     {
         var errors = new List<string>();
@@ -18,7 +29,7 @@ public static class Validation
 
         if (amount > MaxAmount)
         {
-            errors.Add("Amount must be at most 10,000,000.");
+            errors.Add($"Amount must be at most {MaxAmount:,}.");
         }
 
         if (annualRate < 0m || annualRate > 1m)
@@ -28,7 +39,7 @@ public static class Validation
 
         if (termMonths < 1 || termMonths > MaxTermMonths)
         {
-            errors.Add("TermMonths must be between 1 and 600.");
+            errors.Add($"TermMonths must be between 1 and {MaxTermMonths}.");
         }
 
         return errors;

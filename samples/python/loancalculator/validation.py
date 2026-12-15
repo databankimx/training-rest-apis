@@ -1,11 +1,21 @@
 """Checks the loan terms against their limits. Each failed check adds one message."""
 from decimal import Decimal, InvalidOperation
 
-MAX_AMOUNT = Decimal("10000000")
+# Maximum allowed loan amount
+MAX_AMOUNT = Decimal("10_000_000")
+
+# Maximum allowed loan term in months
 MAX_TERM_MONTHS = 600
 
+def _to_decimal(value: float | int | str) -> Decimal | None:
+    """Converts the given value to a Decimal instance if valid.
 
-def _to_decimal(value):
+    Args:
+        value (float | int | str): The value to convert to Decimal.
+
+    Returns:
+        Decimal | None: The Decimal representation of the value, or None if invalid.
+    """
     if isinstance(value, bool):
         return None
     try:
@@ -14,8 +24,17 @@ def _to_decimal(value):
         return None
     return number if number.is_finite() else None
 
+def validate_terms(amount: float | int | str, annual_rate: float | int | str, term_months: float | int | str) -> list[str]:
+    """Validates the loan terms against their limits. Each failed check adds one message to the returned list.
 
-def validate_terms(amount, annual_rate, term_months) -> list[str]:
+    Args:
+        amount (float | int | str): The total loan amount.
+        annual_rate (float | int | str): The annual interest rate.
+        term_months (float | int | str): The number of months in the loan term.
+
+    Returns:
+        list[str]: A list of error messages for each failed validation.
+    """
     errors = []
     amount_value = _to_decimal(amount)
     if amount_value is None:
