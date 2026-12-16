@@ -1,0 +1,27 @@
+{
+  "title": "Retrying an Accept",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Replay a retried accept's first answer, even after the quote's ETag has changed.",
+  "prerequisites": [
+    "Too Many Requests, with Retry-After"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance",
+      "body": {
+        "RequestId": "lesson-5"
+      },
+      "headers": {
+        "Idempotency-Key": "lesson-accept-1",
+        "If-Match": "\"2a1eaf35788b6d36\""
+      }
+    }
+  }
+}

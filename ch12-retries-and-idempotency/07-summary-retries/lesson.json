@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Retries and Idempotency",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall how keys, fingerprints, 422, 429 and Retry-After work together.",
+  "prerequisites": [
+    "Homework: Retries and Idempotency"
+  ]
+}

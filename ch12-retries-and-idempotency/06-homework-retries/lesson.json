@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Retries and Idempotency",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Explain why a retry needs a key, why a reused key is refused, and why replays come before the limit.",
+  "prerequisites": [
+    "Retrying an Accept"
+  ]
+}
