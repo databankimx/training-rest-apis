@@ -6,7 +6,7 @@
 
 'use strict';
 
-// Splits text into lines, with line endings normalised and trailing spaces removed. Leading spaces stay, because
+// Splits text into lines, with line endings normalized and trailing spaces removed. Leading spaces stay, because
 // indentation is part of the code.
 function splitLines(text) {
   return String(text ?? '').replace(/\r\n/g, '\n').split('\n').map((line) => line.replace(/\s+$/, ''));

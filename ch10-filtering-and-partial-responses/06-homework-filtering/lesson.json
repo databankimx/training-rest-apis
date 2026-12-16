@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Filtering and Partial Responses",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Work out which problems a request reports, argue for filtering before paging, and argue about the Id field.",
+  "prerequisites": [
+    "Partial Responses"
+  ]
+}

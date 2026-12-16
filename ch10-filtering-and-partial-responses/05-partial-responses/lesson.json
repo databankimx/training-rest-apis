@@ -1,0 +1,20 @@
+{
+  "title": "Partial Responses",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Return only the named fields for each quote, and see that Id is always included.",
+  "prerequisites": [
+    "Combining Filters"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes?Status=Accepted&fields=Amount"
+    }
+  }
+}

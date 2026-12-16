@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Filtering and Partial Responses",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall how filters, ranges, and partial responses work, and the rules for keeping them honest.",
+  "prerequisites": [
+    "Homework: Filtering and Partial Responses"
+  ]
+}

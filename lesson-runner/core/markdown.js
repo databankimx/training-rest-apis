@@ -7,7 +7,7 @@
 //   ```mermaid         a diagram. Mermaid draws it when the lesson is shown; its source is escaped, never run as HTML.
 //   ~~~spoiler         a hidden example that the learner can show. A tilde fence lets it hold a code block.
 //   ~~~examples        the same example in each course language, shown as tabs. It holds three fenced blocks,
-//                      labelled csharp, python, and javascript (this course's languages). Each one is editable and runs in place. Write
+//                      labeled csharp, python, and javascript (this course's languages). Each one is editable and runs in place. Write
 //                      ~~~examples source for the block the step's Source pane should show. Without that mark, the
 //                      first examples block is used.
 //
@@ -252,7 +252,7 @@ function splitPaths(source) {
 
 // Groups the sections into shared text and tab groups, and lists every problem with the block. A tab group is a run of
 // language sections between two @all sections. Each group must give every course language exactly once.
-function analysePaths(source) {
+function analyzePaths(source) {
   const { leading, sections } = splitPaths(source);
   const errors = [];
   const blocks = [];
@@ -289,14 +289,14 @@ function analysePaths(source) {
 
 // The problems with a ~~~paths block, or an empty list when the block is valid.
 function pathsErrors(source) {
-  return analysePaths(source).errors;
+  return analyzePaths(source).errors;
 }
 
 // Renders a ~~~paths block. Shared text renders in place. Each tab group becomes an examples block, so the language
 // tabs and the remembered choice work the same way they do for ~~~examples.
 function renderPaths(md, source, env) {
   const escape = md.utils.escapeHtml;
-  const { blocks, errors } = analysePaths(source);
+  const { blocks, errors } = analyzePaths(source);
   if (errors.length > 0) {
     return `<div class="quiz quiz-error">${escape(`Path error: ${errors.join('; ')}.`)}</div>\n`;
   }
@@ -345,6 +345,6 @@ function createRenderer(options = {}) {
   return md;
 }
 
-module.exports = { createRenderer, parseQuiz, parseExamples, examplesErrors, pathsErrors, analysePaths, LANGUAGES };
+module.exports = { createRenderer, parseQuiz, parseExamples, examplesErrors, pathsErrors, analyzePaths, LANGUAGES };
 
 module.exports.examplesInfo = examplesInfo;
