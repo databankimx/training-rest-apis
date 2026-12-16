@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Versioning and Change",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall how versions are chosen, which changes are safe, and what each unknown version answers.",
+  "prerequisites": [
+    "Homework: Versioning and Change"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Versioning and Change",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Decide which changes are safe, what a conflicting version answers, and why a versioned read needs Vary.",
+  "prerequisites": [
+    "An Unknown Version"
+  ]
+}

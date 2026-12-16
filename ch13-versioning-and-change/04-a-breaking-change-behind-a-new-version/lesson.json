@@ -1,0 +1,20 @@
+{
+  "title": "A Breaking Change Behind a New Version",
+  "runtime": "none",
+  "minutes": 18,
+  "objective": "Rename a field in version 2 only, keep version 1 unchanged, and send Vary so caches keep the versions apart.",
+  "prerequisites": [
+    "An Additive Change"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/v2/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  }
+}

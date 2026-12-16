@@ -335,9 +335,24 @@ function serverStep(id, language) {
   return item;
 }
 
+// The files the step's dropdown lists for a project: the learner's project files, then the step's test file in that
+// language (under tests/) when the step has one. The test file is read-only, like the rest of the course's copy.
+function serverProjectFiles(item, language) {
+  const files = listProjectFiles(projectFolderFor(item.dir, language));
+  const testName = require('./core/tests').TEST_FILE_NAMES[language];
+  if (testName && fs.existsSync(path.join(item.dir, 'tests', testName))) files.push(`tests/${testName}`);
+  return files;
+}
+
 // Reads one file of a step's project. Only files the project lists can be read.
 function readProjectFile(id, language, name) {
   const item = serverStep(id, language);
+  const testName = require('./core/tests').TEST_FILE_NAMES[language];
+  if (testName && name === `tests/${testName}`) {
+    const source = path.join(item.dir, 'tests', testName);
+    if (!fs.existsSync(source)) throw new Error('This step has no test file in that language.');
+    return fs.readFileSync(source, 'utf8');
+  }
   const root = path.resolve(projectFolderFor(item.dir, language));
   if (!listProjectFiles(root).includes(name)) throw new Error('That file is not part of the project.');
   return fs.readFileSync(path.join(root, ...name.split('/')), 'utf8');
@@ -877,7 +892,7 @@ function registerHandlers() {
   });
   ipcMain.handle('project:files', (_event, id, language) => {
     const item = serverStep(String(id), String(language));
-    return listProjectFiles(projectFolderFor(item.dir, String(language)));
+    return serverProjectFiles(item, String(language));
   });
   ipcMain.handle('project:read', (_event, id, language, name) => readProjectFile(String(id), String(language), String(name)));
   ipcMain.handle('server:start', (event, id, language) => startServer(event.sender, String(id), String(language)));

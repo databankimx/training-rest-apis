@@ -1,0 +1,23 @@
+{
+  "title": "A Version in a Header",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Read an Api-Version header, answer the default when it is missing, and refuse a version the server doesn't have.",
+  "prerequisites": [
+    "A Version in the URL"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "headers": {
+        "Api-Version": "1"
+      }
+    }
+  }
+}
