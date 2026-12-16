@@ -1,0 +1,26 @@
+{
+  "title": "If-Match on Accept",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Refuse an accept when the client's ETag is out of date, and see why the check runs before the 409 check.",
+  "prerequisites": [
+    "ETags on the List"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance",
+      "body": {
+        "RequestId": "lesson-5"
+      },
+      "headers": {
+        "If-Match": "\"2a1eaf35788b6d36\""
+      }
+    }
+  }
+}

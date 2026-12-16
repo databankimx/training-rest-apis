@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Caching and Conditional Requests",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Explain stale reads and writes, and argue why an ETag must cover every field a client can see.",
+  "prerequisites": [
+    "If-Match on Accept"
+  ]
+}

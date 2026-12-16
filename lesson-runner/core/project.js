@@ -52,7 +52,9 @@ function serverSettingsFor(meta) {
   const req = server.request && typeof server.request === 'object' ? server.request : null;
   const body = req ? requestBodyFor(req) : null;
   // A request with no body, such as a GET or a DELETE, is kept without a body field.
-  const request = req && req.path ? { method: req.method ?? 'POST', path: req.path, ...(body ? { body } : {}) } : null;
+  // Headers are optional. A lesson can name request headers, such as If-None-Match, and the runner sends them as written.
+  const headers = req && req.headers && typeof req.headers === 'object' && !Array.isArray(req.headers) ? { headers: req.headers } : {};
+  const request = req && req.path ? { method: req.method ?? 'POST', path: req.path, ...(body ? { body } : {}), ...headers } : null;
   return { entry: server.entry && typeof server.entry === 'object' ? server.entry : {}, ready: server.ready, request };
 }
 

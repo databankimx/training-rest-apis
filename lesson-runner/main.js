@@ -427,12 +427,19 @@ async function sendServerRequest(sender, id, language, text) {
   }
   try {
     const origin = new URL(item.server.ready).origin;
+    // The headers the lesson names are sent with the request. Content-Type is added only when there is a body.
+    const headers = { ...(request.headers ?? {}), ...(hasBody ? { 'Content-Type': 'application/json' } : {}) };
     const response = await fetch(origin + request.path, {
       method: request.method,
-      headers: hasBody ? { 'Content-Type': 'application/json' } : {},
+      headers,
       body: hasBody ? text : undefined,
     });
-    return { status: `${response.status} ${response.statusText}`.trim(), body: await response.text() };
+    // Only the headers that matter to the lesson are shown in the answer.
+    const shown = {};
+    for (const name of ['cache-control', 'etag', 'location', 'link']) {
+      if (response.headers.has(name)) shown[name] = response.headers.get(name);
+    }
+    return { status: `${response.status} ${response.statusText}`.trim(), headers: shown, body: await response.text() };
   } finally {
     if (startedHere) stopServer();
   }

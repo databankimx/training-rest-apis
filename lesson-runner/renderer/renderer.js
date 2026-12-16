@@ -876,6 +876,12 @@
     hint.textContent = hasBody
       ? 'Send posts this text to the running server. The server starts first if it is not running.'
       : 'No request body required. Send makes this request to the running server, and the server starts first if it is not running.';
+    // A lesson can name request headers. They are sent as written, and the editor does not change them.
+    const sentHeaders = document.createElement('p');
+    sentHeaders.className = 'request-hint';
+    if (request.headers && Object.keys(request.headers).length > 0) {
+      sentHeaders.textContent = `Sent with these headers: ${Object.entries(request.headers).map(([name, value]) => `${name}: ${value}`).join(', ')}`;
+    }
     const editor = document.createElement('textarea');
     editor.spellcheck = false;
     editor.rows = 10;
@@ -925,7 +931,8 @@
       showAnswer('Sending...');
       try {
         const sent = await window.runner.sendServerRequest(state.current.id, state.code.active, editor.value);
-        showAnswer(`${sent.status}\n${prettyBody(sent.body)}`);
+        const headerLines = Object.entries(sent.headers ?? {}).map(([name, value]) => `${name}: ${value}`);
+        showAnswer([sent.status, ...headerLines, '', prettyBody(sent.body)].join('\n'));
       } catch (error) {
         showAnswer(error.message);
       } finally {
@@ -937,7 +944,7 @@
     editor.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && event.ctrlKey) submit();
     });
-    dialog.append(title, hint, editor, buttons, result);
+    dialog.append(title, hint, sentHeaders, editor, buttons, result);
     return dialog;
   }
 
