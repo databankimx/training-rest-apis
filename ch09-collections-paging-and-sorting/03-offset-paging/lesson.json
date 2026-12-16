@@ -1,0 +1,20 @@
+{
+  "title": "Offset Paging",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Ask for a page by number, and work out which quotes a page holds from the page and page size.",
+  "prerequisites": [
+    "Sorting the List"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes?page=2&pageSize=10"
+    }
+  }
+}

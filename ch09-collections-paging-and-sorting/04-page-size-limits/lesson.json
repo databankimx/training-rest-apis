@@ -1,0 +1,20 @@
+{
+  "title": "Page Size Limits",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Set a default page size and a maximum, and answer 400 when a page size breaks the rule.",
+  "prerequisites": [
+    "Offset Paging"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes?pageSize=500"
+    }
+  }
+}

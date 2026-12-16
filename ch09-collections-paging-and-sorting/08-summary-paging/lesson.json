@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Paging",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall how sorting, offset paging, and cursor paging work, and the rules for page sizes.",
+  "prerequisites": [
+    "Homework: The Last Page"
+  ]
+}
