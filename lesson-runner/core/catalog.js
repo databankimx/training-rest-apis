@@ -27,6 +27,37 @@ function firstHeading(markdown, fallback) {
   return match ? match[1].trim() : fallback;
 }
 
+// A step may have a files folder: a sub-lesson with the complete files to copy. It is listed under its step in the menu.
+// It has no code to run, so it is loaded like a chapter introduction, with its own markdown.
+function loadFilesLesson(stepDir, stepId) {
+  const filesDir = path.join(stepDir, 'files');
+  const metaPath = path.join(filesDir, 'lesson.json');
+  const markdownPath = path.join(filesDir, 'lesson.md');
+  if (!fs.existsSync(metaPath) || !fs.existsSync(markdownPath)) return null;
+  const meta = readJson(metaPath);
+  return {
+    id: `${stepId}/files`,
+    kind: 'files',
+    title: meta.title ?? 'Complete files',
+    minutes: null,
+    objective: meta.objective ?? '',
+    runtime: 'none',
+    server: null,
+    spoiler: false,
+    section: null,
+    dir: filesDir,
+    languages: [],
+    packages: [],
+    expected: null,
+    checks: null,
+    edit: 'none',
+    library: [],
+    mark: null,
+    todo: null,
+    markdownPath,
+  };
+}
+
 function listFolders(dir, pattern) {
   return fs
     .readdirSync(dir, { withFileTypes: true })
@@ -74,6 +105,7 @@ function loadCatalog(courseRoot) {
         mark: typeof meta.mark === 'string' && meta.mark.length > 0 ? meta.mark : null,
         todo: typeof meta.todo === 'string' && meta.todo.length > 0 ? meta.todo : null,
         markdownPath: path.join(stepDir, 'lesson.md'),
+        files: loadFilesLesson(stepDir, `${chapterFolder}/${stepFolder}`),
       };
     });
 
@@ -103,6 +135,7 @@ function flatten(chapters) {
     });
     for (const step of chapter.steps) {
       items.push({ ...step, chapterId: chapter.id });
+      if (step.files) items.push({ ...step.files, chapterId: chapter.id });
     }
   }
   return items;
@@ -119,6 +152,7 @@ function summarize(chapters) {
       id: step.id,
       title: step.title,
       runtime: step.runtime,
+      files: step.files ? { id: step.files.id, title: step.files.title } : null,
     })),
   }));
 }

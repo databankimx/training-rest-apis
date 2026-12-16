@@ -412,8 +412,12 @@ async function sendServerRequest(sender, id, language, text) {
   const item = serverStep(id, language);
   const request = item.server.request;
   if (!request) throw new Error('This step has no request to send.');
-  const problem = checkRequestText(text);
-  if (problem) throw new Error(problem);
+  // A request with no body, such as a GET or a DELETE, sends no body and no Content-Type.
+  const hasBody = request.body !== undefined;
+  if (hasBody) {
+    const problem = checkRequestText(text);
+    if (problem) throw new Error(problem);
+  }
   stopActiveRun();
   let startedHere = false;
   if (activeServer === null || activeServer.lessonId !== id || activeServer.language !== language) {
@@ -425,8 +429,8 @@ async function sendServerRequest(sender, id, language, text) {
     const origin = new URL(item.server.ready).origin;
     const response = await fetch(origin + request.path, {
       method: request.method,
-      headers: { 'Content-Type': 'application/json' },
-      body: text,
+      headers: hasBody ? { 'Content-Type': 'application/json' } : {},
+      body: hasBody ? text : undefined,
     });
     return { status: `${response.status} ${response.statusText}`.trim(), body: await response.text() };
   } finally {

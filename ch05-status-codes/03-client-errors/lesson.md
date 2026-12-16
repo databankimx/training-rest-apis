@@ -28,7 +28,7 @@ public IActionResult CheckAmount(string requestId, JsonElement body)
     }
     if (amount.GetDecimal() <= 0)
     {
-        // 422 Unprocessable Content: the value breaks a rule.
+        // 422 Unprocessable Entity: the value breaks a rule.
         return Rejected(422, requestId, new List<string> { "Amount must be greater than 0." });
     }
     return StatusCode(200, body);
@@ -44,7 +44,7 @@ def check_amount(body: dict):
         # 400 Bad Request: the request's shape is wrong.
         return rejected(400, request_id, ["Amount must be a number."])
     if amount <= 0:
-        # 422 Unprocessable Content: the value breaks a rule.
+        # 422 Unprocessable Entity: the value breaks a rule.
         return rejected(422, request_id, ["Amount must be greater than 0."])
     return JSONResponse(body, status_code=200)
 ```
@@ -60,7 +60,7 @@ app.post("/loan-quotes/check", (req, res) => {
     return;
   }
   if (body.Amount <= 0) {
-    // 422 Unprocessable Content: the value breaks a rule.
+    // 422 Unprocessable Entity: the value breaks a rule.
     rejected(res, 422, requestId, ["Amount must be greater than 0."]);
     return;
   }
@@ -92,7 +92,7 @@ POST /loan-quotes
 
 The server read the body, but `Amount` isn't a number. Sending the same request again won't help, so the caller has to change it.
 
-## 422 Unprocessable Content: the request reads fine, but a value breaks a rule
+## 422 Unprocessable Entity: the request reads fine, but a value breaks a rule
 
 Use `422` when the body has the right shape, and a value is outside what the API allows. The number is a number, but it's wrong for a loan:
 
@@ -102,7 +102,7 @@ POST /loan-quotes
 ```
 
 ```text
-422 Unprocessable Content
+422 Unprocessable Entity
 ```
 
 ```json

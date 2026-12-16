@@ -36,19 +36,24 @@ app.get("/loan-quotes/:quoteId/payment-schedule", (req, res) => {
 
 ## What the schedule looks like
 
-For the quote from the first step of this chapter (10000 at 6 percent for 12 months), the schedule has 12 rows. Each row holds the month, the payment, the interest and principal parts of that payment, and the balance left after it. The answer is a list, shown here without the envelope fields and with rows 3 to 11 left out to keep the example short:
+For the quote from the first step of this chapter (10000 at 6 percent for 12 months), the schedule has 12 rows. Each row holds the month, the payment, the interest and principal parts of that payment, and the balance left after it. The answer uses the same envelope, with the rows under a `Schedule` key. Rows 3 to 11 are left out to keep the example short:
 
 ```text
 GET /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/payment-schedule
 ```
 
 ```json
-[
-  {"Month": 1, "Payment": 860.66, "Interest": 50.00, "Principal": 810.66, "Balance": 9189.34},
-  {"Month": 2, "Payment": 860.66, "Interest": 45.95, "Principal": 814.71, "Balance": 8374.63},
-  ...
-  {"Month": 12, "Payment": 860.70, "Interest": 4.28, "Principal": 856.42, "Balance": 0.00}
-]
+{
+  "RequestId": null,
+  "Success": true,
+  "Errors": [],
+  "Schedule": [
+    {"Month": 1, "Payment": 860.66, "Interest": 50.00, "Principal": 810.66, "Balance": 9189.34},
+    {"Month": 2, "Payment": 860.66, "Interest": 45.95, "Principal": 814.71, "Balance": 8374.63},
+    ...
+    {"Month": 12, "Payment": 860.70, "Interest": 4.28, "Principal": 856.42, "Balance": 0.00}
+  ]
+}
 ```
 
 Most payments are 860.66, the same figure as the quote. The last one is 860.70. Each month's interest is rounded to the cent, and those rounding differences add up over 12 months. The last payment absorbs the difference, so the balance ends at exactly 0.00 instead of a few cents off.

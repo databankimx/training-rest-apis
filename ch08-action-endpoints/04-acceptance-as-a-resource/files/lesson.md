@@ -1,0 +1,1114 @@
+# Complete Files for Acceptance As A Resource
+
+~~~paths
+@all
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier step. The diagram under each language shows where each file goes.
+
+@csharp
+Where the files go (paths are relative to your project folder):
+
+```text
+├── Controllers\
+│   ├── ApiControllerBase.cs   <- copy this file
+│   ├── CalculatorController.cs   <- copy this file
+│   ├── CoreController.cs   <- copy this file
+│   └── QuotesController.cs   <- copy this file
+├── Program.cs   <- copy this file
+├── QuoteStore.cs   <- copy this file
+└── Requests.cs   <- copy this file
+```
+
+### `Controllers\ApiControllerBase.cs`
+
+```csharp
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
+
+// The shared responses for every controller. Each error answer is a response base with Success set to false.
+public abstract class ApiControllerBase : ControllerBase
+{
+    protected IActionResult Rejected(int status, string? requestId, List<string> errors) =>
+        StatusCode(status, new ResponseBase { RequestId = requestId, Success = false, Errors = errors });
+
+    protected IActionResult RejectUnsupportedType() =>
+        Rejected(415, null, new List<string> { "The Content-Type must be application/json." });
+}
+```
+
+### `Controllers\CalculatorController.cs`
+
+```csharp
+using System.Text.Json;
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
+
+// The calculation endpoints. They store nothing: each one takes the loan terms and returns the result.
+public sealed class CalculatorController : ApiControllerBase
+{
+    // POST /calculate-payment checks the body and the loan terms, and then works out the monthly payment.
+    [HttpPost("calculate-payment")]
+    public async Task<IActionResult> CalculatePayment()
+    {
+        if (!Requests.IsJson(Request))
+        {
+            return RejectUnsupportedType();
+        }
+        var errors = new List<string>();
+        var body = await Requests.ReadBodyAsync(Request, errors);
+        if (body is null)
+        {
+            return Rejected(400, null, errors);
+        }
+        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        errors.AddRange(CheckTermsPresent(body.Value));
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
+        errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        return Ok(new PaymentResponse { RequestId = requestId, MonthlyPayment = payment });
+    }
+
+    // Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
+    private static List<string> CheckTermsPresent(JsonElement body)
+    {
+        var errors = new List<string>();
+        foreach (string name in new[] { "Amount", "AnnualRate", "TermMonths" })
+        {
+            if (!body.TryGetProperty(name, out var value))
+            {
+                errors.Add($"{name} is required.");
+            }
+            else if (value.ValueKind != JsonValueKind.Number)
+            {
+                errors.Add($"{name} must be a number.");
+            }
+            else if (name == "TermMonths" && !value.TryGetInt32(out _))
+            {
+                errors.Add("TermMonths must be a whole number.");
+            }
+        }
+        return errors;
+    }
+}
+```
+
+### `Controllers\CoreController.cs`
+
+```csharp
+using System.Globalization;
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
+
+// Ping, and the two Test endpoints. Both Test endpoints give the same answer.
+public sealed class CoreController : ApiControllerBase
+{
+    [HttpGet("")]
+    public ContentResult Index() =>
+        Content("Loan Calculator reference server. Try GET /ping.", "text/plain");
+
+    [HttpGet("ping")]
+    public ContentResult Ping()
+    {
+        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        return Content($"{stamp} - Loan Calculator is online", "text/plain");
+    }
+
+    [HttpPost("test")]
+    public async Task<IActionResult> Test()
+    {
+        if (!Requests.IsJson(Request))
+        {
+            return RejectUnsupportedType();
+        }
+        var errors = new List<string>();
+        var body = await Requests.ReadBodyAsync(Request, errors);
+        if (body is null)
+        {
+            return Rejected(400, null, errors);
+        }
+        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        return Answer(requestId);
+    }
+
+    [HttpGet("test/{requestId}")]
+    public IActionResult TestByUrl(string requestId) => Answer(requestId);
+
+    // The one answer both Test endpoints give: the same RequestId, back as a successful response.
+    private IActionResult Answer(string? requestId)
+    {
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return Rejected(400, null, new List<string> { "RequestId is required." });
+        }
+        return Ok(new ResponseBase { RequestId = requestId, Success = true });
+    }
+}
+```
+
+### `Controllers\QuotesController.cs`
+
+```csharp
+using System.Globalization;
+using System.Text.Json;
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
+
+// The loan quote endpoints. The quotes live in QuoteStore, so they last only as long as the server runs.
+public sealed class QuotesController : ApiControllerBase
+{
+    // The answer for a quote: the response base first, then the quote's own fields.
+    private static object Answer(string? requestId, Quote quote) => new
+    {
+        RequestId = requestId,
+        Success = true,
+        Errors = new List<string>(),
+        quote.Id,
+        quote.Amount,
+        quote.AnnualRate,
+        quote.TermMonths,
+        quote.MonthlyPayment,
+        quote.Status,
+    };
+
+    // Reads the body and its RequestId. When the body isn't usable, the error answer comes back instead.
+    private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
+    {
+        if (!Requests.IsJson(Request))
+        {
+            return (null, null, RejectUnsupportedType());
+        }
+        var errors = new List<string>();
+        var body = await Requests.ReadBodyAsync(Request, errors);
+        if (body is null)
+        {
+            return (null, null, Rejected(400, null, errors));
+        }
+        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        if (errors.Count > 0)
+        {
+            return (null, null, Rejected(400, null, errors));
+        }
+        return (body, requestId, null);
+    }
+
+    // Checks each term that's present is a number. When allRequired is true, a missing term also adds its message.
+    private static List<string> CheckTerms(JsonElement body, bool allRequired)
+    {
+        var errors = new List<string>();
+        foreach (string name in new[] { "Amount", "AnnualRate", "TermMonths" })
+        {
+            if (!body.TryGetProperty(name, out var value))
+            {
+                if (allRequired)
+                {
+                    errors.Add($"{name} is required.");
+                }
+                continue;
+            }
+            if (value.ValueKind != JsonValueKind.Number)
+            {
+                errors.Add($"{name} must be a number.");
+            }
+            else if (name == "TermMonths" && !value.TryGetInt32(out _))
+            {
+                errors.Add("TermMonths must be a whole number.");
+            }
+        }
+        return errors;
+    }
+
+    [HttpGet("loan-quotes")]
+    public IActionResult ListQuotes()
+    {
+        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = QuoteStore.All() });
+    }
+
+    [HttpPost("loan-quotes")]
+    public async Task<IActionResult> CreateQuote()
+    {
+        var (body, requestId, error) = await ReadRequest();
+        if (error is not null)
+        {
+            return error;
+        }
+        var errors = CheckTerms(body!.Value, allRequired: true);
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
+        errors = Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        if (errors.Count > 0)
+        {
+            return Rejected(422, requestId, errors);
+        }
+        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
+        Response.Headers.Location = $"/loan-quotes/{quote.Id}";
+        return StatusCode(201, Answer(requestId, quote));
+    }
+
+    [HttpGet("loan-quotes/{id}")]
+    public IActionResult GetQuote(string id)
+    {
+        Quote? quote = QuoteStore.Find(id);
+        if (quote is null)
+        {
+            return Rejected(404, null, new List<string> { "No quote has that Id." });
+        }
+        return StatusCode(200, Answer(null, quote));
+    }
+
+    // Changes a quote's terms. A PUT must send all three terms, and a PATCH sends only the ones that change.
+    private async Task<IActionResult> ChangeQuote(string id, bool replacing)
+    {
+        var (body, requestId, error) = await ReadRequest();
+        if (error is not null)
+        {
+            return error;
+        }
+        Quote? quote = QuoteStore.Find(id);
+        if (quote is null)
+        {
+            return Rejected(404, requestId, new List<string> { "No quote has that Id." });
+        }
+        if (quote.Status == "Accepted")
+        {
+            return Rejected(409, requestId, new List<string> { "The quote has been accepted, so its terms can't change." });
+        }
+        var errors = CheckTerms(body!.Value, replacing);
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        decimal amount = body.Value.TryGetProperty("Amount", out var amountValue) ? amountValue.GetDecimal() : quote.Amount;
+        decimal annualRate = body.Value.TryGetProperty("AnnualRate", out var rateValue) ? rateValue.GetDecimal() : quote.AnnualRate;
+        int termMonths = body.Value.TryGetProperty("TermMonths", out var termValue) ? termValue.GetInt32() : quote.TermMonths;
+        errors = Validation.ValidateTerms(amount, annualRate, termMonths);
+        if (errors.Count > 0)
+        {
+            return Rejected(422, requestId, errors);
+        }
+        decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+        Quote updated = QuoteStore.Replace(id, amount, annualRate, termMonths, payment)!;
+        return StatusCode(200, Answer(requestId, updated));
+    }
+
+    [HttpPut("loan-quotes/{id}")]
+    public Task<IActionResult> ReplaceQuote(string id) => ChangeQuote(id, replacing: true);
+
+    [HttpPatch("loan-quotes/{id}")]
+    public Task<IActionResult> ChangeQuoteFields(string id) => ChangeQuote(id, replacing: false);
+
+    [HttpDelete("loan-quotes/{id}")]
+    public IActionResult DeleteQuote(string id)
+    {
+        if (!QuoteStore.Remove(id))
+        {
+            return Rejected(404, null, new List<string> { "No quote has that Id." });
+        }
+        return StatusCode(204);
+    }
+
+    [HttpPost("loan-quotes/{id}/acceptance")]
+    public async Task<IActionResult> AcceptQuote(string id)
+    {
+        var (_, requestId, error) = await ReadRequest();
+        if (error is not null)
+        {
+            return error;
+        }
+        if (QuoteStore.Find(id) is null)
+        {
+            return Rejected(404, requestId, new List<string> { "No quote has that Id." });
+        }
+        if (QuoteStore.AcceptedAt(id) is not null)
+        {
+            return Rejected(409, requestId, new List<string> { "The quote has already been accepted." });
+        }
+        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        QuoteStore.Accept(id, stamp);
+        Response.Headers.Location = $"/loan-quotes/{id}/acceptance";
+        return StatusCode(201, new { RequestId = requestId, Success = true, Errors = new List<string>(), QuoteId = id, AcceptedAt = stamp });
+    }
+
+    [HttpGet("loan-quotes/{id}/acceptance")]
+    public IActionResult GetAcceptance(string id)
+    {
+        string? stamp = QuoteStore.AcceptedAt(id);
+        if (stamp is null)
+        {
+            return Rejected(404, null, new List<string> { "No quote has been accepted with that Id." });
+        }
+        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), QuoteId = id, AcceptedAt = stamp });
+    }
+}
+```
+
+### `Program.cs`
+
+```csharp
+using LoanCalculator;
+
+// Ping and Test. It listens on http://localhost:5000, the address the lessons use.
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://localhost:5000");
+
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    // Send property names exactly as they are written in C#.
+    options.JsonSerializerOptions.PropertyNamingPolicy = null;
+});
+
+var app = builder.Build();
+app.MapControllers();
+app.Run();
+```
+
+### `QuoteStore.cs`
+
+```csharp
+using System.Collections.Concurrent;
+
+namespace LoanCalculator.Ch01.ReferenceServer;
+
+// One stored loan quote. The record can't be changed in place, so a change makes a new copy of it.
+public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
+
+// The in-memory store for loan quotes. It lives as long as the server process does.
+// Each operation is safe on its own, but two operations that depend on each other can still interleave.
+public static class QuoteStore
+{
+    // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+    public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    private static readonly ConcurrentDictionary<string, Quote> quotes = new(new[]
+    {
+        new KeyValuePair<string, Quote>(SeedId, new Quote(SeedId, 10000m, 0.06m, 12, 860.66m, "Open")),
+    });
+    private static readonly ConcurrentDictionary<string, string> acceptances = new();
+
+    public static IReadOnlyList<Quote> All() => quotes.Values.ToList();
+
+    public static Quote? Find(string quoteId) => quotes.TryGetValue(quoteId, out var quote) ? quote : null;
+
+    public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var quote = new Quote(Guid.NewGuid().ToString(), amount, annualRate, termMonths, payment, "Open");
+        quotes[quote.Id] = quote;
+        return quote;
+    }
+
+    public static Quote? Replace(string quoteId, decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        if (!quotes.TryGetValue(quoteId, out var existing))
+        {
+            return null;
+        }
+        var updated = existing with { Amount = amount, AnnualRate = annualRate, TermMonths = termMonths, MonthlyPayment = payment };
+        quotes[quoteId] = updated;
+        return updated;
+    }
+
+    public static bool Remove(string quoteId)
+    {
+        acceptances.TryRemove(quoteId, out _);
+        return quotes.TryRemove(quoteId, out _);
+    }
+
+    public static void Accept(string quoteId, string acceptedAt)
+    {
+        if (quotes.TryGetValue(quoteId, out var quote))
+        {
+            quotes[quoteId] = quote with { Status = "Accepted" };
+        }
+        acceptances[quoteId] = acceptedAt;
+    }
+
+    public static string? AcceptedAt(string quoteId) => acceptances.TryGetValue(quoteId, out var stamp) ? stamp : null;
+}
+```
+
+### `Requests.cs`
+
+```csharp
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+
+namespace LoanCalculator.Ch01.ReferenceServer;
+
+// Checks on the request body and RequestId. Each check adds its messages to the errors list,
+// so one response reports every problem.
+public static class Requests
+{
+    public static bool IsJson(HttpRequest request) =>
+        request.ContentType is not null
+        && request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
+
+    // Reads the body and parses it. Returns null when the body isn't a JSON object, and adds the reason to the errors.
+    public static async Task<JsonElement?> ReadBodyAsync(HttpRequest request, List<string> errors)
+    {
+        using var reader = new StreamReader(request.Body, leaveOpen: true);
+        string text = await reader.ReadToEndAsync();
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                errors.Add("The body must be a JSON object.");
+                return null;
+            }
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            errors.Add("The body must be valid JSON.");
+            return null;
+        }
+    }
+
+    // RequestId must be a string that isn't empty or only spaces.
+    public static string? ReadRequestId(JsonElement body, List<string> errors)
+    {
+        if (body.TryGetProperty("RequestId", out var element)
+            && element.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId is required.");
+        return null;
+    }
+}
+```
+
+@python
+Where the files go (paths are relative to your project folder):
+
+```text
+└── ch01_reference_server\
+    ├── __init__.py   <- copy this file
+    ├── app.py   <- copy this file
+    └── store.py   <- copy this file
+```
+
+### `ch01_reference_server/__init__.py`
+
+```python
+"""The reference server for the loan calculator in Python. It grows one chapter at a time."""
+```
+
+### `ch01_reference_server/app.py`
+
+```python
+"""The reference server for the loan calculator in Python, built on FastAPI.
+
+Start it from your project folder with `python -m ch01_reference_server.app`.
+It listens on http://localhost:5000.
+"""
+import json
+from datetime import datetime, timezone
+
+import uvicorn
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse, PlainTextResponse
+from loancalculator.payment import monthly_payment
+from loancalculator.validation import validate_terms
+from ch01_reference_server import store
+
+# Without this setting, GET /test/ would redirect to /test. With it, a missing value gets a 404.
+app = FastAPI(title="Loan Calculator", version="1.0", redirect_slashes=False)
+
+
+def is_json(request: Request) -> bool:
+    return request.headers.get("content-type", "").lower().startswith("application/json")
+
+
+def rejected(status: int, request_id: str | None, errors: list) -> JSONResponse:
+    body = {}
+    if request_id is not None:
+        body["RequestId"] = request_id
+    body["Success"] = False
+    body["Errors"] = errors
+    return JSONResponse(body, status_code=status)
+
+
+def unsupported_type() -> JSONResponse:
+    return rejected(415, None, ["The Content-Type must be application/json."])
+
+
+@app.get("/")
+def index():
+    return PlainTextResponse("Loan Calculator reference server. Try GET /ping.")
+
+
+@app.get("/ping")
+def ping():
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return PlainTextResponse(f"{stamp} - Loan Calculator is online")
+
+
+def test_answer(request_id) -> JSONResponse:
+    """The one answer both Test endpoints give: the same RequestId, back as a successful response."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
+@app.post("/test")
+async def test(request: Request):
+    if not is_json(request):
+        return unsupported_type()
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return rejected(400, None, ["The body must be a JSON object."])
+    return test_answer(body.get("RequestId"))
+
+
+@app.get("/test/{request_id}")
+def test_by_url(request_id: str):
+    return test_answer(request_id)
+
+
+def check_terms_present(body: dict) -> list:
+    """Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message."""
+    errors = []
+    for name in ("Amount", "AnnualRate", "TermMonths"):
+        if name not in body:
+            errors.append(f"{name} is required.")
+        elif isinstance(body[name], bool) or not isinstance(body[name], (int, float)):
+            errors.append(f"{name} must be a number.")
+        elif name == "TermMonths" and not isinstance(body[name], int):
+            errors.append("TermMonths must be a whole number.")
+    return errors
+
+
+@app.post("/calculate-payment")
+async def calculate_payment(request: Request):
+    if not is_json(request):
+        return unsupported_type()
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return rejected(400, None, ["The body must be a JSON object."])
+    request_id = body.get("RequestId")
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    errors = check_terms_present(body)
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+
+
+# The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
+
+def envelope(request_id, **data) -> dict:
+    """The response base comes first, then the answer's own data."""
+    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
+
+
+def check_terms(body: dict, required: bool) -> list:
+    """Checks each term that's present is a number. When required is True, a missing term also adds its message."""
+    errors = []
+    for name in ("Amount", "AnnualRate", "TermMonths"):
+        if name not in body:
+            if required:
+                errors.append(f"{name} is required.")
+            continue
+        value = body[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            errors.append(f"{name} must be a number.")
+        elif name == "TermMonths" and not isinstance(value, int):
+            errors.append("TermMonths must be a whole number.")
+    return errors
+
+
+async def read_body(request: Request):
+    """Reads a JSON object with a RequestId. Returns (body, None), or (None, the error answer)."""
+    if not is_json(request):
+        return None, unsupported_type()
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return None, rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return None, rejected(400, None, ["The body must be a JSON object."])
+    request_id = body.get("RequestId")
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return None, rejected(400, None, ["RequestId is required."])
+    return body, None
+
+
+@app.get("/loan-quotes")
+def list_quotes():
+    return JSONResponse(envelope(None, Quotes=store.all_quotes()))
+
+@app.post("/loan-quotes")
+async def create_quote(request: Request):
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    request_id = body["RequestId"]
+    errors = check_terms(body, required=True)
+    if errors:
+        return rejected(400, request_id, errors)
+    errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(422, request_id, errors)
+    payment = float(monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"]))
+    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], payment)
+    return JSONResponse(envelope(request_id, **quote), status_code=201,
+                        headers={"Location": f"/loan-quotes/{quote['Id']}"})
+
+@app.get("/loan-quotes/{quote_id}")
+def get_quote(quote_id: str):
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, None, ["No quote has that Id."])
+    return JSONResponse(envelope(None, **quote))
+
+async def change_quote(request: Request, quote_id: str, replacing: bool):
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    request_id = body["RequestId"]
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, ["No quote has that Id."])
+    if quote["Status"] == "Accepted":
+        return rejected(409, request_id, ["The quote has been accepted, so its terms can't change."])
+    errors = check_terms(body, required=replacing)
+    if errors:
+        return rejected(400, request_id, errors)
+    amount = body.get("Amount", quote["Amount"])
+    annual_rate = body.get("AnnualRate", quote["AnnualRate"])
+    term_months = body.get("TermMonths", quote["TermMonths"])
+    errors = validate_terms(amount, annual_rate, term_months)
+    if errors:
+        return rejected(422, request_id, errors)
+    payment = float(monthly_payment(amount, annual_rate, term_months))
+    updated = store.replace(quote_id, amount, annual_rate, term_months, payment)
+    return JSONResponse(envelope(request_id, **updated))
+
+
+@app.put("/loan-quotes/{quote_id}")
+async def replace_quote(quote_id: str, request: Request):
+    return await change_quote(request, quote_id, replacing=True)
+
+
+@app.patch("/loan-quotes/{quote_id}")
+async def change_quote_fields(quote_id: str, request: Request):
+    return await change_quote(request, quote_id, replacing=False)
+
+@app.delete("/loan-quotes/{quote_id}")
+def delete_quote(quote_id: str):
+    if not store.remove(quote_id):
+        return rejected(404, None, ["No quote has that Id."])
+    return Response(status_code=204)
+
+@app.post("/loan-quotes/{quote_id}/acceptance")
+async def accept_quote(quote_id: str, request: Request):
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    request_id = body["RequestId"]
+    if store.find(quote_id) is None:
+        return rejected(404, request_id, ["No quote has that Id."])
+    if store.accepted_at(quote_id) is not None:
+        return rejected(409, request_id, ["The quote has already been accepted."])
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    store.accept(quote_id, stamp)
+    return JSONResponse(envelope(request_id, QuoteId=quote_id, AcceptedAt=stamp), status_code=201,
+                        headers={"Location": f"/loan-quotes/{quote_id}/acceptance"})
+
+
+@app.get("/loan-quotes/{quote_id}/acceptance")
+def get_acceptance(quote_id: str):
+    stamp = store.accepted_at(quote_id)
+    if stamp is None:
+        return rejected(404, None, ["No quote has been accepted with that Id."])
+    return JSONResponse(envelope(None, QuoteId=quote_id, AcceptedAt=stamp))
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="localhost", port=5000)
+```
+
+### `ch01_reference_server/store.py`
+
+```python
+"""The in-memory store for loan quotes. It lives as long as the server process does."""
+import uuid
+
+# The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+_quotes: dict[str, dict] = {
+    SEED_ID: {"Id": SEED_ID, "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "Status": "Open"},
+}
+_acceptances: dict[str, str] = {}
+
+
+def all_quotes() -> list[dict]:
+    return list(_quotes.values())
+
+
+def find(quote_id: str) -> dict | None:
+    return _quotes.get(quote_id)
+
+
+def add(amount, annual_rate, term_months, payment: float) -> dict:
+    quote_id = str(uuid.uuid4())
+    quote = {
+        "Id": quote_id,
+        "Amount": amount,
+        "AnnualRate": annual_rate,
+        "TermMonths": term_months,
+        "MonthlyPayment": payment,
+        "Status": "Open",
+    }
+    _quotes[quote_id] = quote
+    return quote
+
+
+def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict | None:
+    existing = _quotes.get(quote_id)
+    if existing is None:
+        return None
+    updated = {**existing, "Amount": amount, "AnnualRate": annual_rate, "TermMonths": term_months, "MonthlyPayment": payment}
+    _quotes[quote_id] = updated
+    return updated
+
+
+def remove(quote_id: str) -> bool:
+    _acceptances.pop(quote_id, None)
+    return _quotes.pop(quote_id, None) is not None
+
+
+def accept(quote_id: str, accepted_at: str) -> None:
+    _quotes[quote_id] = {**_quotes[quote_id], "Status": "Accepted"}
+    _acceptances[quote_id] = accepted_at
+
+
+def accepted_at(quote_id: str) -> str | None:
+    return _acceptances.get(quote_id)
+```
+
+@javascript
+Where the files go (paths are relative to your project folder):
+
+```text
+├── server.js   <- copy this file
+└── store.js   <- copy this file
+```
+
+### `server.js`
+
+```javascript
+// The reference server for the loan calculator in JavaScript, built on Express.
+// Start it from your project folder with `node server.js`.
+// It listens on http://localhost:5000.
+import express from "express";
+import { monthlyPayment } from "./loancalculator/payment.js";
+import { validateTerms } from "./loancalculator/validation.js";
+import { allQuotes, findQuote, addQuote, replaceQuote, removeQuote, acceptQuote, acceptedAt } from "./store.js";
+
+const app = express();
+
+// Read every body as text, so the checks can run before any parsing.
+app.use(express.text({ type: () => true, limit: "1mb" }));
+
+function isJson(req) {
+  return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
+}
+
+function rejected(res, status, requestId, errors) {
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  body.Success = false;
+  body.Errors = errors;
+  res.status(status).json(body);
+}
+
+app.get("/", (req, res) => {
+  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
+});
+
+app.get("/ping", (req, res) => {
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
+});
+
+// The one answer both Test endpoints give: the same RequestId, back as a successful response.
+function testAnswer(res, requestId) {
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+}
+
+app.post("/test", (req, res) => {
+  if (!isJson(req)) {
+    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    return rejected(res, 400, null, ["The body must be valid JSON."]);
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return rejected(res, 400, null, ["The body must be a JSON object."]);
+  }
+  return testAnswer(res, body.RequestId);
+});
+
+app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
+
+// Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
+function checkTermsPresent(body) {
+  const errors = [];
+  for (const name of ["Amount", "AnnualRate", "TermMonths"]) {
+    const value = body[name];
+    if (!(name in body)) errors.push(`${name} is required.`);
+    else if (typeof value !== "number") errors.push(`${name} must be a number.`);
+    else if (name === "TermMonths" && !Number.isInteger(value)) errors.push("TermMonths must be a whole number.");
+  }
+  return errors;
+}
+
+// POST /calculate-payment checks the body and the loan terms, and then works out the monthly payment.
+app.post("/calculate-payment", (req, res) => {
+  if (!isJson(req)) {
+    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    return rejected(res, 400, null, ["The body must be valid JSON."]);
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return rejected(res, 400, null, ["The body must be a JSON object."]);
+  }
+  const requestId = body.RequestId;
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  let errors = checkTermsPresent(body);
+  if (errors.length === 0) errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (errors.length > 0) return rejected(res, 400, requestId, errors);
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
+});
+
+// The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
+// The response base comes first, then the answer's own data.
+function answer(requestId, data) {
+  return { RequestId: requestId, Success: true, Errors: [], ...data };
+}
+
+// Checks each term that's present is a number. When required is true, a missing term also adds its message.
+function checkTerms(body, required) {
+  const errors = [];
+  for (const name of ["Amount", "AnnualRate", "TermMonths"]) {
+    if (!(name in body)) {
+      if (required) errors.push(`${name} is required.`);
+      continue;
+    }
+    const value = body[name];
+    if (typeof value !== "number") errors.push(`${name} must be a number.`);
+    else if (name === "TermMonths" && !Number.isInteger(value)) errors.push("TermMonths must be a whole number.");
+  }
+  return errors;
+}
+
+// Reads a JSON object with a RequestId. Returns the object, or null after it has written the error answer.
+function readBody(req, res) {
+  if (!isJson(req)) {
+    rejected(res, 415, null, ["The Content-Type must be application/json."]);
+    return null;
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    rejected(res, 400, null, ["The body must be valid JSON."]);
+    return null;
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    rejected(res, 400, null, ["The body must be a JSON object."]);
+    return null;
+  }
+  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
+    rejected(res, 400, null, ["RequestId is required."]);
+    return null;
+  }
+  return body;
+}
+
+app.get("/loan-quotes", (req, res) => {
+  res.json(answer(null, { Quotes: allQuotes() }));
+});
+
+app.post("/loan-quotes", (req, res) => {
+  const body = readBody(req, res);
+  if (body === null) return;
+  const requestId = body.RequestId;
+  let errors = checkTerms(body, true);
+  if (errors.length > 0) return rejected(res, 400, requestId, errors);
+  errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (errors.length > 0) return rejected(res, 422, requestId, errors);
+  const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths).toString());
+  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, payment);
+  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(requestId, quote));
+});
+
+app.get("/loan-quotes/:quoteId", (req, res) => {
+  const quote = findQuote(req.params.quoteId);
+  if (quote === null) return rejected(res, 404, null, ["No quote has that Id."]);
+  res.json(answer(null, quote));
+});
+
+function changeQuote(req, res, quoteId, replacing) {
+  const body = readBody(req, res);
+  if (body === null) return;
+  const requestId = body.RequestId;
+  const quote = findQuote(quoteId);
+  if (quote === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
+  if (quote.Status === "Accepted") {
+    return rejected(res, 409, requestId, ["The quote has been accepted, so its terms can't change."]);
+  }
+  const errors = checkTerms(body, replacing);
+  if (errors.length > 0) return rejected(res, 400, requestId, errors);
+  const amount = body.Amount ?? quote.Amount;
+  const annualRate = body.AnnualRate ?? quote.AnnualRate;
+  const termMonths = body.TermMonths ?? quote.TermMonths;
+  const rules = validateTerms(amount, annualRate, termMonths);
+  if (rules.length > 0) return rejected(res, 422, requestId, rules);
+  const payment = Number(monthlyPayment(amount, annualRate, termMonths).toString());
+  const updated = replaceQuote(quoteId, amount, annualRate, termMonths, payment);
+  res.json(answer(requestId, updated));
+}
+
+app.put("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, true));
+app.patch("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, false));
+
+app.delete("/loan-quotes/:quoteId", (req, res) => {
+  if (!removeQuote(req.params.quoteId)) return rejected(res, 404, null, ["No quote has that Id."]);
+  res.status(204).end();
+});
+
+app.post("/loan-quotes/:quoteId/acceptance", (req, res) => {
+  const body = readBody(req, res);
+  if (body === null) return;
+  const requestId = body.RequestId;
+  const quoteId = req.params.quoteId;
+  if (findQuote(quoteId) === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
+  if (acceptedAt(quoteId) !== null) return rejected(res, 409, requestId, ["The quote has already been accepted."]);
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  acceptQuote(quoteId, stamp);
+  res
+    .status(201)
+    .set("Location", `/loan-quotes/${quoteId}/acceptance`)
+    .json(answer(requestId, { QuoteId: quoteId, AcceptedAt: stamp }));
+});
+
+app.get("/loan-quotes/:quoteId/acceptance", (req, res) => {
+  const stamp = acceptedAt(req.params.quoteId);
+  if (stamp === null) return rejected(res, 404, null, ["No quote has been accepted with that Id."]);
+  res.json(answer(null, { QuoteId: req.params.quoteId, AcceptedAt: stamp }));
+});
+
+app.listen(5000, "localhost", () => {
+  console.log("Now listening on http://localhost:5000");
+});
+```
+
+### `store.js`
+
+```javascript
+// The in-memory store for loan quotes. It lives as long as the server process does.
+import { randomUUID } from "node:crypto";
+
+// The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+const SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+const quotes = new Map([
+  [SEED_ID, { Id: SEED_ID, Amount: 10000, AnnualRate: 0.06, TermMonths: 12, MonthlyPayment: 860.66, Status: "Open" }],
+]);
+const acceptances = new Map();
+
+export function allQuotes() {
+  return [...quotes.values()];
+}
+
+export function findQuote(quoteId) {
+  return quotes.get(quoteId) ?? null;
+}
+
+export function addQuote(amount, annualRate, termMonths, payment) {
+  const quote = {
+    Id: randomUUID(),
+    Amount: amount,
+    AnnualRate: annualRate,
+    TermMonths: termMonths,
+    MonthlyPayment: payment,
+    Status: "Open",
+  };
+  quotes.set(quote.Id, quote);
+  return quote;
+}
+
+export function replaceQuote(quoteId, amount, annualRate, termMonths, payment) {
+  const existing = quotes.get(quoteId);
+  if (existing === undefined) return null;
+  const updated = { ...existing, Amount: amount, AnnualRate: annualRate, TermMonths: termMonths, MonthlyPayment: payment };
+  quotes.set(quoteId, updated);
+  return updated;
+}
+
+export function removeQuote(quoteId) {
+  acceptances.delete(quoteId);
+  return quotes.delete(quoteId);
+}
+
+export function acceptQuote(quoteId, stamp) {
+  quotes.set(quoteId, { ...quotes.get(quoteId), Status: "Accepted" });
+  acceptances.set(quoteId, stamp);
+}
+
+export function acceptedAt(quoteId) {
+  return acceptances.get(quoteId) ?? null;
+}
+```
+
+~~~

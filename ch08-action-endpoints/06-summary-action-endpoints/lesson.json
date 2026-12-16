@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Action Endpoints",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Recall the difference between an action and a resource, and when to use each.",
+  "prerequisites": [
+    "Homework: Compare Two Sets of Terms"
+  ]
+}

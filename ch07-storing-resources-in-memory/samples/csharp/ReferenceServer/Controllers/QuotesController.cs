@@ -1,0 +1,197 @@
+using System.Globalization;
+using System.Text.Json;
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch07.ReferenceServer.Controllers;
+
+// The loan quote endpoints. The quotes live in QuoteStore, so they last only as long as the server runs.
+public sealed class QuotesController : ApiControllerBase
+{
+    // The answer for a quote: the response base first, then the quote's own fields.
+    private static object Answer(string? requestId, Quote quote) => new
+    {
+        RequestId = requestId,
+        Success = true,
+        Errors = new List<string>(),
+        quote.Id,
+        quote.Amount,
+        quote.AnnualRate,
+        quote.TermMonths,
+        quote.MonthlyPayment,
+        quote.Status,
+    };
+
+    // Reads the body and its RequestId. When the body isn't usable, the error answer comes back instead.
+    private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
+    {
+        if (!Requests.IsJson(Request))
+        {
+            return (null, null, RejectUnsupportedType());
+        }
+        var errors = new List<string>();
+        var body = await Requests.ReadBodyAsync(Request, errors);
+        if (body is null)
+        {
+            return (null, null, Rejected(400, null, errors));
+        }
+        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        if (errors.Count > 0)
+        {
+            return (null, null, Rejected(400, null, errors));
+        }
+        return (body, requestId, null);
+    }
+
+    // Checks each term that's present is a number. When allRequired is true, a missing term also adds its message.
+    private static List<string> CheckTerms(JsonElement body, bool allRequired)
+    {
+        var errors = new List<string>();
+        foreach (string name in new[] { "Amount", "AnnualRate", "TermMonths" })
+        {
+            if (!body.TryGetProperty(name, out var value))
+            {
+                if (allRequired)
+                {
+                    errors.Add($"{name} is required.");
+                }
+                continue;
+            }
+            if (value.ValueKind != JsonValueKind.Number)
+            {
+                errors.Add($"{name} must be a number.");
+            }
+            else if (name == "TermMonths" && !value.TryGetInt32(out _))
+            {
+                errors.Add("TermMonths must be a whole number.");
+            }
+        }
+        return errors;
+    }
+
+    [HttpGet("loan-quotes")]
+    public IActionResult ListQuotes()
+    {
+        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = QuoteStore.All() });
+    }
+
+    [HttpPost("loan-quotes")]
+    public async Task<IActionResult> CreateQuote()
+    {
+        var (body, requestId, error) = await ReadRequest();
+        if (error is not null)
+        {
+            return error;
+        }
+        var errors = CheckTerms(body!.Value, allRequired: true);
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
+        errors = Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        if (errors.Count > 0)
+        {
+            return Rejected(422, requestId, errors);
+        }
+        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
+        Response.Headers.Location = $"/loan-quotes/{quote.Id}";
+        return StatusCode(201, Answer(requestId, quote));
+    }
+
+    [HttpGet("loan-quotes/{id}")]
+    public IActionResult GetQuote(string id)
+    {
+        Quote? quote = QuoteStore.Find(id);
+        if (quote is null)
+        {
+            return Rejected(404, null, new List<string> { "No quote has that Id." });
+        }
+        return StatusCode(200, Answer(null, quote));
+    }
+
+    // Changes a quote's terms. A PUT must send all three terms, and a PATCH sends only the ones that change.
+    private async Task<IActionResult> ChangeQuote(string id, bool replacing)
+    {
+        var (body, requestId, error) = await ReadRequest();
+        if (error is not null)
+        {
+            return error;
+        }
+        Quote? quote = QuoteStore.Find(id);
+        if (quote is null)
+        {
+            return Rejected(404, requestId, new List<string> { "No quote has that Id." });
+        }
+        if (quote.Status == "Accepted")
+        {
+            return Rejected(409, requestId, new List<string> { "The quote has been accepted, so its terms can't change." });
+        }
+        var errors = CheckTerms(body!.Value, replacing);
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        decimal amount = body.Value.TryGetProperty("Amount", out var amountValue) ? amountValue.GetDecimal() : quote.Amount;
+        decimal annualRate = body.Value.TryGetProperty("AnnualRate", out var rateValue) ? rateValue.GetDecimal() : quote.AnnualRate;
+        int termMonths = body.Value.TryGetProperty("TermMonths", out var termValue) ? termValue.GetInt32() : quote.TermMonths;
+        errors = Validation.ValidateTerms(amount, annualRate, termMonths);
+        if (errors.Count > 0)
+        {
+            return Rejected(422, requestId, errors);
+        }
+        decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+        Quote updated = QuoteStore.Replace(id, amount, annualRate, termMonths, payment)!;
+        return StatusCode(200, Answer(requestId, updated));
+    }
+
+    [HttpPut("loan-quotes/{id}")]
+    public Task<IActionResult> ReplaceQuote(string id) => ChangeQuote(id, replacing: true);
+
+    [HttpPatch("loan-quotes/{id}")]
+    public Task<IActionResult> ChangeQuoteFields(string id) => ChangeQuote(id, replacing: false);
+
+    [HttpDelete("loan-quotes/{id}")]
+    public IActionResult DeleteQuote(string id)
+    {
+        if (!QuoteStore.Remove(id))
+        {
+            return Rejected(404, null, new List<string> { "No quote has that Id." });
+        }
+        return StatusCode(204);
+    }
+
+    [HttpPost("loan-quotes/{id}/acceptance")]
+    public async Task<IActionResult> AcceptQuote(string id)
+    {
+        var (_, requestId, error) = await ReadRequest();
+        if (error is not null)
+        {
+            return error;
+        }
+        if (QuoteStore.Find(id) is null)
+        {
+            return Rejected(404, requestId, new List<string> { "No quote has that Id." });
+        }
+        if (QuoteStore.AcceptedAt(id) is not null)
+        {
+            return Rejected(409, requestId, new List<string> { "The quote has already been accepted." });
+        }
+        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        QuoteStore.Accept(id, stamp);
+        Response.Headers.Location = $"/loan-quotes/{id}/acceptance";
+        return StatusCode(201, new { RequestId = requestId, Success = true, Errors = new List<string>(), QuoteId = id, AcceptedAt = stamp });
+    }
+
+    [HttpGet("loan-quotes/{id}/acceptance")]
+    public IActionResult GetAcceptance(string id)
+    {
+        string? stamp = QuoteStore.AcceptedAt(id);
+        if (stamp is null)
+        {
+            return Rejected(404, null, new List<string> { "No quote has been accepted with that Id." });
+        }
+        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), QuoteId = id, AcceptedAt = stamp });
+    }
+}

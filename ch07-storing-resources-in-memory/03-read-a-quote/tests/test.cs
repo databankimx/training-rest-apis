@@ -1,0 +1,60 @@
+using System.Text;
+using System.Text.Json;
+using NUnit.Framework;
+
+namespace LoanCalculator.Ch07.Tests;
+
+[TestFixture]
+public class QuoteTests
+{
+    private static readonly HttpClient Client = new() { BaseAddress = new Uri("http://localhost:5000") };
+
+    private static async Task<(int Status, string? Location, JsonElement Body)> Send(HttpMethod method, string path, string? json = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+        var response = await Client.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        JsonElement body = text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+        return ((int)response.StatusCode, response.Headers.Location?.ToString(), body);
+    }
+
+    private static async Task<string> CreateQuote()
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
+    }
+
+    [Test]
+    public async Task List_answers_with_the_quotes_it_holds()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
+    }
+
+    [Test]
+    public async Task Create_answers_201_with_a_location_and_the_payment()
+    {
+        var (status, location, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        Assert.That(location, Does.StartWith("/loan-quotes/"));
+        Assert.That(body.GetProperty("MonthlyPayment").GetDecimal(), Is.EqualTo(860.66m));
+        Assert.That(body.GetProperty("Status").GetString(), Is.EqualTo("Open"));
+    }
+
+    [Test]
+    public async Task Read_answers_the_quote_and_an_unknown_id_gets_404()
+    {
+        string id = await CreateQuote();
+        var (status, _, body) = await Send(HttpMethod.Get, $"/loan-quotes/{id}");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("Id").GetString(), Is.EqualTo(id));
+        var (missing, _, _) = await Send(HttpMethod.Get, "/loan-quotes/does-not-exist");
+        Assert.That(missing, Is.EqualTo(404));
+    }
+}

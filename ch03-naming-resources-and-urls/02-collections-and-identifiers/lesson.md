@@ -11,30 +11,37 @@ The `{id}` part is a placeholder. The caller replaces it with the identifier of 
 
 Use the plural for a collection, always. The collection is `/loan-quotes`, and a single quote is still `/loan-quotes/42`, not `/loan-quote/42`. Callers should be able to guess the address of one item once they know the collection, and a plural that switches to singular for one item breaks that guess.
 
-Listing the collection returns the quotes the server holds. Here's a list with two quotes in it, shown without the envelope fields and with the answer simplified to a bare array:
+Listing the collection returns the quotes the server holds. The answer uses the same envelope as every other response, and the quotes sit under a `Quotes` key. Here's the list with two quotes in it:
 
 ```text
 GET /loan-quotes
 ```
 
 ```json
-[
-  {
-    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-    "Amount": 10000,
-    "AnnualRate": 0.06,
-    "TermMonths": 12,
-    "MonthlyPayment": 860.66
-  },
-  {
-    "Id": "b3d1f0a2-58e4-4c1b-9a3e-2f6d8c71e905",
-    "Amount": 250000,
-    "AnnualRate": 0.045,
-    "TermMonths": 360,
-    "MonthlyPayment": 1266.71
-  }
-]
+{
+  "RequestId": null,
+  "Success": true,
+  "Errors": [],
+  "Quotes": [
+    {
+      "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "Amount": 10000,
+      "AnnualRate": 0.06,
+      "TermMonths": 12,
+      "MonthlyPayment": 860.66
+    },
+    {
+      "Id": "b3d1f0a2-58e4-4c1b-9a3e-2f6d8c71e905",
+      "Amount": 250000,
+      "AnnualRate": 0.045,
+      "TermMonths": 360,
+      "MonthlyPayment": 1266.71
+    }
+  ]
+}
 ```
+
+The collection gets its own named key, instead of being returned as a bare array, for two reasons. Every response has the same outer shape, so a caller reads `Success` and `Errors` the same way whatever it asked for. And the server can add fields beside `Quotes` later, such as paging details in Chapter 9, without breaking callers who read `Quotes`.
 
 Reading one of them by its identifier gives that quote alone:
 

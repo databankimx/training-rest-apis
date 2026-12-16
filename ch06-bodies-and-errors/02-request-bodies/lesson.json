@@ -1,0 +1,9 @@
+{
+  "title": "Request Bodies",
+  "runtime": "none",
+  "minutes": 14,
+  "objective": "Set Content-Type on a request with a body, explain the 415 answer, and use Accept to choose the response format.",
+  "prerequisites": [
+    "The Response Shape"
+  ]
+}

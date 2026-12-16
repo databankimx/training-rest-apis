@@ -16,9 +16,9 @@ def post(body: dict):
         return error.code, json.loads(error.read().decode("utf-8"))
 
 
-def test_a_negative_amount_answers_400_with_the_problem():
+def test_a_negative_amount_answers_422_with_the_problem():
     status, answer = post({"RequestId": "123ABC", "Amount": -5, "AnnualRate": 0.06, "TermMonths": 12})
-    assert status == 400
+    assert status == 422
     assert "Amount must be greater than 0." in answer["Errors"]
 
 

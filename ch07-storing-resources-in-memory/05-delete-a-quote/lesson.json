@@ -1,0 +1,20 @@
+{
+  "title": "Delete a Quote",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Delete a quote with DELETE, answer 204 No Content, and answer 404 for a quote that's already gone.",
+  "prerequisites": [
+    "Change a Quote"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "DELETE",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  }
+}

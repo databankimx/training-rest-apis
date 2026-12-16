@@ -8,7 +8,7 @@ A caller accepts a quote by creating an acceptance for it. The acceptance is a r
 
 ```text
 POST /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance
-{"AcceptedAt":"2026-12-15T15:00:00Z"}
+{"RequestId":"a1b2c3"}
 ```
 
 ```text
@@ -33,7 +33,7 @@ GET /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
 }
 ```
 
-The server keeps the acceptance record with its `AcceptedAt` time, and the quote's `Status` follows from it.
+The caller sends only its `RequestId`. The server stamps the acceptance with its own clock, `AcceptedAt`, and the quote's `Status` follows from that record. A caller can't backdate an acceptance by sending a time of its choosing, and every accept gets the time the server received it.
 
 ## 409 Conflict: the request clashes with the current state
 
@@ -43,7 +43,7 @@ Use `409` when the request is valid, and it can't be done because of what the se
 
 ```text
 POST /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance
-{"AcceptedAt":"2026-12-15T16:00:00Z"}
+{"RequestId":"d4e5f6"}
 ```
 
 ```text

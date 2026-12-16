@@ -115,3 +115,18 @@ test('every step in the real course has a title and a runtime', () => {
     }
   }
 });
+
+test('a step with a files folder gets a files sub-lesson after it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-files-'));
+  writeFile(path.join(root, 'ch01-x', 'lesson.md'), '# X\n');
+  writeFile(path.join(root, 'ch01-x', '01-a', 'lesson.json'), JSON.stringify({ title: 'A', runtime: 'none' }));
+  writeFile(path.join(root, 'ch01-x', '01-a', 'lesson.md'), '# A\n');
+  writeFile(path.join(root, 'ch01-x', '01-a', 'files', 'lesson.json'), JSON.stringify({ title: 'Complete files' }));
+  writeFile(path.join(root, 'ch01-x', '01-a', 'files', 'lesson.md'), '# Files\n');
+  const catalog = loadCatalog(root);
+  assert.deepEqual(
+    flatten(catalog).map((item) => [item.id, item.kind]),
+    [['ch01-x', 'chapter'], ['ch01-x/01-a', 'step'], ['ch01-x/01-a/files', 'files']],
+  );
+  assert.equal(summarize(catalog)[0].steps[0].files.id, 'ch01-x/01-a/files');
+});

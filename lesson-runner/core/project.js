@@ -51,7 +51,8 @@ function serverSettingsFor(meta) {
   if (!server || typeof server.ready !== 'string' || server.ready === '') return null;
   const req = server.request && typeof server.request === 'object' ? server.request : null;
   const body = req ? requestBodyFor(req) : null;
-  const request = req && req.path && body ? { method: req.method ?? 'POST', path: req.path, body } : null;
+  // A request with no body, such as a GET or a DELETE, is kept without a body field.
+  const request = req && req.path ? { method: req.method ?? 'POST', path: req.path, ...(body ? { body } : {}) } : null;
   return { entry: server.entry && typeof server.entry === 'object' ? server.entry : {}, ready: server.ready, request };
 }
 

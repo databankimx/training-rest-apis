@@ -1,0 +1,9 @@
+{
+  "title": "When an Action Fits",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Decide when an operation should be an action and when it should be a resource.",
+  "prerequisites": [
+    "The Same Loan, Two Designs"
+  ]
+}

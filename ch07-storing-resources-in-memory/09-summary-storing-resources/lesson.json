@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Storing Resources in Memory",
+  "runtime": "none",
+  "minutes": 6,
+  "objective": "Recall the routes the server now has, the rules they follow, and what the store does not do.",
+  "prerequisites": [
+    "Homework: Quote Lifecycle"
+  ]
+}

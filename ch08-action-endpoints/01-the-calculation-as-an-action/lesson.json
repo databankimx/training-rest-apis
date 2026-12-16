@@ -1,0 +1,26 @@
+{
+  "title": "The Calculation as an Action",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Call the calculation as an action at POST /calculate-payment and see that it answers without storing anything.",
+  "prerequisites": [
+    "Accept a Quote"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/calculate-payment",
+      "body": {
+        "RequestId": "",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

@@ -7,7 +7,7 @@ A status code is three digits. The first digit names the class, and the class te
 | `1xx` | Information. The request is still in progress | `100 Continue` |
 | `2xx` | Success. The request worked | `200 OK`, `201 Created`, `204 No Content` |
 | `3xx` | Redirection. The caller must look somewhere else | `301 Moved Permanently`, `304 Not Modified` |
-| `4xx` | Client error. The request was wrong, and sending it again unchanged won't help | `400 Bad Request`, `404 Not Found`, `422 Unprocessable Content` |
+| `4xx` | Client error. The request was wrong, and sending it again unchanged won't help | `400 Bad Request`, `404 Not Found`, `422 Unprocessable Entity` |
 | `5xx` | Server error. The request may have been fine, and the server failed | `500 Internal Server Error` |
 
 Two of those classes need the most care in an API you design. The `4xx` class says the caller did something to fix, and the `5xx` class says the server did. A caller who gets a `4xx` should stop and fix the request. A caller who gets a `5xx` may retry, because the request could be fine. Chapter 12 covers when and how to retry.
@@ -78,7 +78,7 @@ public sealed class QuotesController : ApiControllerBase
     [HttpPost("loan-quotes/check-amount")]
     public IActionResult RejectNegativeAmount()
     {
-        // 422 Unprocessable Content, through the helper.
+        // 422 Unprocessable Entity, through the helper.
         return Rejected(422, null, new List<string> { "Amount must be greater than 0." });
     }
 }
@@ -113,7 +113,7 @@ def delete_quote(quote_id: str):
 
 @app.post("/loan-quotes/check-amount")
 def reject_negative_amount():
-    # 422 Unprocessable Content, through the helper.
+    # 422 Unprocessable Entity, through the helper.
     return rejected(422, None, ["Amount must be greater than 0."])
 ```
 
@@ -147,7 +147,7 @@ app.delete("/loan-quotes/:quoteId", (req, res) => {
 });
 
 app.post("/loan-quotes/check-amount", (req, res) => {
-  // 422 Unprocessable Content, through the helper.
+  // 422 Unprocessable Entity, through the helper.
   rejected(res, 422, null, ["Amount must be greater than 0."]);
 });
 ```

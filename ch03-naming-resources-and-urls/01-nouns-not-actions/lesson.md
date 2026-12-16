@@ -52,7 +52,7 @@ GET /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
 
 The answer is `200 OK`, with the same body as above. Chapter 5 covers the status codes in detail.
 
-The examples in this chapter show the quote itself. The envelope fields, such as `RequestId` and `Success`, are left out so the names stay in view. Chapter 6 covers the full shape of a response.
+Single-quote examples in this chapter show the quote itself. Their envelope fields, such as `RequestId` and `Success`, are left out so the names stay in view. The list examples show the full envelope, because the collection sits under a key of its own. Chapter 6 covers the full shape of a response.
 
 The route declarations look like this in each language. Only the URL and the method are part of the design here. The body is left out, and Chapter 7 fills it in.
 

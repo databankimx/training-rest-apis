@@ -1,0 +1,9 @@
+{
+  "title": "The Response Shape",
+  "runtime": "none",
+  "minutes": 14,
+  "objective": "Describe the three base fields every response carries, and explain why Errors is always a list.",
+  "prerequisites": [
+    "Summary: Status Codes"
+  ]
+}

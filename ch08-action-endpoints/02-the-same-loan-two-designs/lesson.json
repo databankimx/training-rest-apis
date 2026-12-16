@@ -1,0 +1,26 @@
+{
+  "title": "The Same Loan, Two Designs",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Compare the action and the quote for the same loan, and see what the server keeps in each design.",
+  "prerequisites": [
+    "The Calculation as an Action"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "RequestId": "",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

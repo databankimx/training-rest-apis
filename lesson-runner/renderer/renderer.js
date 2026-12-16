@@ -551,7 +551,7 @@
       }
       ui.output.textContent = '';
       state.activeOutput = null;
-      // Both the panel's answer and the dialog's answer are cleared, so neither shows the other language's result.
+      // The dialog's answer is cleared, so it doesn't show the other language's result.
       for (const answer of ui.requestPanel.querySelectorAll('.request-answer')) answer.textContent = '';
     }
     // Keep the edits made to the language being left.
@@ -847,7 +847,7 @@
   }
 
   // The request panel: a button opens the request editor, where the body can be changed, a new RequestId generated, and
-  // the request sent to the running server. The last answer shows under the button.
+  // the request sent to the running server. The last answer shows in the dialog, not beside the button.
   function renderRequestPanel(lesson) {
     const panel = ui.requestPanel;
     panel.replaceChildren();
@@ -858,35 +858,37 @@
     open.type = 'button';
     open.className = 'text-button primary';
     open.textContent = 'Send a request...';
-    const answer = document.createElement('pre');
-    answer.className = 'request-answer';
-    const dialog = buildRequestDialog(request, answer);
-    panel.append(open, answer, dialog);
+    const dialog = buildRequestDialog(request);
+    panel.append(open, dialog);
     open.addEventListener('click', () => dialog.showModal());
   }
 
   // The request editor: the body is editable text, Generate fills in a new RequestId, and Send posts the text as written.
-  function buildRequestDialog(request, answer) {
+  function buildRequestDialog(request) {
     const dialog = document.createElement('dialog');
     dialog.className = 'request-dialog';
     const title = document.createElement('h3');
     title.textContent = `${request.method} ${request.path}`;
     const hint = document.createElement('p');
     hint.className = 'request-hint';
-    hint.textContent = 'Send posts this text to the running server. The server starts first if it is not running.';
+    // A request with no body, such as a GET or a DELETE, has no editor: Send makes the request as it is.
+    const hasBody = request.body !== undefined;
+    hint.textContent = hasBody
+      ? 'Send posts this text to the running server. The server starts first if it is not running.'
+      : 'No request body required. Send makes this request to the running server, and the server starts first if it is not running.';
     const editor = document.createElement('textarea');
     editor.spellcheck = false;
     editor.rows = 10;
-    editor.value = JSON.stringify(request.body, null, 2) + '\n';
+    editor.value = hasBody ? JSON.stringify(request.body, null, 2) + '\n' : '';
+    editor.hidden = !hasBody;
     const result = document.createElement('pre');
     result.className = 'request-answer';
     const showAnswer = (text) => {
-      answer.textContent = text;
       result.textContent = text;
     };
     const buttons = document.createElement('div');
     buttons.className = 'request-buttons';
-    if (Object.prototype.hasOwnProperty.call(request.body, 'RequestId')) {
+    if (hasBody && Object.prototype.hasOwnProperty.call(request.body, 'RequestId')) {
       const generate = document.createElement('button');
       generate.type = 'button';
       generate.className = 'text-button';
@@ -1050,6 +1052,13 @@
   }
 
   // Draws the parts and the steps of the current chapter. The part that holds the current chapter is opened.
+  // The steps that have complete files and are open in the menu. A group opens by itself when the learner is on its step
+  // or on its files, and otherwise stays closed until its triangle is pressed.
+  const openFileGroups = new Set();
+  // The step group that the learner last selected. Only a change of selection opens one group and closes the rest.
+  let selectedGroup = null;
+
+  // Draws the parts and the steps of the current chapter. The part that holds the current chapter is opened.
   function renderNavigation() {
     const owner = state.parts.find((part) => part.chapters.some((chapter) => chapter.id === state.chapterId));
     if (owner && owner.title !== null) state.openPart = owner.title;
@@ -1058,18 +1067,53 @@
     ui.lessons.replaceChildren();
     const chapter = state.catalog.find((candidate) => candidate.id === state.chapterId);
     if (!chapter) return;
+    const current = state.current && state.current.id;
+    const group = chapter.steps.find((step) => step.id === current || (step.files && step.files.id === current));
+    const groupId = group ? group.id : null;
+    if (groupId !== selectedGroup) {
+      selectedGroup = groupId;
+      openFileGroups.clear();
+      if (group && group.files) openFileGroups.add(group.id);
+    }
     for (const step of chapter.steps) {
+      const expanded = Boolean(step.files) && openFileGroups.has(step.id);
       const row = document.createElement('button');
       row.type = 'button';
-      row.className = 'nav-row step' + (step.id === (state.current && state.current.id) ? ' selected' : '');
+      row.className = 'nav-row step' + (step.id === current ? ' selected' : '');
       row.textContent = step.title;
-      row.addEventListener('click', () => openLesson(step.id));
+      if (step.files) {
+        // The triangle opens or closes the complete files. It doesn't open the step, so it stops the click there.
+        const toggle = document.createElement('span');
+        toggle.className = 'nav-toggle';
+        toggle.textContent = expanded ? '\u25BE ' : '\u25B8 ';
+        toggle.title = expanded ? 'Hide the complete files' : 'Show the complete files';
+        toggle.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (openFileGroups.has(step.id)) openFileGroups.delete(step.id);
+          else openFileGroups.add(step.id);
+          renderNavigation();
+        });
+        row.prepend(toggle);
+      }
+      row.addEventListener('click', () => {
+        if (step.files) openFileGroups.add(step.id);
+        openLesson(step.id);
+      });
       ui.lessons.append(row);
+      if (expanded) {
+        const files = document.createElement('button');
+        files.type = 'button';
+        files.className = 'nav-row step sub' + (step.files.id === current ? ' selected' : '');
+        files.textContent = step.files.title;
+        files.addEventListener('click', () => openLesson(step.files.id));
+        ui.lessons.append(files);
+      }
     }
   }
 
   function outputMessage(lesson) {
     if (lesson.kind === 'chapter') return 'This is a chapter introduction. There is no code to run.';
+    if (lesson.kind === 'files') return 'These are complete files to copy into your project. There is no code to run here.';
     if (lesson.languages.length > 0) {
       return lesson.isTest ? 'Press Test to run the tests for this step in the language you chose.' : 'Press Run to run this step in the language you chose.';
     }
@@ -1724,7 +1768,12 @@
         ui.title.textContent = 'No chapters were found.';
         return;
       }
-      const known = new Set(state.catalog.flatMap((chapter) => [chapter.id, ...chapter.steps.map((step) => step.id)]));
+      const known = new Set(
+        state.catalog.flatMap((chapter) => [
+          chapter.id,
+          ...chapter.steps.flatMap((step) => [step.id, ...(step.files ? [step.files.id] : [])]),
+        ]),
+      );
       const saved = await window.runner.getState();
       const startId = saved.lastStep && known.has(saved.lastStep) ? saved.lastStep : state.catalog[0].id;
       await openLesson(startId);

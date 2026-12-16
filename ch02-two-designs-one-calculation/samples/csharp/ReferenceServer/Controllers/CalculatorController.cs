@@ -35,7 +35,7 @@ public sealed class CalculatorController : ApiControllerBase
         errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
         if (errors.Count > 0)
         {
-            return Rejected(400, requestId, errors);
+            return Rejected(422, requestId, errors);
         }
         decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
         return Ok(new PaymentResponse { RequestId = requestId, MonthlyPayment = payment });

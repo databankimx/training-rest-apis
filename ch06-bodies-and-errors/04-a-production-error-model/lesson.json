@@ -1,0 +1,9 @@
+{
+  "title": "A Production Error Model",
+  "runtime": "none",
+  "minutes": 18,
+  "objective": "Compare the string error list used in this tutorial with a richer error model, and say what changing the shape costs callers.",
+  "prerequisites": [
+    "One Error Shape"
+  ]
+}

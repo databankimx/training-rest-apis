@@ -96,10 +96,11 @@ async def calculate_payment(request: Request):
     if not (isinstance(request_id, str) and request_id.strip()):
         return rejected(400, None, ["RequestId is required."])
     errors = check_terms_present(body)
-    if not errors:
-        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
         return rejected(400, request_id, errors)
+    errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(422, request_id, errors)
     payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
     return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
 

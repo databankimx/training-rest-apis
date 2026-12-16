@@ -1,0 +1,24 @@
+{
+  "title": "Change a Quote",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Replace a quote with PUT, change part of it with PATCH, and see the checks run in a fixed order.",
+  "prerequisites": [
+    "Read a Quote"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "PATCH",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "body": {
+        "RequestId": "",
+        "AnnualRate": 0.05
+      }
+    }
+  }
+}

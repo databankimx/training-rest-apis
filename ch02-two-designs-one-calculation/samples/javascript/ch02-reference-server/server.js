@@ -88,8 +88,9 @@ app.post("/calculate-payment", (req, res) => {
     return rejected(res, 400, null, ["RequestId is required."]);
   }
   let errors = checkTermsPresent(body);
-  if (errors.length === 0) errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
   if (errors.length > 0) return rejected(res, 400, requestId, errors);
+  errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (errors.length > 0) return rejected(res, 422, requestId, errors);
   const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
   res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
 });

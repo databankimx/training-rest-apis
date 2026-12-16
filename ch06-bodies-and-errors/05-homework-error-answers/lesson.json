@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Error Answers",
+  "runtime": "none",
+  "minutes": 22,
+  "objective": "Write a complete error answer for a request with several problems, and explain why a missing Content-Type gives a null RequestId.",
+  "prerequisites": [
+    "A Production Error Model"
+  ]
+}

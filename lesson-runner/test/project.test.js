@@ -100,5 +100,6 @@ test('a request in the server settings is read, and an incomplete one is ignored
   const settings = serverSettingsFor({ server: { ready: 'http://localhost:5000/ping', request: { path: '/test', field: 'RequestId' } } });
   assert.deepEqual(settings.request, { method: 'POST', path: '/test', body: { RequestId: '' } });
   assert.deepEqual(serverSettingsFor({ server: { ready: 'http://localhost:5000/ping', request: { path: '/calc', body: { Amount: 10000 } } } }).request, { method: 'POST', path: '/calc', body: { Amount: 10000 } });
-  assert.equal(serverSettingsFor({ server: { ready: 'http://localhost:5000/ping', request: { path: '/test' } } }).request, null);
+  assert.deepEqual(serverSettingsFor({ server: { ready: 'http://localhost:5000/ping', request: { method: 'GET', path: '/loan-quotes/42' } } }).request, { method: 'GET', path: '/loan-quotes/42' });
+  assert.equal(serverSettingsFor({ server: { ready: 'http://localhost:5000/ping', request: { method: 'GET' } } }).request, null);
 });

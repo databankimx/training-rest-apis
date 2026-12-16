@@ -1,0 +1,23 @@
+{
+  "title": "Acceptance as a Resource",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Keep acceptance as a sub-resource under the quote and see the 201 and 409 answers.",
+  "prerequisites": [
+    "When an Action Fits"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance",
+      "body": {
+        "RequestId": ""
+      }
+    }
+  }
+}

@@ -25,7 +25,7 @@ POST /loan-quotes
 Now compare it with the honest answer, a `422` with the same body:
 
 ```text
-422 Unprocessable Content
+422 Unprocessable Entity
 ```
 
 ```json

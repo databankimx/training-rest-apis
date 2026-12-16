@@ -37,18 +37,23 @@ GET /loan-quotes?id=42
 ```
 
 ```json
-[
-  {
-    "Id": "42",
-    "Amount": 10000,
-    "AnnualRate": 0.06,
-    "TermMonths": 12,
-    "MonthlyPayment": 860.66
-  }
-]
+{
+  "RequestId": null,
+  "Success": true,
+  "Errors": [],
+  "Quotes": [
+    {
+      "Id": "42",
+      "Amount": 10000,
+      "AnnualRate": 0.06,
+      "TermMonths": 12,
+      "MonthlyPayment": 860.66
+    }
+  ]
+}
 ```
 
-The answer is a list with one quote in it. The caller asked for one quote and got a list, so they can't tell from the URL whether they'll get a list or a single item. Use `/loan-quotes/42` for one quote, and save the query string for filters on the list, which Chapter 10 covers.
+The answer is the usual envelope, with one quote under `Quotes`. The caller asked for one quote and got a collection, so they can't tell from the URL whether they'll get a collection or a single item. Use `/loan-quotes/42` for one quote, and save the query string for filters on the list, which Chapter 10 covers.
 
 ## Mixed case and underscores
 

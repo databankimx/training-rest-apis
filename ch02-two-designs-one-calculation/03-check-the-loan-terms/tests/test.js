@@ -13,9 +13,9 @@ async function post(body) {
   return { status: response.status, answer: await response.json() };
 }
 
-test("a negative amount answers 400 with the problem", async () => {
+test("a negative amount answers 422 with the problem", async () => {
   const { status, answer } = await post({ RequestId: "123ABC", Amount: -5, AnnualRate: 0.06, TermMonths: 12 });
-  assert.equal(status, 400);
+  assert.equal(status, 422);
   assert.ok(answer.Errors.includes("Amount must be greater than 0."));
 });
 

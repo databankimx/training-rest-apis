@@ -15,7 +15,7 @@ For each request, pick the status code you would send, and say why:
 
 ~~~spoiler
 * A body that isn't JSON: `400 Bad Request`. The request's shape is wrong, so the caller has to fix how it's sent.
-* `TermMonths` of `0`: `422 Unprocessable Content`. The shape is right, and the value breaks the rule that the term is at least one month.
+* `TermMonths` of `0`: `422 Unprocessable Entity`. The shape is right, and the value breaks the rule that the term is at least one month.
 * A deleted quote: `404 Not Found`. Nothing lives at that address anymore.
 * A `PATCH` to an accepted quote: `409 Conflict`. The change is valid, but the quote's state doesn't allow it.
 * A successful `DELETE`: `204 No Content`. The second `DELETE` answers `404 Not Found`, as Chapter 4 showed.

@@ -6,7 +6,7 @@ This chapter covered the status codes a quote API needs, and why the status code
 
 * The first digit of a status code names its class: `2xx` worked, `4xx` the caller must fix the request, and `5xx` the server failed.
 * `200 OK` returns a result. `201 Created` means a new record exists, and the `Location` header gives its address. `204 No Content` means success with no body.
-* `400 Bad Request` means the request's shape is wrong. `422 Unprocessable Content` means the shape is right, and a value breaks a rule.
+* `400 Bad Request` means the request's shape is wrong. `422 Unprocessable Entity` means the shape is right, and a value breaks a rule.
 * `404 Not Found` means nothing lives at the address, including after a delete.
 * `409 Conflict` means the request is valid, but the current state doesn't allow it.
 * `500 Internal Server Error` means the server failed. Keep the details in the server's log, and out of the response.
@@ -34,7 +34,7 @@ A caller sends a well-formed body with AnnualRate set to 1.5, which is outside t
 → A 404 means nothing lives at the address.
 ○ 409 Conflict
 → A 409 means the current state clashes with the request, and this one is a value problem.
-◉ 422 Unprocessable Content
+◉ 422 Unprocessable Entity
 → Right. The shape is right, and the value breaks a rule.
 ```
 

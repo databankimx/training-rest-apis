@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Compare Two Sets of Terms",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Design a stateless action that compares two sets of terms, and argue when it should store nothing.",
+  "prerequisites": [
+    "Acceptance as a Resource"
+  ]
+}
