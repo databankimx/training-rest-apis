@@ -1,0 +1,26 @@
+{
+  "title": "A Check Against Real Behavior",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Check the description against the real server, so a wrong code or example fails the check.",
+  "prerequisites": [
+    "Request and Response Examples"
+  ],
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  }
+}

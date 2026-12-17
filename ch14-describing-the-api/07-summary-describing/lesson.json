@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Describing the API",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall how the description, the Swagger page, the examples, the check and the changelog fit together.",
+  "prerequisites": [
+    "Homework: Describing the API"
+  ]
+}

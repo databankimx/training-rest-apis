@@ -1,0 +1,71 @@
+openapi: 3.1.0
+info:
+  title: Loan Calculator
+  version: "1.0"
+  description: Quotes for loans. Each quote has an Id, and you use that Id in its address.
+paths:
+  /loan-quotes/{quoteId}:
+    get:
+      summary: Read one loan quote
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          description: The Id the server gave the quote.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The quote.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuoteAnswer"
+        "404":
+          description: No quote has that Id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorAnswer"
+components:
+  schemas:
+    QuoteAnswer:
+      type: object
+      required: [RequestId, Success, Errors, Id, Amount, AnnualRate, TermMonths, MonthlyPayment, TotalPaid, Status]
+      properties:
+        RequestId:
+          type: ["string", "null"]
+        Success:
+          type: boolean
+        Errors:
+          type: array
+          items:
+            type: string
+        Id:
+          type: string
+        Amount:
+          type: number
+        AnnualRate:
+          type: number
+        TermMonths:
+          type: integer
+        MonthlyPayment:
+          type: number
+        TotalPaid:
+          type: number
+        Status:
+          type: string
+          enum: [Open, Accepted]
+    ErrorAnswer:
+      type: object
+      required: [RequestId, Success, Errors]
+      properties:
+        RequestId:
+          type: ["string", "null"]
+        Success:
+          type: boolean
+          const: false
+        Errors:
+          type: array
+          items:
+            type: string

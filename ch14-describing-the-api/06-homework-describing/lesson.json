@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Describing the API",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Weigh generated against written descriptions, and say what each check can and cannot catch.",
+  "prerequisites": [
+    "A Changelog"
+  ]
+}

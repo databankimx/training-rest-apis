@@ -1,0 +1,32 @@
+{
+  "title": "Request and Response Examples",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Add a response example and a request example to the description.",
+  "prerequisites": [
+    "Showing the Description in Swagger UI"
+  ],
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "RequestId": "lesson-1",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}
