@@ -1,0 +1,19 @@
+{
+  "title": "Deploying the Express Host",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Read the address from the environment, and see what a real server changes around the same code.",
+  "prerequisites": [
+    "The Description and Swagger Page in Express"
+  ],
+  "server": {
+    "entry": {
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/ping"
+    }
+  }
+}

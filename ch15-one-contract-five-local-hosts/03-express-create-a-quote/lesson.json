@@ -1,0 +1,25 @@
+{
+  "title": "Create a Quote in Express",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Add the create route to the Express host and read the 201 answer with its Location header.",
+  "prerequisites": [
+    "Read One Quote in Express"
+  ],
+  "server": {
+    "entry": {
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "RequestId": "lesson-create",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "title": "Ping and Test in Express",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Start an Express host with Ping and Test, and send the same requests you used in Chapter 1.",
+  "prerequisites": [
+    "Describing the API"
+  ],
+  "server": {
+    "entry": {
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/ping"
+    }
+  }
+}

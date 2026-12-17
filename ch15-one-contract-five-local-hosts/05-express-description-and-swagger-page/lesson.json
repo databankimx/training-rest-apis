@@ -1,0 +1,19 @@
+{
+  "title": "The Description and Swagger Page in Express",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Serve the Express description at /openapi.json and show it on a Swagger UI page at /docs.",
+  "prerequisites": [
+    "Errors on Create in Express"
+  ],
+  "server": {
+    "entry": {
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/openapi.json"
+    }
+  }
+}

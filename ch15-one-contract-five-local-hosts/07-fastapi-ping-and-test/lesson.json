@@ -1,0 +1,19 @@
+{
+  "title": "Ping and Test in FastAPI",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Start a FastAPI host with Ping and Test, and send the same requests you used in Chapter 1.",
+  "prerequisites": [
+    "Deploying the Express Host"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch15_reference_server.app"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/ping"
+    }
+  }
+}

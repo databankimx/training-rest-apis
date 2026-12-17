@@ -1,0 +1,19 @@
+{
+  "title": "Read One Quote in Express",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Add the read-one route to the Express host and check it against the seed quote.",
+  "prerequisites": [
+    "Ping and Test in Express"
+  ],
+  "server": {
+    "entry": {
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  }
+}

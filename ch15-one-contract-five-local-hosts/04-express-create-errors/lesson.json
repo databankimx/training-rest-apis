@@ -1,0 +1,25 @@
+{
+  "title": "Errors on Create in Express",
+  "runtime": "none",
+  "minutes": 18,
+  "objective": "Add the answers for bad bodies to the create route: 415, 400 and 422.",
+  "prerequisites": [
+    "Create a Quote in Express"
+  ],
+  "server": {
+    "entry": {
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "RequestId": "lesson-create",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}
