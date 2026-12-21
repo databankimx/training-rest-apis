@@ -1,0 +1,25 @@
+{
+  "title": "Errors on Create in FastAPI",
+  "runtime": "none",
+  "minutes": 22,
+  "objective": "Check the create body with a Pydantic model, and map its errors to the contract's 400, 415 and 422 answers.",
+  "prerequisites": [
+    "Create a Quote in FastAPI"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch15_reference_server.app"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "RequestId": "lesson-create",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

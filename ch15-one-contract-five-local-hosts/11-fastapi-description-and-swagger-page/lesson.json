@@ -1,0 +1,19 @@
+{
+  "title": "The Description and Swagger Page in FastAPI",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Serve the FastAPI description at /openapi.json and show it on a Swagger UI page at /docs.",
+  "prerequisites": [
+    "Errors on Create in FastAPI"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch15_reference_server.app"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/openapi.json"
+    }
+  }
+}

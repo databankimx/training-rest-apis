@@ -1,0 +1,19 @@
+{
+  "title": "Read One Quote in FastAPI",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Add the read-one route to the FastAPI host and check it against the seed quote.",
+  "prerequisites": [
+    "Ping and Test in FastAPI"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch15_reference_server.app"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  }
+}
