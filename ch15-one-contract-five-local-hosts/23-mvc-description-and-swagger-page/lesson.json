@@ -1,0 +1,22 @@
+{
+  "title": "The Description and Swagger Page in ASP.NET Core MVC",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Describe the loan quote routes with Swashbuckle, and show the description on a Swagger UI page at /docs.",
+  "prerequisites": [
+    "Errors on Create in ASP.NET Core MVC"
+  ],
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ],
+  "server": {
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/openapi.json"
+    }
+  }
+}

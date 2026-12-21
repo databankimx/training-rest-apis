@@ -1,0 +1,22 @@
+{
+  "title": "Errors on Create in ASP.NET Core Minimal APIs",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Check the create body and answer 400, 415 and 422 with the contract's messages.",
+  "prerequisites": [
+    "Create a Quote in ASP.NET Core Minimal APIs"
+  ],
+  "server": {
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "RequestId": "lesson-create",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

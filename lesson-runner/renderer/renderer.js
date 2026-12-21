@@ -1026,6 +1026,12 @@
 
   // Draws the parts. A part is a heading that opens or closes its chapters, and only one part is open at a time. A
   // course without parts has one untitled group, which is drawn as a plain list.
+  // Brings the selected row into view inside its pane. "nearest" moves the pane only when the row is out of sight.
+  function scrollSelectedIntoView(pane) {
+    const selected = pane.querySelector('.nav-row.selected');
+    if (selected) selected.scrollIntoView({ block: 'nearest' });
+  }
+
   function drawChapters() {
     ui.chapters.replaceChildren();
     for (const part of state.parts) {
@@ -1047,6 +1053,7 @@
         for (const chapter of part.chapters) ui.chapters.append(chapterRow(chapter, true));
       }
     }
+    scrollSelectedIntoView(ui.chapters);
   }
 
   function chapterRow(chapter, inPart) {
@@ -1116,6 +1123,7 @@
         ui.lessons.append(files);
       }
     }
+    scrollSelectedIntoView(ui.lessons);
   }
 
   function outputMessage(lesson) {

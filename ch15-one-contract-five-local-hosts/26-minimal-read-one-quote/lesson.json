@@ -1,0 +1,16 @@
+{
+  "title": "Read One Quote in ASP.NET Core Minimal APIs",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Add the read-one route to the Minimal API host and read a quote by its Id, with the 404 answer for a missing one.",
+  "prerequisites": [
+    "Ping and Test in ASP.NET Core Minimal APIs"
+  ],
+  "server": {
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  }
+}

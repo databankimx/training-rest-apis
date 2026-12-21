@@ -1,0 +1,40 @@
+# Deploying the ASP.NET Core Minimal API Host
+
+The code you have written runs on your own machine. A real server adds a few things around it, and most of them don't touch the routes at all. This step makes one change to the code and explains the rest.
+
+## Read the address from the environment
+
+```csharp
+string port = Environment.GetEnvironmentVariable("PORT") ?? "5000";
+string host = Environment.GetEnvironmentVariable("HOST") ?? "localhost";
+builder.WebHost.UseUrls($"http://{host}:{port}");
+```
+
+* `Environment.GetEnvironmentVariable` reads a setting from the environment the server starts in. It returns `null` when the setting isn't there.
+* `??` uses the value on the right when the setting is missing. The lessons still run on port 5000 on localhost.
+* `UseUrls` tells Kestrel, the web server inside ASP.NET Core, where to listen. It has to be set before `Build`, as it is here.
+
+## Publish the app
+
+```pwsh
+dotnet publish -c Release -o .\publish
+```
+
+* `dotnet publish` builds the app for running, not for debugging. The output folder holds everything the server needs.
+* The lessons use `dotnet run`, which builds and starts the app in one step. A real server runs the published files.
+
+## What a real server changes
+
+* **Hosting.** The app runs on a machine someone else manages, such as a virtual machine, a container platform or a Windows service host. Your code stays the same, but where it runs and how it's started do not.
+* **Configuration.** Settings such as the port, the host and any secrets come from the environment. ASP.NET Core also reads `ASPNETCORE_ENVIRONMENT`, which should be `Production` on a real server.
+* **Developer features.** Development mode shows detailed error pages. Set `ASPNETCORE_ENVIRONMENT` so those pages stay off.
+* **The process that keeps it running.** A server process needs a manager to restart it after a crash and after a reboot. Tools such as systemd, a Windows service or a container platform do that job.
+* **A reverse proxy.** Many real servers put a proxy in front of Kestrel. The proxy takes HTTPS, handles the public address, and forwards each request to the app. ASP.NET Core needs its forwarded-headers middleware to see the original address.
+* **Public docs.** The `/docs` page shows every loan quote route to anyone who can reach the server. A real server can keep the page behind a login, or leave Swagger out of the publish.
+* **Storage.** The store in this course lives in memory, so every quote is lost when the process restarts. A real server keeps quotes in a database. The routes don't change, but the store does.
+
+The lessons run this code the way it's written here, so the runner doesn't start a process manager or a proxy for you. Those are the parts you set up on the real server.
+
+## Check it
+
+Stop the server, set `PORT` to `5055` and `HOST` to `127.0.0.1`, then start it again. Open `http://127.0.0.1:5055/ping` in your browser. It should answer, and the old address on port 5000 should not.

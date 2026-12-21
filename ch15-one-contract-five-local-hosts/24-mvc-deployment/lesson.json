@@ -1,0 +1,22 @@
+{
+  "title": "Deploying the ASP.NET Core MVC Host",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Read the address from the environment, and see what a real server changes around the same code.",
+  "prerequisites": [
+    "The Description and Swagger Page in ASP.NET Core MVC"
+  ],
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ],
+  "server": {
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/ping"
+    }
+  }
+}
