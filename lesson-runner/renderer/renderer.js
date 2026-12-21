@@ -1135,7 +1135,14 @@
     return 'This step has no code to run.';
   }
 
-  async function openLesson(id) {
+  // Each open gets a number. A lesson that finishes loading after a later open has started is dropped, so a quick
+  // second click (or a late sync from the other window) can't put an older lesson back on screen.
+  let lessonRequest = 0;
+
+  // fromMain is set when the pop-out shows a lesson because the main window synced it. The pop-out doesn't report
+  // that move back, or the two windows would keep reopening each other's lesson.
+  async function openLesson(id, options = {}) {
+    const request = ++lessonRequest;
     let lesson;
     try {
       lesson = await window.runner.openLesson(id);
@@ -1143,11 +1150,12 @@
       showToast(error.message);
       return;
     }
+    if (request !== lessonRequest) return;
 
     displayLesson(lesson);
     if (isPopout) {
-      // The pop-out reports its move, so the main window's lesson list and Next button follow it.
-      window.runner.popoutNavigated(lesson.id);
+      // The pop-out reports its own move, so the main window's lesson list and Next button follow it.
+      if (!options.fromMain) window.runner.popoutNavigated(lesson.id);
       return;
     }
     try {
@@ -1765,8 +1773,8 @@
       // The pop-out shows the lesson given in the address, and follows the main window when it's asked to.
       window.runner.onShowLesson((id) => {
         // The main window's sync arrives for the lesson already shown after a pop-out move. Ignore it, so the two
-        // windows don't loop.
-        if (!state.current || state.current.id !== id) openLesson(id);
+        // windows don't loop. A sync for another lesson is shown without being reported back.
+        if (!state.current || state.current.id !== id) openLesson(id, { fromMain: true });
       });
       await openLesson(startLesson || (await firstLessonId()));
       return;

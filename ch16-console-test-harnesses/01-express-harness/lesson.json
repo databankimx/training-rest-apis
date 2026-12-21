@@ -1,0 +1,13 @@
+{
+  "title": "Express Console Harness",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Run a console harness that checks the Express host against the contract, and read the PASS and FAIL lines it prints.",
+  "prerequisites": [
+    "Deploying the Express Host"
+  ],
+  "languages": [
+    "javascript"
+  ],
+  "host": "ch15-one-contract-five-local-hosts/06-express-deployment"
+}

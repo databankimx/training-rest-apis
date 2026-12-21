@@ -1,0 +1,13 @@
+{
+  "title": "ASP.NET Core MVC Console Harness",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Run a console harness that checks the ASP.NET Core MVC host against the contract, and read the PASS and FAIL lines it prints.",
+  "prerequisites": [
+    "Deploying the ASP.NET Core MVC Host"
+  ],
+  "languages": [
+    "csharp"
+  ],
+  "host": "ch15-one-contract-five-local-hosts/24-mvc-deployment"
+}

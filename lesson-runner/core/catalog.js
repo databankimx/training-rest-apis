@@ -66,6 +66,22 @@ function listFolders(dir, pattern) {
     .sort();
 }
 
+// A console step is a program that talks to a host the learner already runs. Its lesson.json names that host step as
+// "host", for example "ch15-one-contract-five-local-hosts/06-express-deployment". The host's folder and server settings
+// come from that step, so the console step needs no copy of the host. Returns null for a step without a host.
+function hostFor(meta, courseRoot) {
+  if (typeof meta.host !== 'string' || meta.host === '') return null;
+  if (!/^ch\d+[^/\\]*\/\d+[^/\\]*$/.test(meta.host)) throw new Error(`Host "${meta.host}" must name a chapter and a step.`);
+  const dir = path.join(courseRoot, ...meta.host.split('/'));
+  const hostMeta = readJson(path.join(dir, 'lesson.json'));
+  const server = serverSettingsFor(hostMeta);
+  if (!server) throw new Error(`Host step ${meta.host} has no server.`);
+  const packages = Array.isArray(hostMeta.packages)
+    ? hostMeta.packages.filter((p) => p && /^[A-Za-z0-9.]+$/.test(p.name) && /^[A-Za-z0-9.\-]+$/.test(p.version))
+    : [];
+  return { dir, server, packages };
+}
+
 // Returns the chapters in folder-name order. Each chapter lists its introduction and its steps.
 function loadCatalog(courseRoot) {
   const chapters = [];
@@ -89,6 +105,7 @@ function loadCatalog(courseRoot) {
         objective: meta.objective ?? '',
         runtime: meta.runtime ?? 'none',
         server: serverSettingsFor(meta),
+        host: hostFor(meta, courseRoot),
         spoiler: meta.spoiler === true,
         section: meta.section ?? null,
         dir: stepDir,

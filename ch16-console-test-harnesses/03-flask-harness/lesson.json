@@ -1,0 +1,13 @@
+{
+  "title": "Flask Console Harness",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Run a console harness that checks the Flask host against the contract, and read the PASS and FAIL lines it prints.",
+  "prerequisites": [
+    "Deploying the Flask Host"
+  ],
+  "languages": [
+    "python"
+  ],
+  "host": "ch15-one-contract-five-local-hosts/18-flask-deployment"
+}

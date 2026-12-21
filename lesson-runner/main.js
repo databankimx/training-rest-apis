@@ -61,6 +61,8 @@ const SAMPLE_LANGUAGES = LANGUAGES;
 // Time allowed for one run. C# is slower to start, because the first run compiles the file.
 // C# restores its packages the first time a project is built, so its limit is longer.
 const TIME_LIMIT_MS = { csharp: 180000, python: 10000, javascript: 10000 };
+// A console step makes several requests to its host, so it gets a longer limit than a program that runs alone.
+const CONSOLE_TIME_LIMIT_MS = 60000;
 
 let mainWindow = null;
 let popoutWindow = null;
@@ -324,6 +326,18 @@ function serverLanguages(item) {
   return LANGUAGES.filter((language) => listProjectFiles(projectFolderFor(item.dir, language)).length > 0);
 }
 
+// The host a step's program runs against: the step's own server, or the host step it names in its lesson.json.
+function hostFor(id, language) {
+  const item = findItem(id);
+  if (!item || item.kind !== 'step') throw new Error('This step has no host.');
+  if (!item.host) return serverStep(id, language);
+  if (!LANGUAGES.includes(language)) throw new Error(`The runner has no project for ${language}.`);
+  if (listProjectFiles(projectFolderFor(item.host.dir, language)).length === 0) {
+    throw new Error('The host step has no project in that language.');
+  }
+  return item.host;
+}
+
 // The step, checked to have a server and a project in this language.
 function serverStep(id, language) {
   const item = findItem(id);
@@ -374,14 +388,15 @@ function stopServer(wait = false) {
 
 // Starts a step's server from a fresh copy of its project, and reports when the ready address answers.
 async function startServer(sender, id, language) {
-  const item = serverStep(id, language);
+  const item = hostFor(id, language);
   stopActiveRun();
   stopServer();
   const tool = (await toolchains())[language];
   if (!tool || !tool.available) throw new Error(`${language} is not installed on this computer.`);
   const problem = prerequisiteProblem(language, courseRoot);
   if (problem) throw new Error(problem);
-  const dir = runFolderFor(language, id, courseRoot, app.getPath('userData'));
+  // A console step's host gets its own run folder, so the learner's program never overwrites the host's files.
+  const dir = runFolderFor(language, findItem(id).host ? `${id}-host` : id, courseRoot, app.getPath('userData'));
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   fs.cpSync(projectFolderFor(item.dir, language), dir, { recursive: true });
@@ -529,6 +544,14 @@ async function startRun(sender, lessonId, language, code, sample = false) {
   stopActiveRun();
   const problem = prerequisiteProblem(language, courseRoot);
   if (problem) throw new Error(problem);
+  // A console step starts its host first, and the program is run against it with BASE_URL set to the host's address.
+  const usesHost = Boolean(item.host) && !sample;
+  let startedHost = false;
+  if (usesHost) {
+    const started = await startServer(sender, lessonId, language);
+    if (!started.ready) throw new Error('The host did not start, so the program was not run.');
+    startedHost = true;
+  }
   const dir = runFolderFor(language, lessonId, courseRoot, app.getPath('userData'));
   fs.mkdirSync(dir, { recursive: true });
   prepareRunFolder(language, dir, courseRoot, item.edit, isTestStep(item), item.packages);
@@ -550,7 +573,8 @@ async function startRun(sender, lessonId, language, code, sample = false) {
   const send = (payload) => {
     if (!sender.isDestroyed()) sender.send('run:event', payload);
   };
-  const child = spawn(command, args, { cwd: dir, windowsHide: true, shell: false, env: runEnvironment(courseRoot) });
+  const env = usesHost ? { ...runEnvironment(courseRoot), BASE_URL: new URL(item.host.server.ready).origin } : runEnvironment(courseRoot);
+  const child = spawn(command, args, { cwd: dir, windowsHide: true, shell: false, env });
   activeRun = child;
   child.stdin.end();
 
@@ -558,7 +582,7 @@ async function startRun(sender, lessonId, language, code, sample = false) {
   const timer = setTimeout(() => {
     timedOut = true;
     child.kill();
-  }, TIME_LIMIT_MS[language]);
+  }, usesHost ? CONSOLE_TIME_LIMIT_MS : TIME_LIMIT_MS[language]);
 
   child.stdout.on('data', (chunk) => send({ kind: 'stdout', text: chunk.toString() }));
   child.stderr.on('data', (chunk) => send({ kind: 'stderr', text: chunk.toString() }));
@@ -566,6 +590,7 @@ async function startRun(sender, lessonId, language, code, sample = false) {
   child.on('close', (exitCode) => {
     clearTimeout(timer);
     if (activeRun === child) activeRun = null;
+    if (startedHost) stopServer();
     if (testRun && testRun.reportFile) tidyReportFile(path.join(dir, testRun.reportFile));
     const reportPath = testRun && testRun.reportFile ? path.join(dir, testRun.reportFile) : null;
     const hasReport = Boolean(reportPath && fs.existsSync(reportPath));

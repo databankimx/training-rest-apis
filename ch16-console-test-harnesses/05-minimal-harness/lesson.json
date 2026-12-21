@@ -1,0 +1,13 @@
+{
+  "title": "ASP.NET Core Minimal API Console Harness",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Run a console harness that checks the ASP.NET Core Minimal API host against the contract, and read the PASS and FAIL lines it prints.",
+  "prerequisites": [
+    "Deploying the ASP.NET Core Minimal API Host"
+  ],
+  "languages": [
+    "csharp"
+  ],
+  "host": "ch15-one-contract-five-local-hosts/30-minimal-deployment"
+}
