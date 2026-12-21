@@ -1,0 +1,17 @@
+{
+  "title": "Create a Quote",
+  "minutes": 20,
+  "objective": "Post a loan from a form on the page as JSON, and show the status and the Location header.",
+  "prerequisites": [
+    "Read One Quote"
+  ],
+  "runtime": "none",
+  "languages": [
+    "javascript"
+  ],
+  "page": {
+    "path": "/",
+    "ready": "http://localhost:5000/ping",
+    "hostsFrom": "ch17-html-and-javascript-clients/01-serve-the-page"
+  }
+}

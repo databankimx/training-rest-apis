@@ -1,0 +1,17 @@
+{
+  "title": "Show the Errors",
+  "minutes": 15,
+  "objective": "Show the Errors list from a 400 or 422 answer on the page, so the learner sees the contract's messages.",
+  "prerequisites": [
+    "Create a Quote"
+  ],
+  "runtime": "none",
+  "languages": [
+    "javascript"
+  ],
+  "page": {
+    "path": "/",
+    "ready": "http://localhost:5000/ping",
+    "hostsFrom": "ch17-html-and-javascript-clients/01-serve-the-page"
+  }
+}

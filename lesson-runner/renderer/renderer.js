@@ -42,6 +42,7 @@
     noToolchain: document.getElementById('no-toolchain'),
     output: document.getElementById('output'),
     run: document.getElementById('run'),
+    pageHost: document.getElementById('page-host'),
     stopRun: document.getElementById('stop-run'),
     check: document.getElementById('check'),
     previous: document.getElementById('previous'),
@@ -387,6 +388,10 @@
       state.serverRunning = false;
     }
     const hasCode = lesson.languages.length > 0;
+    // A page step runs its learner's code in a page, on the host the learner picks.
+    state.page = lesson.page ?? null;
+    ui.pageHost.hidden = state.page === null;
+    ui.pageHost.replaceChildren(...(state.page ? state.page.hosts.map((host) => new Option(host.label, host.key)) : []));
     ui.noCode.hidden = hasCode;
     ui.noToolchain.hidden = true;
     ui.sourceLanguages.replaceChildren();
@@ -640,6 +645,15 @@
     ui.check.addEventListener('click', () => {
       checkCode();
     });
+    // A new host means the running page is the wrong host, so the server stops and Run is offered again.
+    ui.pageHost.addEventListener('change', () => {
+      if (state.serverRunning) {
+        window.runner.stopServer().catch(() => {});
+        state.serverRunning = false;
+        appendOutput('\nThe server stopped because the host changed.\n', 'status');
+      }
+      setRunning(false);
+    });
     ui.stopRun.addEventListener('click', () => {
       window.runner.stopRun();
     });
@@ -675,8 +689,27 @@
     return ui.editor.value;
   }
 
+  // Run for a page step: starts the chosen host and opens the page on it.
+  async function startPageRun(code) {
+    if (code.active === null || state.running || state.serverRunning || state.current === null) return;
+    ui.output.textContent = '';
+    state.activeOutput = null;
+    setRunning(true);
+    try {
+      await window.runner.runPage(state.current.id, ui.pageHost.value, sourceForRun(code));
+    } catch (error) {
+      appendOutput(`${error.message}\n`, 'error');
+    } finally {
+      if (!state.serverRunning) setRunning(false);
+    }
+  }
+
   async function runCode() {
     const code = state.code;
+    if (state.page !== null && code !== null) {
+      await startPageRun(code);
+      return;
+    }
     if (code !== null && code.server) {
       await startProjectServer(code);
       return;

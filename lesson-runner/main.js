@@ -173,6 +173,7 @@ function openLesson(id) {
     // The solutions themselves are not sent until the learner opens the gate.
     languages: isCodeStep ? codeLanguages(item) : serverLanguages(item),
     server: item.server ?? null,
+    page: item.page ? { hosts: item.page.hosts.map(({ key, label }) => ({ key, label })) } : null,
     serverTests: Boolean(item.server) && fs.existsSync(path.join(item.dir, 'tests')),
     starters: isCodeStep ? startingCode(item) : {},
     expected: isCodeStep ? (item.expected ?? null) : null,
@@ -373,7 +374,49 @@ function readProjectFile(id, language, name) {
 }
 
 // Stops the server. On Windows, taskkill ends the whole process tree, so `dotnet run` and the app it started both stop.
+// The window that shows a page step's page. It can't leave its address, and it closes with the server.
+let pageWindow = null;
+
+// allowed says which addresses the window may move to. By default that is the page's own origin.
+function openPageWindow(url, allowed = (target) => sameOrigin(target, url)) {
+  closePage();
+  const window = new BrowserWindow({
+    width: 900,
+    height: 700,
+    title: 'Page',
+    resizable: true,
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event, target) => {
+    if (!allowed(target)) {
+      // Links the page may not follow open in the learner's browser. Only web addresses are passed on.
+      event.preventDefault();
+      openInBrowser(target);
+    }
+  });
+  pageWindow = window;
+  window.on('closed', () => {
+    if (pageWindow === window) pageWindow = null;
+  });
+  void window.loadURL(url);
+}
+
+function sameOrigin(target, url) {
+  try {
+    return new URL(target).origin === new URL(url).origin;
+  } catch {
+    return false;
+  }
+}
+
+function closePage() {
+  if (pageWindow !== null && !pageWindow.isDestroyed()) pageWindow.close();
+  pageWindow = null;
+}
+
 function stopServer(wait = false) {
+  closePage();
   if (activeServer === null) return;
   const { child } = activeServer;
   activeServer = null;
@@ -516,6 +559,82 @@ async function runServerTests(sender, id, language) {
     if (startedHere) stopServer();
     send({ kind: 'done', code: exitCode, timedOut: false, reportFile: hasReport, outputFiles: [] });
   });
+}
+
+// Runs a page step: starts the chosen host from its own project, writes the learner's code into the host's static
+// folder as main.js, and opens the page once the host answers.
+async function startPageHost(sender, id, hostKey, source) {
+  const item = findItem(id);
+  if (!item || item.kind !== 'step' || !item.page) throw new Error('This step has no page.');
+  const host = item.page.hosts.find((candidate) => candidate.key === hostKey);
+  if (!host) throw new Error('This step has no host with that name.');
+  if (typeof source !== 'string' || source.length > 200000) throw new Error('The code is too long to run.');
+  const language = host.language;
+  const tool = (await toolchains())[language];
+  if (!tool || !tool.available) throw new Error(`${language} is not installed on this computer.`);
+  const hostDir = path.join(item.page.codeDir, 'code', host.key);
+  if (!fs.existsSync(hostDir)) throw new Error('This step has no project for that host.');
+  stopActiveRun();
+  stopServer();
+  const problem = prerequisiteProblem(language, courseRoot);
+  if (problem) throw new Error(problem);
+  const dir = runFolderFor(language, `${id}-${host.key}`, courseRoot, app.getPath('userData'));
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.cpSync(hostDir, dir, { recursive: true });
+  prepareRunFolder(language, dir, courseRoot, 'none', false, item.page.packages, true);
+  fs.mkdirSync(path.join(dir, 'static'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'static', 'main.js'), source, 'utf8');
+
+  const { command, args } = serverCommandFor(language, host.entry, environmentFor(courseRoot));
+  const send = (payload) => {
+    if (!sender.isDestroyed()) sender.send('run:event', payload);
+  };
+  const child = spawn(command, args, { cwd: dir, windowsHide: true, shell: false, env: runEnvironment(courseRoot) });
+  child.stdin.end();
+  const server = { child, lessonId: id, language, page: true };
+  activeServer = server;
+  send({ kind: 'stdout', text: `Starting the server: ${[command, ...args].join(' ')}\n` });
+  child.stdout.on('data', (chunk) => send({ kind: 'stdout', text: chunk.toString() }));
+  child.stderr.on('data', (chunk) => {
+    for (const line of chunk.toString().split(/(?<=\n)/)) {
+      if (line !== '') send({ kind: isLogLine(line) ? 'stdout' : 'stderr', text: line });
+    }
+  });
+  child.on('error', (error) => send({ kind: 'stderr', text: `${error.message}\n` }));
+  const exited = new Promise((resolve) => {
+    child.on('close', (code) => {
+      if (activeServer === server) {
+        activeServer = null;
+        closePage();
+      }
+      send({ kind: 'server', state: 'stopped', code });
+      resolve(false);
+    });
+  });
+  const ready = await Promise.race([waitForReady(item.page.ready, { timeoutMs: SERVER_START_MS[language] }), exited]);
+  if (activeServer !== server) return { ready: false };
+  if (!ready) {
+    send({ kind: 'stderr', text: 'The server did not answer in time.\n' });
+    stopServer();
+    return { ready: false };
+  }
+  send({ kind: 'server', state: 'ready', address: item.page.ready });
+  if (item.page.openFrom === 'file') {
+    // The page opens from its file, so its origin is the file's folder. The host must allow that with CORS.
+    const { pathToFileURL } = require('node:url');
+    const folderUrl = pathToFileURL(path.join(dir, 'static')).href;
+    // An absolute script address such as /static/main.js would point at the top of the disk from a file, so the copy
+    // opened here loads the script from its own folder.
+    const pageText = fs.readFileSync(path.join(dir, 'static', 'index.html'), 'utf8');
+    const filePage = path.join(dir, 'static', 'file-page.html');
+    fs.writeFileSync(filePage, pageText.replace('src="/static/main.js"', () => 'src="main.js"'), 'utf8');
+    // The page may also move to the host's address, as a link to a quote does, so the window's rule allows that origin.
+    openPageWindow(pathToFileURL(filePage).href, (target) => target.startsWith(folderUrl) || sameOrigin(target, item.page.ready));
+  } else {
+    openPageWindow(new URL(item.page.path, item.page.ready).href);
+  }
+  return { ready: true };
 }
 
 // Stops the run in progress, if there is one.
@@ -926,6 +1045,7 @@ function registerHandlers() {
     stopServer();
   });
   ipcMain.handle('server:request', (event, id, language, text) => sendServerRequest(event.sender, String(id), String(language), text));
+  ipcMain.handle('page:run', (event, id, hostKey, source) => startPageHost(event.sender, String(id), String(hostKey), source));
   ipcMain.handle('popout:open', (_event, id) => {
     openPopout(String(id));
   });

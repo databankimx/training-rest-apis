@@ -1,0 +1,58 @@
+{
+  "title": "Serve the Page",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Serve an HTML page and its script from each host, and open the page from Run.",
+  "prerequisites": [
+    "Deploying the Express Host",
+    "Deploying the FastAPI Host",
+    "Deploying the Flask Host",
+    "Deploying the ASP.NET Core MVC Host",
+    "Deploying the ASP.NET Core Minimal API Host"
+  ],
+  "languages": [
+    "javascript"
+  ],
+  "page": {
+    "path": "/",
+    "ready": "http://localhost:5000/ping",
+    "hosts": [
+      {
+        "key": "express",
+        "label": "Express",
+        "language": "javascript",
+        "entry": "server.js"
+      },
+      {
+        "key": "fastapi",
+        "label": "FastAPI",
+        "language": "python",
+        "entry": "ch15_reference_server.app"
+      },
+      {
+        "key": "flask",
+        "label": "Flask",
+        "language": "python",
+        "entry": "ch15_reference_server.app"
+      },
+      {
+        "key": "mvc",
+        "label": "ASP.NET Core MVC",
+        "language": "csharp",
+        "entry": ""
+      },
+      {
+        "key": "minimal",
+        "label": "ASP.NET Core Minimal API",
+        "language": "csharp",
+        "entry": ""
+      }
+    ]
+  },
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ]
+}

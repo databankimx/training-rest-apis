@@ -1,0 +1,9 @@
+{
+  "title": "Summary: One Contract, Five Local Hosts",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall what stayed the same across the five hosts, and what each host did differently.",
+  "prerequisites": [
+    "Homework: One Contract, Five Local Hosts"
+  ]
+}

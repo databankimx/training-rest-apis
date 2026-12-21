@@ -82,6 +82,47 @@ function hostFor(meta, courseRoot) {
   return { dir, server, packages };
 }
 
+// A page step: the learner's code is the script of a web page that a host serves. The page block names the path and the
+// address the runner waits for, and the hosts the learner can pick from. Each host has a folder code/<key> in the step,
+// with its project and its static/index.html. Returns null for a step without a page.
+const PAGE_LANGUAGES = ['csharp', 'python', 'javascript'];
+const STEP_REFERENCE = /^ch\d+[^/\\]*\/\d+[^/\\]*$/;
+
+function parseHosts(list) {
+  if (!Array.isArray(list) || list.length === 0) throw new Error('A page needs at least one host.');
+  return list.map((host) => {
+    if (!host || !/^[a-z]+$/.test(host.key ?? '')) throw new Error('A host key must be lowercase letters.');
+    if (!PAGE_LANGUAGES.includes(host.language)) throw new Error(`Host ${host.key} has an unknown language.`);
+    if (typeof host.entry !== 'string' || (host.entry === '' && host.language !== 'csharp')) throw new Error(`Host ${host.key} needs an entry.`);
+    return { key: host.key, label: typeof host.label === 'string' ? host.label : host.key, language: host.language, entry: host.entry };
+  });
+}
+
+// The NuGet packages a step's host project needs, checked the same way as a step's own packages.
+function packagesOf(meta) {
+  return Array.isArray(meta.packages)
+    ? meta.packages.filter((p) => p && /^[A-Za-z0-9.]+$/.test(p.name) && /^[A-Za-z0-9.\-]+$/.test(p.version))
+    : [];
+}
+
+// hostsFrom names another step whose code/ folders are the hosts. A step that only changes the page can share one host.
+function pageFor(meta, courseRoot, stepDir) {
+  const page = meta && typeof meta.page === 'object' && meta.page !== null ? meta.page : null;
+  if (!page) return null;
+  if (typeof page.path !== 'string' || !page.path.startsWith('/')) throw new Error('A page path must start with /.');
+  if (typeof page.ready !== 'string' || page.ready === '') throw new Error('A page needs a ready address.');
+  if (page.openFrom !== undefined && page.openFrom !== 'host' && page.openFrom !== 'file') throw new Error('openFrom must be host or file.');
+  const openFrom = page.openFrom === 'file' ? 'file' : 'host';
+  if (typeof page.hostsFrom === 'string') {
+    if (!STEP_REFERENCE.test(page.hostsFrom)) throw new Error(`hostsFrom "${page.hostsFrom}" must name a chapter and a step.`);
+    const codeDir = path.join(courseRoot, ...page.hostsFrom.split('/'));
+    const shared = readJson(path.join(codeDir, 'lesson.json'));
+    if (!shared || typeof shared.page !== 'object' || shared.page === null) throw new Error(`${page.hostsFrom} has no page block to share.`);
+    return { path: page.path, ready: page.ready, hosts: parseHosts(shared.page.hosts), codeDir, packages: packagesOf(shared), openFrom };
+  }
+  return { path: page.path, ready: page.ready, hosts: parseHosts(page.hosts), codeDir: stepDir, packages: packagesOf(meta), openFrom };
+}
+
 // Returns the chapters in folder-name order. Each chapter lists its introduction and its steps.
 function loadCatalog(courseRoot) {
   const chapters = [];
@@ -106,6 +147,7 @@ function loadCatalog(courseRoot) {
         runtime: meta.runtime ?? 'none',
         server: serverSettingsFor(meta),
         host: hostFor(meta, courseRoot),
+        page: pageFor(meta, courseRoot, stepDir),
         spoiler: meta.spoiler === true,
         section: meta.section ?? null,
         dir: stepDir,
@@ -223,4 +265,4 @@ function groupByPart(summaries, parts) {
   }));
 }
 
-module.exports = { loadCatalog, flatten, summarize, neighbors, readParts, checkParts, groupByPart };
+module.exports = { loadCatalog, flatten, summarize, neighbors, readParts, checkParts, groupByPart, pageFor };

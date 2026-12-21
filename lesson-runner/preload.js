@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('runner', {
   readProjectFile: (id, language, name) => ipcRenderer.invoke('project:read', id, language, name),
   startServer: (id, language) => ipcRenderer.invoke('server:start', id, language),
   runServerTests: (id, language) => ipcRenderer.invoke('server:test', id, language),
+  runPage: (id, hostKey, source) => ipcRenderer.invoke('page:run', id, hostKey, source),
   stopServer: () => ipcRenderer.invoke('server:stop'),
   sendServerRequest: (id, language, text) => ipcRenderer.invoke('server:request', id, language, text),
   checkCode: (id, language, code) => ipcRenderer.invoke('check:run', id, language, code),

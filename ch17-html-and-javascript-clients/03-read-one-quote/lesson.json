@@ -1,0 +1,17 @@
+{
+  "title": "Read One Quote",
+  "minutes": 15,
+  "objective": "Read the seed quote with fetch, parse its JSON, and show its total on the page.",
+  "prerequisites": [
+    "A Ping Button"
+  ],
+  "runtime": "none",
+  "languages": [
+    "javascript"
+  ],
+  "page": {
+    "path": "/",
+    "ready": "http://localhost:5000/ping",
+    "hostsFrom": "ch17-html-and-javascript-clients/01-serve-the-page"
+  }
+}

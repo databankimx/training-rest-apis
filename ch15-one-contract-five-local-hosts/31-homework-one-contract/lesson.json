@@ -1,0 +1,9 @@
+{
+  "title": "Homework: One Contract, Five Local Hosts",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Weigh the differences the hosts may keep against the ones the contract forbids, and say how a deployed host changes the lessons.",
+  "prerequisites": [
+    "Deploying the ASP.NET Core Minimal API Host"
+  ]
+}

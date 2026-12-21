@@ -1,0 +1,17 @@
+{
+  "title": "A Ping Button",
+  "minutes": 15,
+  "objective": "Call /ping from the page with fetch, and show the answer on the page.",
+  "prerequisites": [
+    "Serve the Page"
+  ],
+  "runtime": "none",
+  "languages": [
+    "javascript"
+  ],
+  "page": {
+    "path": "/",
+    "ready": "http://localhost:5000/ping",
+    "hostsFrom": "ch17-html-and-javascript-clients/01-serve-the-page"
+  }
+}
