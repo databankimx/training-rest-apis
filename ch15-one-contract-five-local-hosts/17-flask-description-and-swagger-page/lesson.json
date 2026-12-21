@@ -1,0 +1,19 @@
+{
+  "title": "The Description and Swagger Page in Flask",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Describe the loan quote routes with flask-smorest, and show the description on a Swagger UI page at /docs.",
+  "prerequisites": [
+    "Errors on Create in Flask"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch15_reference_server.app"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/openapi.json"
+    }
+  }
+}

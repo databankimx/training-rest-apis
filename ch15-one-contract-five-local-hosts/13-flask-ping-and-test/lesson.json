@@ -1,0 +1,19 @@
+{
+  "title": "Ping and Test in Flask",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Start a Flask host with Ping and Test, and send the same requests you used in the other hosts.",
+  "prerequisites": [
+    "Deploying the FastAPI Host"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch15_reference_server.app"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/ping"
+    }
+  }
+}
