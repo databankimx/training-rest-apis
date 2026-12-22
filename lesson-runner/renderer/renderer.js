@@ -1039,7 +1039,8 @@
     if (event.kind === 'stdout') {
       appendOutput(event.text);
     } else if (event.kind === 'stderr') {
-      appendOutput(event.text, 'error');
+      // Warnings are not failures, so they get the warning color. Other stderr stays red.
+      appendOutput(event.text, /^\s*WARNING:/.test(event.text) ? 'warning' : 'error');
     } else if (event.kind === 'server') {
       handleServerEvent(event);
     } else if (event.kind === 'done') {

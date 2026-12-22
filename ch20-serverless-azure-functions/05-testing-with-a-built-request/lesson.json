@@ -1,0 +1,24 @@
+{
+  "title": "Testing with a Built Request",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Run five checks on the function in process, with requests built in code, and read the pass and fail lines.",
+  "prerequisites": [
+    "The Function"
+  ],
+  "languages": [
+    "csharp",
+    "python",
+    "javascript"
+  ],
+  "packages": [
+    {
+      "name": "Microsoft.Azure.Functions.Worker",
+      "version": "2.52.0"
+    },
+    {
+      "name": "Microsoft.Azure.Functions.Worker.Extensions.Http",
+      "version": "3.3.0"
+    }
+  ]
+}

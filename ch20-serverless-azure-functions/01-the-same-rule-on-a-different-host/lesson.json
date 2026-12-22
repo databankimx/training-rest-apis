@@ -1,0 +1,9 @@
+{
+  "title": "The Same Rule on a Different Host",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Compare an Azure Functions HTTP trigger with the AWS Lambda design from Chapter 19, in the same terms.",
+  "prerequisites": [
+    "Serverless: AWS Lambda Behind API Gateway"
+  ]
+}
