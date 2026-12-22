@@ -1202,6 +1202,19 @@
 
   // Shows a lesson that has already been loaded. A normal move uses it, and so does a redraw after a progress reset.
   // The tab the learner is on stays put, so moving between steps doesn't switch them back to the Lesson tab.
+  // KaTeX draws the math in the lesson, written as $...$ (inline) or $$...$$ (display). Code blocks are skipped.
+  function renderMath(root) {
+    if (!window.renderMathInElement) return;
+    window.renderMathInElement(root, {
+      delimiters: [
+        { left: '$$', right: '$$', display: true },
+        { left: '$', right: '$', display: false },
+      ],
+      ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+      throwOnError: false,
+    });
+  }
+
   // Mermaid draws the diagrams in the lesson. The bundle is loaded in index.html before this script. Each diagram
   // keeps its source in data-source, so it can be drawn again when the theme changes.
   async function renderDiagrams() {
@@ -1239,6 +1252,7 @@
     indexLessonParts(ui.lesson);
     buildSamples(ui.lesson);
     decorateCodeBlocks(ui.lesson);
+    renderMath(ui.lesson);
     renderDiagrams();
     applyLanguage(currentLanguage());
     restoreProgress(lesson.progress || { quizzes: {}, spoilers: {} });

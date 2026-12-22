@@ -1,0 +1,9 @@
+{
+  "title": "Create, Read, Update, and Delete",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Map the four operations a resource needs onto the endpoints of the loan quote.",
+  "prerequisites": [
+    "The Running Example"
+  ]
+}

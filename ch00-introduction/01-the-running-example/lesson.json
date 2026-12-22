@@ -2,6 +2,6 @@
   "title": "The Running Example",
   "runtime": "none",
   "minutes": 8,
-  "objective": "Describe the loan calculator, the two designs it comes in, and where each design keeps its data.",
+  "objective": "Describe the loan calculator and the two designs it comes in.",
   "prerequisites": []
 }

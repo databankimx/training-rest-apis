@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
     <title>Developing RESTful APIs</title>
     <style>
       :root {
@@ -224,6 +224,7 @@
       body.popout .source-pane { height: 100%; border-top: none; }
       body.popout .lesson { padding: 18px 28px; }
     </style>
+    <link rel="stylesheet" href="vendor/katex/katex.min.css">
   </head>
   <body>
     <div class="app">
@@ -331,6 +332,8 @@
       </section>
     </div>
     <div id="toast" class="toast hidden" role="status"></div>
+    <script src="vendor/katex/katex.min.js"></script>
+    <script src="vendor/katex/auto-render.min.js"></script>
     <script src="vendor/mermaid.min.js"></script>
     <script src="icons.js"></script>
     <script src="renderer.js"></script>
