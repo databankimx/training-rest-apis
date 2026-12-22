@@ -10,6 +10,9 @@ public sealed class QuotesController : ApiControllerBase
     // The terms a create body carries. The record's constructor matches the property names in the body.
     public sealed record CreateBody(string RequestId, decimal Amount, decimal AnnualRate, int TermMonths);
 
+    // The answer for a quote. A named type lets Swashbuckle describe the 200 and 201 responses, so the example can attach to them.
+    public sealed record QuoteAnswer(string? RequestId, bool Success, List<string> Errors, string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status, decimal TotalPaid);
+
     // Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
     private static List<string> CheckTerms(JsonElement body)
     {
@@ -34,7 +37,7 @@ public sealed class QuotesController : ApiControllerBase
 
     // POST /loan-quotes creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
     [HttpPost("loan-quotes")]
-    [ProducesResponseType(201)]
+    [ProducesResponseType(typeof(QuoteAnswer), 201)]
     [ProducesResponseType(400)]
     [ProducesResponseType(415)]
     [ProducesResponseType(422)]
@@ -74,7 +77,7 @@ public sealed class QuotesController : ApiControllerBase
 
     // GET /loan-quotes/{id} answers with the quote and its TotalPaid, or 404 when no quote has that Id.
     [HttpGet("loan-quotes/{id}")]
-    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(QuoteAnswer), 200)]
     [ProducesResponseType(404)]
     public IActionResult GetQuote(string id)
     {
@@ -87,21 +90,9 @@ public sealed class QuotesController : ApiControllerBase
     }
 
     // The answer for a quote: the response base first, then the quote's own fields.
-    private static object Answer(string? requestId, Quote quote)
+    private static QuoteAnswer Answer(string? requestId, Quote quote)
     {
         decimal totalPaid = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
-        return new
-        {
-            RequestId = requestId,
-            Success = true,
-            Errors = new List<string>(),
-            quote.Id,
-            quote.Amount,
-            quote.AnnualRate,
-            quote.TermMonths,
-            quote.MonthlyPayment,
-            quote.Status,
-            TotalPaid = totalPaid,
-        };
+        return new QuoteAnswer(requestId, true, new List<string>(), quote.Id, quote.Amount, quote.AnnualRate, quote.TermMonths, quote.MonthlyPayment, quote.Status, totalPaid);
     }
 }

@@ -1,0 +1,24 @@
+{
+  "title": "What an Invocation Receives",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Read the fields of a saved API Gateway event and find the request body inside it.",
+  "prerequisites": [
+    "Why the Resource Design Does Not Fit"
+  ],
+  "languages": [
+    "csharp",
+    "python",
+    "javascript"
+  ],
+  "packages": [
+    {
+      "name": "Amazon.Lambda.Core",
+      "version": "2.8.0"
+    },
+    {
+      "name": "Amazon.Lambda.APIGatewayEvents",
+      "version": "3.0.0"
+    }
+  ]
+}

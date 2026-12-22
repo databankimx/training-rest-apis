@@ -1,0 +1,24 @@
+{
+  "title": "The Handler",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Write the handler for the calculation action, and run it with the saved event.",
+  "prerequisites": [
+    "What the Handler Returns"
+  ],
+  "languages": [
+    "csharp",
+    "python",
+    "javascript"
+  ],
+  "packages": [
+    {
+      "name": "Amazon.Lambda.Core",
+      "version": "2.8.0"
+    },
+    {
+      "name": "Amazon.Lambda.APIGatewayEvents",
+      "version": "3.0.0"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Why the Resource Design Does Not Fit",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Explain why a function that starts and stops can't hold the quote store the resource design relies on.",
+  "prerequisites": [
+    "Summary: Completed Applications"
+  ]
+}

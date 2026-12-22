@@ -1,0 +1,24 @@
+{
+  "title": "What the Handler Returns",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Build the response API Gateway expects, with a status code, headers, and a body that is a string.",
+  "prerequisites": [
+    "What an Invocation Receives"
+  ],
+  "languages": [
+    "csharp",
+    "python",
+    "javascript"
+  ],
+  "packages": [
+    {
+      "name": "Amazon.Lambda.Core",
+      "version": "2.8.0"
+    },
+    {
+      "name": "Amazon.Lambda.APIGatewayEvents",
+      "version": "3.0.0"
+    }
+  ]
+}
