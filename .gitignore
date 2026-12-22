@@ -116,6 +116,8 @@ AutoTest.Net/
 
 # Installshield output folder
 [Ee]xpress/
+# The Chapter 18 Express project shares a name with the pattern above.
+!/ch18-completed-applications/projects/express/
 
 # DocProject is a documentation generator add-in
 DocProject/buildhelp/
