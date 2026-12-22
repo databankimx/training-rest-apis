@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Completed Applications",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Weigh where tests and harnesses live, which port the checks use, and how one page can reach more than one host.",
+  "prerequisites": [
+    "Minimal API Completed Application"
+  ]
+}

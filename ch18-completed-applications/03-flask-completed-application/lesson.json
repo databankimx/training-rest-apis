@@ -1,0 +1,9 @@
+{
+  "title": "Flask Completed Application",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Open the Flask project, start the host, and run its tests and harness.",
+  "prerequisites": [
+    "FastAPI Completed Application"
+  ]
+}

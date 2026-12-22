@@ -1,0 +1,9 @@
+{
+  "title": "FastAPI Completed Application",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Open the FastAPI project, start the host, and run its tests and harness.",
+  "prerequisites": [
+    "Express Completed Application"
+  ]
+}

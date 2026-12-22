@@ -1,0 +1,9 @@
+{
+  "title": "Minimal API Completed Application",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Open the ASP.NET Core Minimal API project in Visual Studio or VS Code, build it, run it, and run its tests and harness.",
+  "prerequisites": [
+    "MVC Completed Application"
+  ]
+}
