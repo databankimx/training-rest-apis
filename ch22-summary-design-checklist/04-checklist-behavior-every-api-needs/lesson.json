@@ -1,0 +1,9 @@
+{
+  "title": "Checklist: Behavior Every API Needs",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Use the checklist for paging, filtering, caching, retries, versioning and the description.",
+  "prerequisites": [
+    "Checklist: Bodies, Storage and Actions"
+  ]
+}

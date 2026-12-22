@@ -1,0 +1,9 @@
+{
+  "title": "Checklist: Platforms and Tests",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Use the checklist for choosing a host, testing it, and serving clients.",
+  "prerequisites": [
+    "Checklist: Behavior Every API Needs"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Worked Review of the Loan Calculator",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Review the loan calculator against each part of the checklist, and record what passes and what does not.",
+  "prerequisites": [
+    "Checklist: Platforms and Tests"
+  ]
+}

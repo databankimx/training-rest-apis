@@ -1,0 +1,9 @@
+{
+  "title": "Checklist: Resources, Methods and Status Codes",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Use the checklist for URLs, resources, methods and status codes.",
+  "prerequisites": [
+    "The Order of Decisions"
+  ]
+}
