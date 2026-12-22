@@ -1,0 +1,9 @@
+{
+  "title": "When Each Host Fits",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Use the conditions where each host fits to choose a host for a team.",
+  "prerequisites": [
+    "What the Table Compares"
+  ]
+}

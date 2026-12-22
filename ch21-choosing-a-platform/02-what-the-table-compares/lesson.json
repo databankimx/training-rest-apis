@@ -1,0 +1,9 @@
+{
+  "title": "What the Table Compares",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Explain which differences come from the host and which come from the contract.",
+  "prerequisites": [
+    "The Seven Hosts in One Table"
+  ]
+}

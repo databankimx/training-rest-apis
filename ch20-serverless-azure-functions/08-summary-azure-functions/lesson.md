@@ -33,10 +33,10 @@ What must an HTTP-triggered function return for the caller to get an answer?
 → The caller needs the status code as well as the answer.
 ○ A Python dictionary with the body as an object.
 → The body must be a string. An object would not be sent as the response.
-◉ A response with a status code and a string body.
-→ Right. The status code tells the caller what happened, and the body carries the answer.
 ○ Nothing, because the platform sends the answer for you.
 → The function must return the response itself.
+◉ A response with a status code and a string body.
+→ Right. The status code tells the caller what happened, and the body carries the answer.
 ```
 
 ```quiz

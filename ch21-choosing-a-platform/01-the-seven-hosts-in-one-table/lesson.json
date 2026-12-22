@@ -1,0 +1,9 @@
+{
+  "title": "The Seven Hosts in One Table",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Compare the seven hosts in the same design terms, in one table.",
+  "prerequisites": [
+    "Serverless: Azure Functions with HTTP Triggers"
+  ]
+}
