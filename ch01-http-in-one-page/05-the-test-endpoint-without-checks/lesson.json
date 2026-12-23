@@ -1,5 +1,5 @@
 {
-  "title": "The Test Endpoint, Without Checks",
+  "title": "The Test Endpoint, Unchecked",
   "runtime": "none",
   "minutes": 20,
   "objective": "Add the Test endpoint in its first form, which trusts the body, and see how each language fails on bad input.",

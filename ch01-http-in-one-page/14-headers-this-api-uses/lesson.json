@@ -1,5 +1,5 @@
 {
-  "title": "What a Header Tells the Other Side",
+  "title": "What a Header Tells You",
   "runtime": "none",
   "minutes": 5,
   "objective": "Explain how the Content-Type header tells the other side how to read a body, and recognize it in a request and a response.",

@@ -4,7 +4,7 @@
   "minutes": 25,
   "objective": "Add POST /calculate-payment as an action that stores nothing, and return the payment for one fixed set of terms.",
   "prerequisites": [
-    "Summary: The Parts of an HTTP Exchange"
+    "Summary: The HTTP Exchange"
   ],
   "server": {
     "entry": {

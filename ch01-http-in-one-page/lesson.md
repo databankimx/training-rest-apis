@@ -1,4 +1,4 @@
-# 1. Build the Ping and Test Server, Then Read the HTTP
+# 1. Ping, Test, and HTTP
 
 This chapter builds the first two endpoints of the loan calculator, Ping and Test. You'll write the server one piece at a time in the language you're following, and then you'll send it requests and read what comes back.
 

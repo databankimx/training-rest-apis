@@ -4,7 +4,7 @@
   "minutes": 12,
   "objective": "Send real requests with curl.exe -i, and identify the start line, headers, and body in each response.",
   "prerequisites": [
-    "What a Header Tells the Other Side"
+    "What a Header Tells You"
   ],
   "server": {
     "entry": {

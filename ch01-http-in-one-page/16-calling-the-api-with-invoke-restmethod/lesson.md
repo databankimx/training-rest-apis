@@ -1,6 +1,6 @@
 ~~~paths
 @all
-# Calling the API with Invoke-RestMethod
+# Calling with Invoke-RestMethod
 
 `curl.exe` shows you the raw exchange, but code that calls the API usually wants the values as named fields, not as text. PowerShell's `Invoke-RestMethod` does that. It sends the request, reads the JSON response, and gives you an object whose properties match the response fields.
 

@@ -1,4 +1,4 @@
-# What a Header Tells the Other Side
+# What a Header Tells You
 
 Headers sit between the start line and the blank line. Each one is a name and a value, and each one tells the other side something about the message. Most of them are background noise, and HTTP clients add several without asking you. This API relies on one of them: `Content-Type`.
 

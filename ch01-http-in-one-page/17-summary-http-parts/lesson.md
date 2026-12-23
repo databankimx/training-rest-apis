@@ -1,4 +1,4 @@
-# Summary: The Parts of an HTTP Exchange
+# Summary: The HTTP Exchange
 
 ## What the server does
 

@@ -4,7 +4,7 @@
   "minutes": 20,
   "objective": "See how the library handles a rate of 0, and check the payment for a loan with no interest.",
   "prerequisites": [
-    "Check the Limits and Return Every Problem"
+    "Check the Limits"
   ],
   "server": {
     "entry": {

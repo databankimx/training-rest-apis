@@ -4,7 +4,7 @@
   "minutes": 25,
   "objective": "Check that the body is valid JSON and a JSON object before the Test endpoint uses it, and see the 400 answers.",
   "prerequisites": [
-    "The Test Endpoint, Without Checks"
+    "The Test Endpoint, Unchecked"
   ],
   "server": {
     "entry": {

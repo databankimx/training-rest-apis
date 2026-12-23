@@ -1,5 +1,5 @@
 {
-  "title": "Calling the API with Invoke-RestMethod",
+  "title": "Calling with Invoke-RestMethod",
   "runtime": "none",
   "minutes": 10,
   "objective": "Read a JSON response as an object with Invoke-RestMethod, and read the body the server sent when it answers with an error.",

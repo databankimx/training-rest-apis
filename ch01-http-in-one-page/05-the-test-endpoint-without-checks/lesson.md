@@ -1,6 +1,6 @@
 ~~~paths
 @all
-# The Test Endpoint, Without Checks
+# The Test Endpoint, Unchecked
 
 The Test endpoint takes a request object, reads its `RequestId`, and sends the same `RequestId` back. It's the simplest endpoint that reads a body, which makes it a good place to see what a server does with a body it doesn't expect.
 

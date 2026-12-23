@@ -1,6 +1,6 @@
 ~~~paths
 @all
-# Check the Limits and Return Every Problem
+# Check the Limits
 
 The last lesson checked the shape of each term. A term can have the right shape and still be wrong: an amount of 0, a rate of 2 (which is 200 percent), or a term of 601 months. The specification says each of these answers `400 Bad Request`, so the caller can fix the request and try again.
 

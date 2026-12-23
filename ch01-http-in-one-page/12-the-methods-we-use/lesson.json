@@ -4,6 +4,6 @@
   "minutes": 5,
   "objective": "Recognize that the method says what the request does, and the path says what it acts on.",
   "prerequisites": [
-    "What a Request and a Response Are"
+    "Requests and Responses"
   ]
 }

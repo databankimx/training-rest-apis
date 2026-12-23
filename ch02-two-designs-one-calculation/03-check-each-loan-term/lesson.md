@@ -4,7 +4,7 @@
 
 Reading the terms isn't enough. A request can leave one out, send text where a number belongs, or ask for 12.5 months. Each of those would break the calculation, or give an answer nobody meant. This lesson checks the shape of each term: it has to be there, it has to be a number, and `TermMonths` has to be a whole number.
 
-This step doesn't check the limits yet. A negative amount, or a rate above 100 percent, still gets an answer. The next lesson, Check the Limits and Return Every Problem, adds those checks.
+This step doesn't check the limits yet. A negative amount, or a rate above 100 percent, still gets an answer. The next lesson, Check the Limits, adds those checks.
 
 The checks run after the `RequestId` check, and every problem they find goes into one `Errors` list. A request with no terms at all gets one message for each term.
 

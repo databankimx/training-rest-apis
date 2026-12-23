@@ -1,5 +1,5 @@
 {
-  "title": "Check the Limits and Return Every Problem",
+  "title": "Check the Limits",
   "runtime": "none",
   "minutes": 25,
   "objective": "Check each loan term against its limits, and return every limit problem in one 400 response.",

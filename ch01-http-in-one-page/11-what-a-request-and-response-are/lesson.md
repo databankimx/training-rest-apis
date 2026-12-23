@@ -1,4 +1,4 @@
-# What a Request and a Response Are
+# Requests and Responses
 
 Before you can read an error from the API, or write a client that calls it, you need to know what the traffic actually looks like. The good news is that it's plain text, and you can read it with your own eyes.
 

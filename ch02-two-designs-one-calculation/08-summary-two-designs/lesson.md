@@ -1,4 +1,4 @@
-# Summary: Two Designs, One Calculation
+# Summary: Two Designs
 
 ## What the server does now
 

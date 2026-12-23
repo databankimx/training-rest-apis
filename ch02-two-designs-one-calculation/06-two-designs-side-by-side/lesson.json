@@ -4,7 +4,7 @@
   "minutes": 15,
   "objective": "Compare the action design and the resource design for the loan calculator, and say what each one keeps on the server.",
   "prerequisites": [
-    "Check the Limits and Return Every Problem",
+    "Check the Limits",
     "The Zero-Interest Case"
   ]
 }

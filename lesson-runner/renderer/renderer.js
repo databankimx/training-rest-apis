@@ -1153,7 +1153,7 @@
         // The triangle opens or closes the complete files. It doesn't open the step, so it stops the click there.
         const toggle = document.createElement('span');
         toggle.className = 'nav-toggle';
-        toggle.textContent = expanded ? '\u25BE ' : '\u25B8 ';
+        toggle.textContent = expanded ? '\u25BE' : '\u25B8';
         toggle.title = expanded ? 'Hide the complete files' : 'Show the complete files';
         toggle.addEventListener('click', (event) => {
           event.stopPropagation();
@@ -1163,14 +1163,12 @@
         });
         row.prepend(toggle);
       } else {
-        // A step without complete files has no triangle. This hidden copy of the same text keeps its title aligned
-        // with the titles of the steps that do have one.
-        const spacer = document.createElement('span');
-        spacer.className = 'nav-toggle';
-        spacer.textContent = '\u25B8 ';
-        spacer.setAttribute('aria-hidden', 'true');
-        spacer.style.visibility = 'hidden';
-        row.prepend(spacer);
+        // A step without complete files shows a dot in the same column as the triangles, so every title lines up.
+        const dot = document.createElement('span');
+        dot.className = 'nav-toggle nav-dot';
+        dot.textContent = '\u2022';
+        dot.setAttribute('aria-hidden', 'true');
+        row.prepend(dot);
       }
       row.addEventListener('click', () => {
         if (step.files) openFileGroups.add(step.id);
