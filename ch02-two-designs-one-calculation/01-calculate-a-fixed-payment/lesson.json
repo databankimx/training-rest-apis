@@ -3,7 +3,9 @@
   "runtime": "none",
   "minutes": 25,
   "objective": "Add POST /calculate-payment as an action that stores nothing, and return the payment for one fixed set of terms.",
-  "prerequisites": [],
+  "prerequisites": [
+    "Summary: The Parts of an HTTP Exchange"
+  ],
   "server": {
     "entry": {
       "python": "ch01_reference_server.app",

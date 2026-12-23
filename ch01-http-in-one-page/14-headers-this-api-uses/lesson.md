@@ -15,7 +15,7 @@ When the header is missing, or says something else, the server can't trust the b
 HTTP/1.1 415 Unsupported Media Type
 Content-Type: application/json
 
-{"RequestId":null,"Success":false,"Errors":["The Content-Type must be application/json."]}
+{"Success":false,"Errors":["The Content-Type must be application/json."]}
 ```
 
 The response carries the header too, so the client knows the error body is JSON. Depending on the platform, the server may add a parameter such as `charset=utf-8` after the media type. That doesn't change the meaning.

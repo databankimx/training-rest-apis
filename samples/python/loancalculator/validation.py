@@ -43,7 +43,7 @@ def validate_terms(amount: float | int | str, annual_rate: float | int | str, te
         if amount_value <= 0:
             errors.append("Amount must be greater than 0.")
         if amount_value > MAX_AMOUNT:
-            errors.append("Amount must be at most 10,000,000.")
+            errors.append(f"Amount must be at most {MAX_AMOUNT:,}.")
     rate = _to_decimal(annual_rate)
     if rate is None or rate < 0 or rate > 1:
         errors.append("AnnualRate must be between 0 and 1.")

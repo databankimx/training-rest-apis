@@ -15,13 +15,13 @@ The **Additional information** page has these choices. Set **Framework** to **.N
 
 * **Configure for HTTPS** stays checked.
 * **Enable container support** stays unchecked.
-* **Do not use top-level statements** stays unchecked, so `Program.cs` uses the short form the next steps expect.
+* **Do not use top-level statements** stays unchecked, so `Program.cs` uses the short form the lessons that follow expect.
 * **Use the .dev.localhost TLD in the application URL** stays unchecked.
 * **Enlist in Aspire orchestration** stays unchecked.
 
 Click **Create**.
 
-Visual Studio creates a solution folder with the solution file and a project folder, `ReferenceServer`, that holds `Program.cs` and the project file. The template's `Program.cs` is a short sample app. The next steps replace it, so leave it as it is for now.
+Visual Studio creates a solution folder with the solution file and a project folder, `ReferenceServer`, that holds `Program.cs` and the project file. The template's `Program.cs` is a short sample app. The lessons that follow replace it, so leave it as it is for now.
 
 Build the solution with **Build > Build Solution**, or press Ctrl+Shift+B. The Output window should say `Build succeeded`.
 
@@ -72,5 +72,5 @@ node --input-type=module -e "import('express').then(() => console.log('ready'))"
 @all
 ## Summary
 
-You now have an empty project, with the packages the server needs and nothing else. The next step copies the shared library into it.
+You now have an empty project, with the packages the server needs and nothing else. The next lesson, Copy the Shared Library, adds the loan calculator's code to it.
 ~~~

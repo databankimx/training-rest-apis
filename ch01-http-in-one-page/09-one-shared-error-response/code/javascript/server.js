@@ -9,7 +9,11 @@ app.use(express.text({ type: () => true, limit: "1mb" }));
 
 // Every error answer goes through this helper, so every error has the same shape.
 function rejected(res, status, requestId, errors) {
-  return res.status(status).json({ RequestId: requestId, Success: false, Errors: errors });
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  body.Success = false;
+  body.Errors = errors;
+  res.status(status).json(body);
 }
 
 app.get("/", (req, res) => {

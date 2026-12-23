@@ -1,21 +1,165 @@
-# Complete Files for Calculate a Fixed Payment
-
 ~~~paths
 @all
-Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier step. The diagram under each language shows where each file goes.
+Copy these complete files into your project. Each block is the whole file. Replace any file you already have with the same name.
 
 @csharp
-Where the files go:
+`ReferenceServer\Program.cs`
 
-```text
-ReferenceServer.Tests\
-└── CalculatorTests.cs   <- copy this file
-ReferenceServer\
-└── Controllers\
-    └── CalculatorController.cs   <- copy this file
+```csharp
+using LoanCalculator;
+
+// Ping. It listens on http://localhost:5000, the address the lessons use.
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://localhost:5000");
+
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    // Send property names exactly as they are written in C#.
+    options.JsonSerializerOptions.PropertyNamingPolicy = null;
+});
+
+var app = builder.Build();
+app.MapControllers();
+app.Run();
 ```
 
-### `ReferenceServer\Controllers\CalculatorController.cs`
+`ReferenceServer\Requests.cs`
+
+```csharp
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+
+namespace LoanCalculator.Ch01.ReferenceServer;
+
+// Checks on the request body. Each check adds its message to the errors list.
+public static class Requests
+{
+    // Checks the Content-Type header. Returns true only when the media type is application/json.
+    // Parameters such as charset=utf-8 are allowed, and capital letters don't matter.
+    public static bool IsJson(HttpRequest request)
+    {
+        string? mediaType = request.ContentType?.Split(';')[0].Trim();
+        return string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Reads the body and parses it. Returns null when the body isn't a JSON object, and adds the reason to the errors.
+    public static async Task<JsonElement?> ReadBodyAsync(HttpRequest request, List<string> errors)
+    {
+        using var reader = new StreamReader(request.Body, leaveOpen: true);
+        string text = await reader.ReadToEndAsync();
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                errors.Add("The body must be a JSON object.");
+                return null;
+            }
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            errors.Add("The body must be valid JSON.");
+            return null;
+        }
+    }
+
+    // The one rule for RequestId: it can't be blank. The body and the URL both use it.
+    public static bool IsValidRequestId(string? value) => !string.IsNullOrWhiteSpace(value);
+
+    // Checks that RequestId is present, is a string, and isn't blank. Returns null and adds the message when it fails.
+    public static string? ReadRequestId(JsonElement body, List<string> errors)
+    {
+        if (body.TryGetProperty("RequestId", out var element)
+            && element.ValueKind == JsonValueKind.String
+            && IsValidRequestId(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId is required.");
+        return null;
+    }
+}
+```
+
+`ReferenceServer\Controllers\ApiControllerBase.cs`
+
+```csharp
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
+
+// The shared base for every controller. Every error answer goes through Rejected.
+public abstract class ApiControllerBase : ControllerBase
+{
+    // Builds the error answer: the status, the RequestId if there is one, Success set to false, and the errors.
+    protected IActionResult Rejected(int status, string? requestId, List<string> errors) =>
+        StatusCode(status, new ResponseBase { RequestId = requestId, Success = false, Errors = errors });
+}
+```
+
+`ReferenceServer\Controllers\CoreController.cs`
+
+```csharp
+using System.Globalization;
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
+
+// Ping and Test, the two core endpoints.
+public sealed class CoreController : ApiControllerBase
+{
+    // GET / answers with a short hint, so a browser has something to show.
+    [HttpGet("")]
+    public ContentResult Index() =>
+        Content("Loan Calculator reference server. Try GET /ping.", "text/plain");
+
+    // GET /ping answers with the current time and the words "online".
+    [HttpGet("ping")]
+    public ContentResult Ping()
+    {
+        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        return Content($"{stamp} - Loan Calculator is online", "text/plain");
+    }
+
+    // POST /test checks the header, then the body, then RequestId before it uses them.
+    [HttpPost("test")]
+    public async Task<IActionResult> Test()
+    {
+        if (!Requests.IsJson(Request))
+        {
+            return Rejected(415, null, new List<string> { "The Content-Type must be application/json." });
+        }
+        var errors = new List<string>();
+        var body = await Requests.ReadBodyAsync(Request, errors);
+        if (body is null)
+        {
+            return Rejected(400, null, errors);
+        }
+        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        if (requestId is null)
+        {
+            return Rejected(400, null, errors);
+        }
+        return Ok(new ResponseBase { RequestId = requestId, Success = true });
+    }
+
+    // GET /test/{requestId} takes RequestId from the address, and runs the same check.
+    [HttpGet("test/{requestId}")]
+    public IActionResult TestByUrl(string requestId)
+    {
+        if (!Requests.IsValidRequestId(requestId))
+        {
+            return Rejected(400, null, new List<string> { "RequestId is required." });
+        }
+        return Ok(new ResponseBase { RequestId = requestId, Success = true });
+    }
+}
+```
+
+`ReferenceServer\Controllers\CalculatorController.cs`
 
 ```csharp
 using LoanCalculator;
@@ -32,7 +176,7 @@ public sealed class CalculatorController : ApiControllerBase
     {
         if (!Requests.IsJson(Request))
         {
-            return RejectUnsupportedType();
+            return Rejected(415, null, new List<string> { "The Content-Type must be application/json." });
         }
         var errors = new List<string>();
         var body = await Requests.ReadBodyAsync(Request, errors);
@@ -41,9 +185,9 @@ public sealed class CalculatorController : ApiControllerBase
             return Rejected(400, null, errors);
         }
         string? requestId = Requests.ReadRequestId(body.Value, errors);
-        if (errors.Count > 0)
+        if (requestId is null)
         {
-            return Rejected(400, requestId, errors);
+            return Rejected(400, null, errors);
         }
         decimal payment = Payment.MonthlyPaymentFor(10000m, 0.06m, 12);
         return Ok(new PaymentResponse { RequestId = requestId, MonthlyPayment = payment });
@@ -51,7 +195,7 @@ public sealed class CalculatorController : ApiControllerBase
 }
 ```
 
-### `ReferenceServer.Tests\CalculatorTests.cs`
+`ReferenceServer.Tests\CalculatorTests.cs`
 
 ```csharp
 // Automatic check for the calculate-payment stage. The server must already be running on port 5000.
@@ -79,22 +223,12 @@ public class CalculatorTests
 ```
 
 @python
-Where the files go:
-
-```text
-ch01_reference_server\
-└── app.py   <- copy this file
-tests\
-└── test.py   <- copy this file
-```
-
-### `ch01_reference_server\app.py`
+`ch01_reference_server\app.py`
 
 ```python
 """The reference server for the loan calculator in Python, built on FastAPI.
 
 Start it from your project folder with `python -m ch01_reference_server.app`.
-It listens on http://localhost:5000.
 """
 import json
 from datetime import datetime, timezone
@@ -104,15 +238,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from loancalculator.payment import monthly_payment
 
-# Without this setting, GET /test/ would redirect to /test. With it, a missing value gets a 404.
-app = FastAPI(title="Loan Calculator", version="1.0", redirect_slashes=False)
+app = FastAPI(title="Loan Calculator", version="1.0")
 
 
-def is_json(request: Request) -> bool:
-    return request.headers.get("content-type", "").lower().startswith("application/json")
-
-
-def rejected(status: int, request_id: str | None, errors: list) -> JSONResponse:
+# Every error answer goes through this helper, so every error has the same shape.
+def rejected(status, request_id, errors):
     body = {}
     if request_id is not None:
         body["RequestId"] = request_id
@@ -121,8 +251,9 @@ def rejected(status: int, request_id: str | None, errors: list) -> JSONResponse:
     return JSONResponse(body, status_code=status)
 
 
-def unsupported_type() -> JSONResponse:
-    return rejected(415, None, ["The Content-Type must be application/json."])
+# The one rule for RequestId: it must be text, and it can't be blank. The body and the URL both use it.
+def valid_request_id(value):
+    return isinstance(value, str) and value.strip() != ""
 
 
 @app.get("/")
@@ -136,35 +267,11 @@ def ping():
     return PlainTextResponse(f"{stamp} - Loan Calculator is online")
 
 
-def test_answer(request_id) -> JSONResponse:
-    """The one answer both Test endpoints give: the same RequestId, back as a successful response."""
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
-
-
+# POST /test checks the header, then the body, then RequestId before it uses them.
 @app.post("/test")
 async def test(request: Request):
-    if not is_json(request):
-        return unsupported_type()
-    try:
-        body = json.loads(await request.body())
-    except ValueError:
-        return rejected(400, None, ["The body must be valid JSON."])
-    if not isinstance(body, dict):
-        return rejected(400, None, ["The body must be a JSON object."])
-    return test_answer(body.get("RequestId"))
-
-
-@app.get("/test/{request_id}")
-def test_by_url(request_id: str):
-    return test_answer(request_id)
-
-
-@app.post("/calculate-payment")
-async def calculate_payment(request: Request):
-    if not is_json(request):
-        return unsupported_type()
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return rejected(415, None, ["The Content-Type must be application/json."])
     try:
         body = json.loads(await request.body())
     except ValueError:
@@ -172,7 +279,32 @@ async def calculate_payment(request: Request):
     if not isinstance(body, dict):
         return rejected(400, None, ["The body must be a JSON object."])
     request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
+    if not valid_request_id(request_id):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
+# GET /test/{request_id} takes RequestId from the address, and runs the same check.
+@app.get("/test/{request_id}")
+def test_by_url(request_id: str):
+    if not valid_request_id(request_id):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
+# POST /calculate-payment reads only the RequestId from the body, and works out the payment for one fixed set of terms.
+@app.post("/calculate-payment")
+async def calculate_payment(request: Request):
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return rejected(415, None, ["The Content-Type must be application/json."])
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return rejected(400, None, ["The body must be a JSON object."])
+    request_id = body.get("RequestId")
+    if not valid_request_id(request_id):
         return rejected(400, None, ["RequestId is required."])
     payment = monthly_payment(10000, 0.06, 12)
     return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
@@ -182,7 +314,15 @@ if __name__ == "__main__":
     uvicorn.run(app, host="localhost", port=5000)
 ```
 
-### `tests\test.py`
+`ch01_reference_server\__init__.py`
+
+```python
+# This file is intentionally almost empty. Its only job is to tell Python that
+# ch01_reference_server is a package, so that `python -m ch01_reference_server.app`
+# can find app.py. Leave it in place, even though it has no code.
+```
+
+`tests\test.py`
 
 ```python
 # Automatic check for the calculate-payment stage. The server must already be running on port 5000.
@@ -202,38 +342,31 @@ def test_calculate_payment_answers_with_the_monthly_payment():
 ```
 
 @javascript
-Where the files go:
-
-```text
-server.js   <- copy this file
-tests\
-└── test.js   <- copy this file
-```
-
-### `server.js`
+`server.js`
 
 ```javascript
 // The reference server for the loan calculator in JavaScript, built on Express.
 // Start it from your project folder with `node server.js`.
-// It listens on http://localhost:5000.
 import express from "express";
 import { monthlyPayment } from "./loancalculator/payment.js";
 
 const app = express();
 
-// Read every body as text, so the checks can run before any parsing.
+// Read every body as text. JSON.parse turns the text into an object when we need it.
 app.use(express.text({ type: () => true, limit: "1mb" }));
 
-function isJson(req) {
-  return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
-}
-
+// Every error answer goes through this helper, so every error has the same shape.
 function rejected(res, status, requestId, errors) {
   const body = {};
   if (requestId !== null) body.RequestId = requestId;
   body.Success = false;
   body.Errors = errors;
   res.status(status).json(body);
+}
+
+// The one rule for RequestId: it must be text, and it can't be blank. The body and the URL both use it.
+function isValidRequestId(value) {
+  return typeof value === "string" && value.trim() !== "";
 }
 
 app.get("/", (req, res) => {
@@ -245,40 +378,14 @@ app.get("/ping", (req, res) => {
   res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
 });
 
-// The one answer both Test endpoints give: the same RequestId, back as a successful response.
-function testAnswer(res, requestId) {
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
-  res.json({ RequestId: requestId, Success: true, Errors: [] });
-}
-
+// POST /test checks the header, then the body, then RequestId before it uses them.
 app.post("/test", (req, res) => {
-  if (!isJson(req)) {
+  if (!req.is("application/json")) {
     return rejected(res, 415, null, ["The Content-Type must be application/json."]);
   }
   let body;
   try {
-    body = JSON.parse(req.body ?? "");
-  } catch {
-    return rejected(res, 400, null, ["The body must be valid JSON."]);
-  }
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    return rejected(res, 400, null, ["The body must be a JSON object."]);
-  }
-  return testAnswer(res, body.RequestId);
-});
-
-app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
-
-// POST /calculate-payment reads only the RequestId from the body, and works out the payment for one fixed set of terms.
-app.post("/calculate-payment", (req, res) => {
-  if (!isJson(req)) {
-    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
-  }
-  let body;
-  try {
-    body = JSON.parse(req.body ?? "");
+    body = JSON.parse(req.body);
   } catch {
     return rejected(res, 400, null, ["The body must be valid JSON."]);
   }
@@ -286,11 +393,40 @@ app.post("/calculate-payment", (req, res) => {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
   const requestId = body.RequestId;
-  if (typeof requestId !== "string" || requestId.trim() === "") {
+  if (!isValidRequestId(requestId)) {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+});
+
+// GET /test/:requestId takes RequestId from the address, and runs the same check.
+app.get("/test/:requestId", (req, res) => {
+  const requestId = req.params.requestId;
+  if (!isValidRequestId(requestId)) {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+});
+
+// POST /calculate-payment reads only the RequestId from the body, and works out the payment for one fixed set of terms.
+app.post("/calculate-payment", (req, res) => {
+  if (!req.is("application/json")) {
+    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body);
+  } catch {
+    return rejected(res, 400, null, ["The body must be valid JSON."]);
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return rejected(res, 400, null, ["The body must be a JSON object."]);
+  }
+  if (!isValidRequestId(body.RequestId)) {
     return rejected(res, 400, null, ["RequestId is required."]);
   }
   const payment = monthlyPayment(10000, 0.06, 12);
-  res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
+  res.json({ RequestId: body.RequestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
 });
 
 app.listen(5000, "localhost", () => {
@@ -298,7 +434,7 @@ app.listen(5000, "localhost", () => {
 });
 ```
 
-### `tests\test.js`
+`tests\test.js`
 
 ```javascript
 // Automatic check for the calculate-payment stage. The server must already be running on port 5000.

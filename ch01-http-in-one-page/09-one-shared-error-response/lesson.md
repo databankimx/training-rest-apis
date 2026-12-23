@@ -9,7 +9,7 @@ This lesson gathers those answers into one helper. Every error in the API goes t
 The helper takes three things, in this order:
 
 * The status code, such as `400` or `415`.
-* The `RequestId`, or `null` when the request didn't give a usable one. The checks in this API run before `RequestId` is read, so most errors pass `null`.
+* The `RequestId`, or `null` when the request didn't give a usable one. The checks in this API run before `RequestId` is read, so most errors pass `null`. When the value is `null`, the helper leaves `RequestId` out of the answer, so every language sends the same JSON.
 * The list of messages.
 
 The order matches the Chapter 1 reference answers, so you'll see the same pattern in each language.
@@ -38,7 +38,12 @@ The helper is a small function near the top of `app.py`, above the routes. It bu
 
 ```python
 def rejected(status, request_id, errors):
-    return JSONResponse({"RequestId": request_id, "Success": False, "Errors": errors}, status_code=status)
+    body = {}
+    if request_id is not None:
+        body["RequestId"] = request_id
+    body["Success"] = False
+    body["Errors"] = errors
+    return JSONResponse(body, status_code=status)
 ```
 
 Each check in `test` now returns one call to the helper:
@@ -52,7 +57,11 @@ The helper is a small function near the top of `server.js`, above the routes. Li
 
 ```javascript
 function rejected(res, status, requestId, errors) {
-  return res.status(status).json({ RequestId: requestId, Success: false, Errors: errors });
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  body.Success = false;
+  body.Errors = errors;
+  res.status(status).json(body);
 }
 ```
 
@@ -65,7 +74,7 @@ return rejected(res, 400, null, ["RequestId is required."]);
 @all
 The success answer doesn't go through the helper, because it has no errors to report. The helper is only for the answers that say something went wrong.
 
-Notice what the change does to the answers. Before, the Content-Type error had no `RequestId` field at all. Now every error answer has `RequestId`, set to `null` when there isn't one. A caller can read the same fields from every answer, whichever check failed.
+Notice what the change does to the answers. Before, each check wrote its own answer, so the fields could drift apart. Now every error answer has `Success` set to `false` and an `Errors` list, and it has a `RequestId` only when the request gave one. A caller can read the same fields from every answer, whichever check failed.
 
 ## Run it
 
@@ -95,7 +104,7 @@ Next, send a request with the wrong Content-Type:
 curl.exe -i -X POST http://localhost:5000/test -H "Content-Type: text/plain" -d '{"RequestId":"123ABC"}'
 ```
 
-The first line should be `HTTP/1.1 415 Unsupported Media Type`. The body should include `"RequestId":null`, `"Success":false`, and the Content-Type message in the `Errors` list. The shape matches the error answers from the earlier lessons.
+The first line should be `HTTP/1.1 415 Unsupported Media Type`. The body should have `Success` set to `false` and the Content-Type message in the `Errors` list. It has no `RequestId`, because the request didn't give one.
 
 Then leave out `RequestId`:
 
@@ -103,7 +112,7 @@ Then leave out `RequestId`:
 curl.exe -i -X POST http://localhost:5000/test -H "Content-Type: application/json" -d '{"Amount":10000}'
 ```
 
-This should be `400 Bad Request`, with `"RequestId":null`, `"Success":false`, and `RequestId is required.` in the `Errors` list.
+This should be `400 Bad Request`, with `Success` set to `false`, `RequestId is required.` in the `Errors` list, and no `RequestId` field.
 
 Stop the server with Ctrl+C before you move on.
 ~~~

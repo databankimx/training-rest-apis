@@ -14,7 +14,12 @@ app = FastAPI(title="Loan Calculator", version="1.0")
 
 # Every error answer goes through this helper, so every error has the same shape.
 def rejected(status, request_id, errors):
-    return JSONResponse({"RequestId": request_id, "Success": False, "Errors": errors}, status_code=status)
+    body = {}
+    if request_id is not None:
+        body["RequestId"] = request_id
+    body["Success"] = False
+    body["Errors"] = errors
+    return JSONResponse(body, status_code=status)
 
 
 @app.get("/")

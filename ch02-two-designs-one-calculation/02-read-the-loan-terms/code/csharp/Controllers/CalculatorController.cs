@@ -7,13 +7,13 @@ namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
 // The calculation endpoints. They store nothing: each one takes the loan terms and returns the result.
 public sealed class CalculatorController : ApiControllerBase
 {
-    // POST /calculate-payment reads the loan terms from the body and works out the monthly payment.
+    // POST /calculate-payment reads only the RequestId from the body, and works out the payment for one fixed set of terms.
     [HttpPost("calculate-payment")]
     public async Task<IActionResult> CalculatePayment()
     {
         if (!Requests.IsJson(Request))
         {
-            return RejectUnsupportedType();
+            return Rejected(415, null, new List<string> { "The Content-Type must be application/json." });
         }
         var errors = new List<string>();
         var body = await Requests.ReadBodyAsync(Request, errors);
@@ -22,9 +22,9 @@ public sealed class CalculatorController : ApiControllerBase
             return Rejected(400, null, errors);
         }
         string? requestId = Requests.ReadRequestId(body.Value, errors);
-        if (errors.Count > 0)
+        if (requestId is null)
         {
-            return Rejected(400, requestId, errors);
+            return Rejected(400, null, errors);
         }
         LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
         decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);

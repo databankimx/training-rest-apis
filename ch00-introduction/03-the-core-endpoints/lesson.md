@@ -1,5 +1,7 @@
 # The Core Endpoints
 
+An endpoint is one address that the API answers, together with the method a caller uses to reach it. `GET /ping` is an endpoint: `/ping` is the address, and `GET` is the method. A caller sends a request to an endpoint, and the endpoint sends back a response.
+
 Every API in this tutorial has two endpoints that have nothing to do with loans. They exist so you can check the platform before you check the calculator. Think of them as the smoke test: if they don't work, nothing else will either.
 
 ## Ping

@@ -1,24 +1,25 @@
 // The reference server for the loan calculator in JavaScript, built on Express.
 // Start it from your project folder with `node server.js`.
-// It listens on http://localhost:5000.
 import express from "express";
 import { monthlyPayment } from "./loancalculator/payment.js";
 
 const app = express();
 
-// Read every body as text, so the checks can run before any parsing.
+// Read every body as text. JSON.parse turns the text into an object when we need it.
 app.use(express.text({ type: () => true, limit: "1mb" }));
 
-function isJson(req) {
-  return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
-}
-
+// Every error answer goes through this helper, so every error has the same shape.
 function rejected(res, status, requestId, errors) {
   const body = {};
   if (requestId !== null) body.RequestId = requestId;
   body.Success = false;
   body.Errors = errors;
   res.status(status).json(body);
+}
+
+// The one rule for RequestId: it must be text, and it can't be blank. The body and the URL both use it.
+function isValidRequestId(value) {
+  return typeof value === "string" && value.trim() !== "";
 }
 
 app.get("/", (req, res) => {
@@ -30,40 +31,14 @@ app.get("/ping", (req, res) => {
   res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
 });
 
-// The one answer both Test endpoints give: the same RequestId, back as a successful response.
-function testAnswer(res, requestId) {
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
-  res.json({ RequestId: requestId, Success: true, Errors: [] });
-}
-
+// POST /test checks the header, then the body, then RequestId before it uses them.
 app.post("/test", (req, res) => {
-  if (!isJson(req)) {
+  if (!req.is("application/json")) {
     return rejected(res, 415, null, ["The Content-Type must be application/json."]);
   }
   let body;
   try {
-    body = JSON.parse(req.body ?? "");
-  } catch {
-    return rejected(res, 400, null, ["The body must be valid JSON."]);
-  }
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    return rejected(res, 400, null, ["The body must be a JSON object."]);
-  }
-  return testAnswer(res, body.RequestId);
-});
-
-app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
-
-// POST /calculate-payment reads the loan terms from the body and works out the monthly payment.
-app.post("/calculate-payment", (req, res) => {
-  if (!isJson(req)) {
-    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
-  }
-  let body;
-  try {
-    body = JSON.parse(req.body ?? "");
+    body = JSON.parse(req.body);
   } catch {
     return rejected(res, 400, null, ["The body must be valid JSON."]);
   }
@@ -71,11 +46,40 @@ app.post("/calculate-payment", (req, res) => {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
   const requestId = body.RequestId;
-  if (typeof requestId !== "string" || requestId.trim() === "") {
+  if (!isValidRequestId(requestId)) {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+});
+
+// GET /test/:requestId takes RequestId from the address, and runs the same check.
+app.get("/test/:requestId", (req, res) => {
+  const requestId = req.params.requestId;
+  if (!isValidRequestId(requestId)) {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+});
+
+// POST /calculate-payment reads only the RequestId from the body, and works out the payment for one fixed set of terms.
+app.post("/calculate-payment", (req, res) => {
+  if (!req.is("application/json")) {
+    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body);
+  } catch {
+    return rejected(res, 400, null, ["The body must be valid JSON."]);
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return rejected(res, 400, null, ["The body must be a JSON object."]);
+  }
+  if (!isValidRequestId(body.RequestId)) {
     return rejected(res, 400, null, ["RequestId is required."]);
   }
   const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
-  res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
+  res.json({ RequestId: body.RequestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
 });
 
 app.listen(5000, "localhost", () => {

@@ -1,6 +1,6 @@
 using LoanCalculator;
 
-// Ping and Test. It listens on http://localhost:5000, the address the lessons use.
+// Ping. It listens on http://localhost:5000, the address the lessons use.
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5000");
 

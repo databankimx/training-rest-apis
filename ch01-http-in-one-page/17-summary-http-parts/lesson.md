@@ -6,7 +6,7 @@
 * `POST /test` takes a JSON object with a `RequestId`, checks it, and returns the same `RequestId`.
 * `GET /test/{RequestId}` gives the same answer, with the value taken from the address. Both Test routes use the same `RequestId` check.
 * The checks run in a fixed order: the `Content-Type` first, then the body must be valid JSON, then the body must be a JSON object, then `RequestId` must be present and not blank.
-* Every error has the same shape: `RequestId` (`null` when the request didn't give one), `Success` set to `false`, and an `Errors` list.
+* Every error has the same shape: `Success` set to `false` and an `Errors` list. `RequestId` appears when the request gave one.
 
 ```mermaid
 flowchart LR

@@ -21,7 +21,7 @@ A bad request has the same three parts. Only the start line and the body change.
 HTTP/1.1 400 Bad Request
 Content-Type: application/json
 
-{"RequestId":null,"Success":false,"Errors":["RequestId is required."]}
+{"Success":false,"Errors":["RequestId is required."]}
 ```
 
 Depending on the platform, the server may add `; charset=utf-8` after `application/json`. That doesn't change what the header means.

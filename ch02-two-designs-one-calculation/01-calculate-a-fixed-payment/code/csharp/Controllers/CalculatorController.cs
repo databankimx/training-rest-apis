@@ -12,7 +12,7 @@ public sealed class CalculatorController : ApiControllerBase
     {
         if (!Requests.IsJson(Request))
         {
-            return RejectUnsupportedType();
+            return Rejected(415, null, new List<string> { "The Content-Type must be application/json." });
         }
         var errors = new List<string>();
         var body = await Requests.ReadBodyAsync(Request, errors);
@@ -21,9 +21,9 @@ public sealed class CalculatorController : ApiControllerBase
             return Rejected(400, null, errors);
         }
         string? requestId = Requests.ReadRequestId(body.Value, errors);
-        if (errors.Count > 0)
+        if (requestId is null)
         {
-            return Rejected(400, requestId, errors);
+            return Rejected(400, null, errors);
         }
         decimal payment = Payment.MonthlyPaymentFor(10000m, 0.06m, 12);
         return Ok(new PaymentResponse { RequestId = requestId, MonthlyPayment = payment });

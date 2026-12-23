@@ -9,7 +9,11 @@ app.use(express.text({ type: () => true, limit: "1mb" }));
 
 // Every error answer goes through this helper, so every error has the same shape.
 function rejected(res, status, requestId, errors) {
-  return res.status(status).json({ RequestId: requestId, Success: false, Errors: errors });
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  body.Success = false;
+  body.Errors = errors;
+  res.status(status).json(body);
 }
 
 // The one rule for RequestId: it must be text, and it can't be blank. The body and the URL both use it.
