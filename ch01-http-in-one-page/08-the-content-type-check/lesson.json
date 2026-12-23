@@ -1,0 +1,21 @@
+{
+  "title": "The Content-Type Check",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Refuse a request whose Content-Type isn't application/json with 415 Unsupported Media Type, before the body is read.",
+  "prerequisites": [
+    "The RequestId Check"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/test",
+      "field": "RequestId"
+    }
+  }
+}

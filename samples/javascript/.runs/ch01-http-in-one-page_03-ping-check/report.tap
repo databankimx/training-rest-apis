@@ -2,7 +2,7 @@ TAP version 13
 # Subtest: Ping answers 200 with the online line
 ok 1 - Ping answers 200 with the online line
   ---
-  duration_ms: 49.8018
+  duration_ms: 54.8726
   type: 'test'
   ...
 1..1
@@ -13,4 +13,4 @@ ok 1 - Ping answers 200 with the online line
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 170.3023
+# duration_ms 181.8423

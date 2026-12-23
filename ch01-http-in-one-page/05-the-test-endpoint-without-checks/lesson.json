@@ -1,0 +1,21 @@
+{
+  "title": "The Test Endpoint, Without Checks",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Add the Test endpoint in its first form, which trusts the body, and see how each language fails on bad input.",
+  "prerequisites": [
+    "The Ping Endpoint"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/test",
+      "field": "RequestId"
+    }
+  }
+}

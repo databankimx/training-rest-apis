@@ -172,7 +172,7 @@ The answer is `200 OK`, and the body holds the payment:
 
 The answer echoes the `RequestId` you sent. The amount, rate, and term in the body are ignored for now. This step always works out 10000 at 6 percent for 12 months, so you'll get `860.66` whatever you send. The next step reads the terms from the request.
 
-You can also press **Send a request...** in the source pane. It opens the request editor with these terms. Press **Generate RequestId** to fill in a new value, and then **Send**.
+You can also press **Send a request...** in the source pane. It opens the request editor with these terms and a new `RequestId` already filled in. Press **Generate RequestId** if you want a different one, and then **Send**.
 
 ## Check it automatically
 

@@ -1,0 +1,9 @@
+{
+  "title": "Status Codes We Use",
+  "runtime": "none",
+  "minutes": 5,
+  "objective": "Read a status code's family from its first digit, and match the three codes this server sends to their meanings.",
+  "prerequisites": [
+    "The Methods We Use"
+  ]
+}

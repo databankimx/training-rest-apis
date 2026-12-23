@@ -1,0 +1,16 @@
+{
+  "title": "Reading a Real Exchange",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Send real requests with curl.exe -i, and identify the start line, headers, and body in each response.",
+  "prerequisites": [
+    "What a Header Tells the Other Side"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping"
+  }
+}

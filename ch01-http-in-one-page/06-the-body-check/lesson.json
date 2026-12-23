@@ -1,0 +1,21 @@
+{
+  "title": "The Body Check",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Check that the body is valid JSON and a JSON object before the Test endpoint uses it, and see the 400 answers.",
+  "prerequisites": [
+    "The Test Endpoint, Without Checks"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/test",
+      "field": "RequestId"
+    }
+  }
+}

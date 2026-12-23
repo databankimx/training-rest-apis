@@ -1,0 +1,238 @@
+~~~paths
+@all
+Copy these complete files into your project. Each block is the whole file. Replace any file you already have with the same name.
+
+@csharp
+`ReferenceServer\Program.cs`
+
+```csharp
+using LoanCalculator;
+
+// Ping. It listens on http://localhost:5000, the address the lessons use.
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://localhost:5000");
+
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    // Send property names exactly as they are written in C#.
+    options.JsonSerializerOptions.PropertyNamingPolicy = null;
+});
+
+var app = builder.Build();
+app.MapControllers();
+app.Run();
+```
+
+`ReferenceServer\Requests.cs`
+
+```csharp
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+
+namespace LoanCalculator.Ch01.ReferenceServer;
+
+// Checks on the request body. Each check adds its message to the errors list.
+public static class Requests
+{
+    // Checks the Content-Type header. Returns true only when the media type is application/json.
+    // Parameters such as charset=utf-8 are allowed, and capital letters don't matter.
+    public static bool IsJson(HttpRequest request)
+    {
+        string? mediaType = request.ContentType?.Split(';')[0].Trim();
+        return string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Reads the body and parses it. Returns null when the body isn't a JSON object, and adds the reason to the errors.
+    public static async Task<JsonElement?> ReadBodyAsync(HttpRequest request, List<string> errors)
+    {
+        using var reader = new StreamReader(request.Body, leaveOpen: true);
+        string text = await reader.ReadToEndAsync();
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                errors.Add("The body must be a JSON object.");
+                return null;
+            }
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            errors.Add("The body must be valid JSON.");
+            return null;
+        }
+    }
+
+    // Checks that RequestId is present, is a string, and isn't blank. Returns null and adds the message when it fails.
+    public static string? ReadRequestId(JsonElement body, List<string> errors)
+    {
+        if (body.TryGetProperty("RequestId", out var element)
+            && element.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId is required.");
+        return null;
+    }
+}
+```
+
+`ReferenceServer\Controllers\CoreController.cs`
+
+```csharp
+using System.Globalization;
+using System.Text.Json;
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
+
+// A controller groups the endpoints for one part of the API. Each public method answers one request.
+public sealed class CoreController : ControllerBase
+{
+    // GET / answers with a short hint, so a browser has something to show.
+    [HttpGet("")]
+    public ContentResult Index() =>
+        Content("Loan Calculator reference server. Try GET /ping.", "text/plain");
+
+    // GET /ping answers with the current time and the words "online".
+    [HttpGet("ping")]
+    public ContentResult Ping()
+    {
+        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        return Content($"{stamp} - Loan Calculator is online", "text/plain");
+    }
+
+    // POST /test checks the header, then the body, then RequestId before it uses them.
+    [HttpPost("test")]
+    public async Task<IActionResult> Test()
+    {
+        if (!Requests.IsJson(Request))
+        {
+            return StatusCode(415, new ResponseBase { Success = false, Errors = new List<string> { "The Content-Type must be application/json." } });
+        }
+        var errors = new List<string>();
+        var body = await Requests.ReadBodyAsync(Request, errors);
+        if (body is null)
+        {
+            return BadRequest(new ResponseBase { Success = false, Errors = errors });
+        }
+        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        if (requestId is null)
+        {
+            return BadRequest(new ResponseBase { Success = false, Errors = errors });
+        }
+        return Ok(new ResponseBase { RequestId = requestId, Success = true });
+    }
+}
+```
+
+@python
+`ch01_reference_server\app.py`
+
+```python
+"""The reference server for the loan calculator in Python, built on FastAPI.
+
+Start it from your project folder with `python -m ch01_reference_server.app`.
+"""
+import json
+from datetime import datetime, timezone
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+
+app = FastAPI(title="Loan Calculator", version="1.0")
+
+
+@app.get("/")
+def index():
+    return PlainTextResponse("Loan Calculator reference server. Try GET /ping.")
+
+
+@app.get("/ping")
+def ping():
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return PlainTextResponse(f"{stamp} - Loan Calculator is online")
+
+
+# POST /test checks the header, then the body, then RequestId before it uses them.
+@app.post("/test")
+async def test(request: Request):
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return JSONResponse({"Success": False, "Errors": ["The Content-Type must be application/json."]}, status_code=415)
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return JSONResponse({"Success": False, "Errors": ["The body must be valid JSON."]}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"Success": False, "Errors": ["The body must be a JSON object."]}, status_code=400)
+    request_id = body.get("RequestId")
+    if not isinstance(request_id, str) or not request_id.strip():
+        return JSONResponse({"Success": False, "Errors": ["RequestId is required."]}, status_code=400)
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="localhost", port=5000)
+```
+
+`ch01_reference_server\__init__.py`
+
+```python
+# This file is intentionally almost empty. Its only job is to tell Python that
+# ch01_reference_server is a package, so that `python -m ch01_reference_server.app`
+# can find app.py. Leave it in place, even though it has no code.
+```
+
+@javascript
+`server.js`
+
+```javascript
+// The reference server for the loan calculator in JavaScript, built on Express.
+// Start it from your project folder with `node server.js`.
+import express from "express";
+
+const app = express();
+
+// Read every body as text. JSON.parse turns the text into an object when we need it.
+app.use(express.text({ type: () => true, limit: "1mb" }));
+
+app.get("/", (req, res) => {
+  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
+});
+
+app.get("/ping", (req, res) => {
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
+});
+
+// POST /test checks the header, then the body, then RequestId before it uses them.
+app.post("/test", (req, res) => {
+  if (!req.is("application/json")) {
+    return res.status(415).json({ Success: false, Errors: ["The Content-Type must be application/json."] });
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body);
+  } catch {
+    return res.status(400).json({ Success: false, Errors: ["The body must be valid JSON."] });
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ Success: false, Errors: ["The body must be a JSON object."] });
+  }
+  const requestId = body.RequestId;
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return res.status(400).json({ Success: false, Errors: ["RequestId is required."] });
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+});
+
+app.listen(5000, "localhost", () => {
+  console.log("Now listening on http://localhost:5000");
+});
+```
+
+~~~

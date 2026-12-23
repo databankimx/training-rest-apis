@@ -3,5 +3,7 @@
   "runtime": "none",
   "minutes": 8,
   "objective": "Describe the loan calculator and the two designs it comes in.",
-  "prerequisites": []
+  "prerequisites": [
+    "How to Use This Tutorial"
+  ]
 }

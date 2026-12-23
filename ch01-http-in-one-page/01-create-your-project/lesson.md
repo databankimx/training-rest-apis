@@ -41,7 +41,7 @@ New-Item ch01_reference_server\__init__.py
 code .
 ```
 
-The virtual environment keeps this project's packages apart from the course's and from any other project's. `code .` opens the folder in VS Code. The `__init__.py` file is empty. It tells Python that `ch01_reference_server` is a package, so `python -m ch01_reference_server.app` can find the module.
+The virtual environment keeps this project's packages apart from the course's and from any other project's. `code .` opens the folder in VS Code. The `__init__.py` file starts out empty, and the lesson "The Start-Up Code" adds one comment to it. It tells Python that `ch01_reference_server` is a package, so `python -m ch01_reference_server.app` can find the module.
 
 Check the setup from the project folder. Expect `ready`:
 

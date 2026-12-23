@@ -1,0 +1,16 @@
+{
+  "title": "The Start-Up Code",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Write the code that starts the server on port 5000, and check that its root address answers.",
+  "prerequisites": [
+    "Copy the Shared Library"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/"
+  }
+}

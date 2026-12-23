@@ -1,0 +1,146 @@
+~~~paths
+@all
+Copy these complete files into your project. Each block is the whole file. Replace any file you already have with the same name.
+
+@csharp
+`ReferenceServer\Program.cs`
+
+```csharp
+using LoanCalculator;
+
+// Ping. It listens on http://localhost:5000, the address the lessons use.
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://localhost:5000");
+
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    // Send property names exactly as they are written in C#.
+    options.JsonSerializerOptions.PropertyNamingPolicy = null;
+});
+
+var app = builder.Build();
+app.MapControllers();
+app.Run();
+```
+
+`ReferenceServer\Controllers\CoreController.cs`
+
+```csharp
+using System.Globalization;
+using System.Text.Json;
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
+
+// A controller groups the endpoints for one part of the API. Each public method answers one request.
+public sealed class CoreController : ControllerBase
+{
+    // GET / answers with a short hint, so a browser has something to show.
+    [HttpGet("")]
+    public ContentResult Index() =>
+        Content("Loan Calculator reference server. Try GET /ping.", "text/plain");
+
+    // GET /ping answers with the current time and the words "online".
+    [HttpGet("ping")]
+    public ContentResult Ping()
+    {
+        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        return Content($"{stamp} - Loan Calculator is online", "text/plain");
+    }
+
+    // POST /test reads the body and echoes the RequestId back. This version trusts the body completely.
+    [HttpPost("test")]
+    public async Task<IActionResult> Test()
+    {
+        using var reader = new StreamReader(Request.Body);
+        string text = await reader.ReadToEndAsync();
+        using var document = JsonDocument.Parse(text);
+        string? requestId = document.RootElement.GetProperty("RequestId").GetString();
+        return Ok(new ResponseBase { RequestId = requestId, Success = true });
+    }
+}
+```
+
+@python
+`ch01_reference_server\app.py`
+
+```python
+"""The reference server for the loan calculator in Python, built on FastAPI.
+
+Start it from your project folder with `python -m ch01_reference_server.app`.
+"""
+import json
+from datetime import datetime, timezone
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+
+app = FastAPI(title="Loan Calculator", version="1.0")
+
+
+@app.get("/")
+def index():
+    return PlainTextResponse("Loan Calculator reference server. Try GET /ping.")
+
+
+@app.get("/ping")
+def ping():
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return PlainTextResponse(f"{stamp} - Loan Calculator is online")
+
+
+# POST /test reads the body and echoes the RequestId back. This version trusts the body completely.
+@app.post("/test")
+async def test(request: Request):
+    body = json.loads(await request.body())
+    return JSONResponse({"RequestId": body["RequestId"], "Success": True, "Errors": []})
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="localhost", port=5000)
+```
+
+`ch01_reference_server\__init__.py`
+
+```python
+# This file is intentionally almost empty. Its only job is to tell Python that
+# ch01_reference_server is a package, so that `python -m ch01_reference_server.app`
+# can find app.py. Leave it in place, even though it has no code.
+```
+
+@javascript
+`server.js`
+
+```javascript
+// The reference server for the loan calculator in JavaScript, built on Express.
+// Start it from your project folder with `node server.js`.
+import express from "express";
+
+const app = express();
+
+// Read every body as text. JSON.parse turns the text into an object when we need it.
+app.use(express.text({ type: () => true, limit: "1mb" }));
+
+app.get("/", (req, res) => {
+  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
+});
+
+app.get("/ping", (req, res) => {
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
+});
+
+// POST /test reads the body and echoes the RequestId back. This version trusts the body completely.
+app.post("/test", (req, res) => {
+  const body = JSON.parse(req.body);
+  res.json({ RequestId: body.RequestId, Success: true, Errors: [] });
+});
+
+app.listen(5000, "localhost", () => {
+  console.log("Now listening on http://localhost:5000");
+});
+```
+
+~~~

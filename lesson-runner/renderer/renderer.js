@@ -892,8 +892,28 @@
     open.className = 'text-button primary';
     open.textContent = 'Send a request...';
     const dialog = buildRequestDialog(request);
+    const editor = dialog.querySelector('textarea');
+    const hasRequestId = Boolean(request.body) && Object.prototype.hasOwnProperty.call(request.body, 'RequestId');
     panel.append(open, dialog);
-    open.addEventListener('click', () => dialog.showModal());
+    open.addEventListener('click', () => {
+      // Each time the dialog opens, it starts with a new RequestId. Generate replaces it with another one.
+      if (hasRequestId && editor) putNewRequestId(editor);
+      dialog.showModal();
+    });
+  }
+
+  // Replaces the RequestId in the editor's JSON with a new GUID, keeping the other fields. Text that is not a JSON object is left alone,
+  // so the caller sees the problem when the request is sent.
+  function putNewRequestId(editor) {
+    let body;
+    try {
+      body = JSON.parse(editor.value);
+    } catch {
+      return;
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return;
+    body.RequestId = crypto.randomUUID();
+    editor.value = JSON.stringify(body, null, 2) + '\n';
   }
 
   // The request editor: the body is editable text, Generate fills in a new RequestId, and Send posts the text as written.
@@ -1142,6 +1162,15 @@
           renderNavigation();
         });
         row.prepend(toggle);
+      } else {
+        // A step without complete files has no triangle. This hidden copy of the same text keeps its title aligned
+        // with the titles of the steps that do have one.
+        const spacer = document.createElement('span');
+        spacer.className = 'nav-toggle';
+        spacer.textContent = '\u25B8 ';
+        spacer.setAttribute('aria-hidden', 'true');
+        spacer.style.visibility = 'hidden';
+        row.prepend(spacer);
       }
       row.addEventListener('click', () => {
         if (step.files) openFileGroups.add(step.id);

@@ -1,0 +1,9 @@
+{
+  "title": "What a Request and a Response Are",
+  "runtime": "none",
+  "minutes": 8,
+  "objective": "Identify the start line, headers, blank line, and body in a raw HTTP request and response.",
+  "prerequisites": [
+    "The Same Check in the URL"
+  ]
+}

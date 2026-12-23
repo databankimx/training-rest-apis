@@ -1,0 +1,16 @@
+{
+  "title": "Calling the API with Invoke-RestMethod",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Read a JSON response as an object with Invoke-RestMethod, and read the body the server sent when it answers with an error.",
+  "prerequisites": [
+    "Reading a Real Exchange"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping"
+  }
+}
