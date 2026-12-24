@@ -1,8 +1,0 @@
-{
-  "name": "ch06-reference-server",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "express": "^5.3.0"
-  }
-}

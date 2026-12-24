@@ -59,6 +59,6 @@ POST /loan-quotes
 
 ## Where the base fields come from
 
-Chapter 0 defined the response base, and the reference servers build every answer from it. The helper from Chapter 5 fills in `RequestId`, `Success`, and `Errors` for each error, and the success answers add the data after them. The shape is the same in all three languages, even though the way each language writes it differs.
+The specification defined the response base, and the reference servers build every answer from it. The helper from the lesson One Shared Error Response fills in `RequestId`, `Success`, and `Errors` for each error, and the success answers add the data after them. The shape is the same in all three languages, even though the way each language writes it differs.
 
 ---

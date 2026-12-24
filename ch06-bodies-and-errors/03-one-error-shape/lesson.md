@@ -1,8 +1,8 @@
 # One Error Shape
 
-Every error in this API has the same shape: the three base fields, with `Success` set to `false` and the messages in `Errors`. The status code says what kind of error it is, and the messages say what went wrong. A caller that handles one error can handle them all.
+Every error in this API has the same shape: `Success` set to `false`, and the messages in `Errors`. The answer also carries a `RequestId` when the request sent one. The status code says what kind of error it is, and the messages say what went wrong. A caller that handles one error can handle them all.
 
-Here are three errors from earlier chapters, in full. Each one has the same three base fields, and only the status and the messages change.
+Here are three errors from earlier lessons, in full. Only the status and the messages change.
 
 A malformed value, which is a `400`:
 
@@ -25,7 +25,7 @@ POST /loan-quotes
 }
 ```
 
-A value that breaks a rule, which is a `422`:
+A value outside its limits, which is also a `400`:
 
 ```text
 POST /loan-quotes
@@ -33,7 +33,7 @@ POST /loan-quotes
 ```
 
 ```text
-422 Unprocessable Entity
+400 Bad Request
 ```
 
 ```json
@@ -58,7 +58,6 @@ GET /loan-quotes/does-not-exist
 
 ```json
 {
-  "RequestId": null,
   "Success": false,
   "Errors": [
     "No quote has that Id."
@@ -66,7 +65,7 @@ GET /loan-quotes/does-not-exist
 }
 ```
 
-The `RequestId` is `null` in the last one, because a `GET` has no body and the server has no request ID to repeat. A caller that sends a `RequestId` in the URL would see it here, but this tutorial's reads don't use one.
+The last answer has no `RequestId`, because the request didn't carry one. A caller that sends a `RequestId` gets it back in the answer, even for an error, so it can match the failure to the request.
 
 ## Several problems in one answer
 
@@ -78,7 +77,7 @@ POST /loan-quotes
 ```
 
 ```text
-422 Unprocessable Entity
+400 Bad Request
 ```
 
 ```json

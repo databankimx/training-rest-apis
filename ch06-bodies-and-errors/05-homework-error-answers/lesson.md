@@ -14,7 +14,7 @@ POST /loan-quotes
 Write the status code and the complete answer, using the shapes from this chapter. Explain each choice in one sentence.
 
 ~~~spoiler
-Every problem is in one answer, so the caller can fix all of them at once. The status is `400 Bad Request`, because the shape is wrong: `Amount` isn't a number, and `TermMonths` isn't a number either. A `422` would apply only if every field had the right type.
+Every problem is in one answer, so the caller can fix all of them at once. The status is `400 Bad Request`. This API answers every problem with a loan request with `400`, whether the shape is wrong or a value breaks a rule, so all three problems go in one answer.
 
 ```json
 {
@@ -28,15 +28,15 @@ Every problem is in one answer, so the caller can fix all of them at once. The s
 }
 ```
 
-The `AnnualRate` problem would be a `422` on its own, because its value is a number that breaks a rule. Here, the wrong types on the other two fields set the status, so the answer is a `400`, and the rule problem is still listed.
+The `AnnualRate` problem would still be a `400` on its own, because its value is a number that breaks a rule. The lesson Client Errors explains why this API doesn't use `422` for that case.
 ~~~
 
 ## Item 2: The missing Content-Type
 
-A caller sends a valid JSON body, but forgets the `Content-Type` header. Write the status code, the `RequestId` in the answer, and one sentence on why the server can't include the caller's `RequestId`.
+A caller sends a valid JSON body, but forgets the `Content-Type` header. Write the status code, whether the answer has a `RequestId`, and one sentence on why.
 
 ~~~spoiler
-The status is `415 Unsupported Media Type`. The `RequestId` is `null` in the answer, because the server doesn't read the body when the content type is wrong, so it can't find the `RequestId` the caller sent. Reading the body first and then rejecting it would be a bad design, because the server can't tell what kind of body it has been sent.
+The status is `415 Unsupported Media Type`. The answer has no `RequestId`, because the server doesn't read the body when the content type is wrong, so it can't find the `RequestId` the caller sent. Reading the body first and then rejecting it would be a bad design, because the server can't tell what kind of body it has been sent.
 ~~~
 
 ---

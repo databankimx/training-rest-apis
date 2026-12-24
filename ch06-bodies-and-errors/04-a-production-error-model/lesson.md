@@ -1,6 +1,6 @@
 # A Production Error Model
 
-The tutorial keeps `Errors` as a list of strings, because a string list is simple to read and easy to test. A production API often needs more. Each error might carry a stable code for programs, the field it's about, and a message for people. This step shows what that looks like, so you can judge whether your own API needs it.
+The tutorial keeps `Errors` as a list of strings, because a string list is simple to read and easy to test. A production API often needs more. Each error might carry a stable code for programs, the field it's about, and a message for people. This lesson shows what that looks like, so you can judge whether your own API needs it.
 
 ## What the richer error looks like
 
@@ -33,7 +33,7 @@ Each part has a job. The `Code` is stable, so a program can branch on it without
 
 ## What the change costs
 
-Changing `Errors` from strings to objects changes the shape of every error answer, so every caller that reads `Errors` has to change too. That's a breaking change, and Chapter 13 covers how to make such changes safely. The cheapest time to choose the richer form is at the start, before any caller depends on the strings. This tutorial chose the strings, so the richer form is shown here but not built.
+Changing `Errors` from strings to objects changes the shape of every error answer, so every caller that reads `Errors` has to change too. That's a breaking change, and a later chapter covers how to make such changes safely. The cheapest time to choose the richer form is at the start, before any caller depends on the strings. This tutorial chose the strings, so the richer form is shown here but not built.
 
 The codes are also a commitment. Once `AmountNotNumber` is published, it can't be renamed, because callers branch on it. The message can be reworded whenever you like.
 
