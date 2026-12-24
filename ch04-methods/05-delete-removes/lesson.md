@@ -44,19 +44,19 @@ The delete route is the same URL as the read, change, and replace routes, with t
 [HttpDelete("loan-quotes/{id}")]
 public IActionResult DeleteQuote(string id)
 {
-    throw new NotImplementedException("Chapter 7 fills this in.");
+    throw new NotImplementedException("A later lesson fills this in.");
 }
 ```
 
 ```python
 @app.delete("/loan-quotes/{quote_id}")
 def delete_quote(quote_id: str):
-    raise NotImplementedError("Chapter 7 fills this in.")
+    raise NotImplementedError("A later lesson fills this in.")
 ```
 
 ```javascript
 app.delete("/loan-quotes/:quoteId", (req, res) => {
-  throw new Error("Chapter 7 fills this in.");
+  throw new Error("A later lesson fills this in.");
 });
 ```
 ~~~

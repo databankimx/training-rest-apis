@@ -21,7 +21,7 @@ Write the method and URL for each job.
 * `PATCH /loan-quotes/{id}/reminders/{reminderId}` changes the send date. `PATCH` fits because the caller sends only the field that changes.
 * `DELETE /loan-quotes/{id}/reminders/{reminderId}` cancels the reminder.
 
-The reminders are nested one level under the quote, for the same reason the payment schedule is in Chapter 3. A reminder has no meaning without its quote.
+The reminders are nested one level under the quote, for the same reason the payment schedule nests under the quote in Nesting and When to Stop. A reminder has no meaning without its quote.
 ~~~
 
 ## Item 2: Is a repeated PUT safe?
@@ -35,7 +35,7 @@ Yes, the caller is right that repeating a `PUT` leaves the same state. `PUT` is 
 
 It isn't safe in the sense of changing nothing. The `PUT` does change the record the first time it runs. The caller should expect the same `200 OK` on each call, and the same stored record after all three.
 
-The caller should be careful about the phrase "safe". A `PATCH` that adds months to the term is different: repeating it would add months three times. That's why the choice between `PUT` and `PATCH` matters for retries.
+The caller should be careful about the phrase "safe". A patch that adds months to the term is different: repeating it would add months three times. That's why the choice between setting a value and adding to one matters for retries.
 ~~~
 
 ---

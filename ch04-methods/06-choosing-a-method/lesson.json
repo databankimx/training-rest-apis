@@ -2,7 +2,7 @@
   "title": "Choosing a Method",
   "runtime": "none",
   "minutes": 14,
-  "objective": "Map each quote job to the method and URL that fit it, and explain why the action from Chapter 2 is a POST.",
+  "objective": "Map each quote job to the method and URL that fit it, and explain why the calculation action is a POST.",
   "prerequisites": [
     "DELETE Removes"
   ]

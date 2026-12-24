@@ -4,8 +4,10 @@
 
 ```text
 POST /loan-quotes
-{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}
+{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}
 ```
+
+The body carries a `RequestId`, and the answer repeats it, so the caller can match each answer to the request it came from.
 
 The first answer:
 
@@ -30,9 +32,9 @@ The two answers have different `Location` headers, so the server now holds two q
 
 That's why `POST` isn't idempotent. Every call creates one more record, so the state after two calls is different from the state after one.
 
-A caller who sent the request twice by accident now has two quotes, and only one of them is the one they meant. Chapter 12 covers how an API protects a caller who retries, and the idempotency key it uses.
+A caller who sent the request twice by accident now has two quotes, and only one of them is the one they meant. A later part of this tutorial covers how an API protects a caller who retries.
 
-The route declaration for the create is the one from Chapter 3, with the same URL and method:
+The route declaration for the create is the one from Nouns, Not Actions, with the same URL and method:
 
 ~~~examples readonly
 The create route declares the collection's URL with the POST method.
@@ -41,23 +43,23 @@ The create route declares the collection's URL with the POST method.
 [HttpPost("loan-quotes")]
 public IActionResult CreateQuote()
 {
-    throw new NotImplementedException("Chapter 7 fills this in.");
+    throw new NotImplementedException("A later lesson fills this in.");
 }
 ```
 
 ```python
 @app.post("/loan-quotes")
 def create_quote():
-    raise NotImplementedError("Chapter 7 fills this in.")
+    raise NotImplementedError("A later lesson fills this in.")
 ```
 
 ```javascript
 app.post("/loan-quotes", (req, res) => {
-  throw new Error("Chapter 7 fills this in.");
+  throw new Error("A later lesson fills this in.");
 });
 ```
 ~~~
 
-> **Aside: POST is the default, not the safe choice.** Many developers reach for `POST` for anything that has a body, because it's the method that accepts one. That's fine for creating a quote. It's the wrong choice for a read that needs a body, and the next lesson shows how `PUT` and `PATCH` cover changes.
+> **Aside: POST is the default, not the safe choice.** Many developers reach for `POST` for anything that has a body, because it's the method that accepts one. That's fine for creating a quote. It's the wrong choice for a read that needs a body, and the PUT and PATCH lesson covers changes.
 
 ---

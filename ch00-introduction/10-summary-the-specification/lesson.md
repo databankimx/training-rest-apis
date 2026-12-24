@@ -7,7 +7,7 @@ This is the final specification for the loan calculator.
 * `GET /ping` returns `<timestamp> - <api name> is online`, where the timestamp is ISO 8601 in UTC.
 * `POST /test` takes a request object and returns a response object with the same `RequestId`.
 * `GET /test/{RequestId}` returns the same response, with the `RequestId` taken from the address.
-* `POST /loan-quotes` creates a quote and returns it with 201 Created and a `Location` header.
+* `POST /loan-quotes` takes the request base and the three loan terms, creates a quote, and returns it with 201 Created and a `Location` header. The answer repeats the `RequestId`.
 * `GET /loan-quotes` lists the quotes.
 * `GET /loan-quotes/{id}` returns one quote.
 * `GET /loan-quotes/{id}/schedule` returns the payment schedule for one quote, as a `Payments` array of rows.

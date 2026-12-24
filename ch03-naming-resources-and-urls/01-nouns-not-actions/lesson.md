@@ -24,8 +24,10 @@ Creating a quote is a `POST` to the collection. The caller sends the terms:
 
 ```text
 POST /loan-quotes
-{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}
+{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}
 ```
+
+The body carries a `RequestId`, and the answer repeats it, so the caller can match each answer to the request it came from.
 
 The answer is `201 Created`, with a `Location` header that gives the new quote's address, and a body that holds the quote:
 
