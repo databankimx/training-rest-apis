@@ -93,23 +93,48 @@ async def calculate_payment(request: Request):
         return rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
     errors = check_terms_present(body)
     if not errors:
         errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
         return rejected(400, request_id, errors)
     payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    return JSONResponse({**envelope(request_id), "MonthlyPayment": float(payment)})
 
 
 # The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
 
 def envelope(request_id, **data) -> dict:
-    """The response base comes first, then the answer's own data."""
-    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
+
+
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def read_query_request_id(request: Request, errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, with the same rule."""
+    if "RequestId" not in request.query_params:
+        return None
+    value = request.query_params["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
 
 
 def check_terms(body: dict, required: bool) -> list:
@@ -129,7 +154,7 @@ def check_terms(body: dict, required: bool) -> list:
 
 
 async def read_body(request: Request):
-    """Reads a JSON object with a RequestId. Returns (body, None), or (None, the error answer)."""
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
     if not is_json(request):
         return None, unsupported_type()
     try:
@@ -138,32 +163,41 @@ async def read_body(request: Request):
         return None, rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return None, rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return None, rejected(400, None, ["RequestId is required."])
     return body, None
 
 
-@app.get("/loan-quotes")
-def list_quotes():
-    return JSONResponse(envelope(None, Quotes=store.all_quotes()))
-
 @app.post("/loan-quotes")
 async def create_quote(request: Request):
+    # Read the body. This returns an error answer when the content type or the JSON is wrong.
     body, error = await read_body(request)
     if error is not None:
         return error
-    request_id = body["RequestId"]
+    # Check the optional RequestId. If it's present, it must be text that isn't blank.
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Check that each term is present and is a number.
     errors = check_terms(body, required=True)
+    # Check the rules for the terms. Skip them when a term is missing or isn't a number.
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
         return rejected(400, request_id, errors)
-    errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    # Work out the payment, then store the new quote. Its status starts as Open.
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
+    # Answer 201 Created, and point the Location header at the new quote.
+    return JSONResponse(envelope(request_id, **quote), status_code=201, headers={"Location": f"/loan-quotes/{quote['Id']}"})
+
+
+@app.get("/loan-quotes")
+def list_quotes(request: Request):
+    errors = []
+    request_id = read_query_request_id(request, errors)
     if errors:
-        return rejected(422, request_id, errors)
-    payment = float(monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"]))
-    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], payment)
-    return JSONResponse(envelope(request_id, **quote), status_code=201,
-                        headers={"Location": f"/loan-quotes/{quote['Id']}"})
+        return rejected(400, None, errors)
+    return JSONResponse(envelope(request_id, Quotes=store.all_quotes()))
 
 
 if __name__ == "__main__":

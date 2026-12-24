@@ -2,23 +2,180 @@
 
 ~~~paths
 @all
-Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier step. The diagram under each language shows where each file goes.
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier lesson.
 
 @csharp
-Where the files go:
+### `ReferenceServer.Tests\QuoteTests.cs`
 
-```text
-ReferenceServer.Tests\
-└── QuoteTests.cs   <- copy this file
-ReferenceServer\
-├── Program.cs   <- copy this file
-├── QuoteStore.cs   <- copy this file
-├── Requests.cs   <- copy this file
-└── Controllers\
-    ├── ApiControllerBase.cs   <- copy this file
-    ├── CalculatorController.cs   <- copy this file
-    ├── CoreController.cs   <- copy this file
-    └── QuotesController.cs   <- copy this file
+```csharp
+using System.Text;
+using System.Text.Json;
+using NUnit.Framework;
+
+namespace LoanCalculator.Ch07.Tests;
+
+[TestFixture]
+public class QuoteTests
+{
+    private static readonly HttpClient Client = new() { BaseAddress = new Uri("http://localhost:5000") };
+
+    private static async Task<(int Status, string? Location, JsonElement Body)> Send(HttpMethod method, string path, string? json = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+        var response = await Client.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        JsonElement body = text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+        return ((int)response.StatusCode, response.Headers.Location?.ToString(), body);
+    }
+
+    private static async Task<string> CreateQuote()
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
+    }
+
+    [Test]
+    public async Task List_answers_with_the_quotes_it_holds()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
+        Assert.That(body.TryGetProperty("RequestId", out _), Is.False);
+    }
+
+    [Test]
+    public async Task List_repeats_the_request_id_when_one_is_sent()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?RequestId=123ABC");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("RequestId").GetString(), Is.EqualTo("123ABC"));
+    }
+}
+```
+
+### `ReferenceServer\Program.cs`
+
+```csharp
+using LoanCalculator;
+
+// Ping and Test. It listens on http://localhost:5000, the address the lessons use.
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://localhost:5000");
+
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    // Send property names exactly as they are written in C#.
+    options.JsonSerializerOptions.PropertyNamingPolicy = null;
+});
+
+var app = builder.Build();
+app.MapControllers();
+app.Run();
+```
+
+### `ReferenceServer\QuoteStore.cs`
+
+```csharp
+using System.Collections.Concurrent;
+
+namespace LoanCalculator.Ch01.ReferenceServer;
+
+// One stored loan quote. The record can't be changed in place, so a change makes a new copy of it.
+public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
+
+// The in-memory store for loan quotes. It lives as long as the server process does.
+// Each operation is safe on its own, but two operations that depend on each other can still interleave.
+public static class QuoteStore
+{
+    // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+    public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    private static readonly ConcurrentDictionary<string, Quote> quotes = new(new[]
+    {
+        new KeyValuePair<string, Quote>(SeedId, new Quote(SeedId, 10000m, 0.06m, 12, 860.66m, "Open")),
+    });
+    public static IReadOnlyList<Quote> All() => quotes.Values.ToList();
+
+    public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var quote = new Quote(Guid.NewGuid().ToString(), amount, annualRate, termMonths, payment, "Open");
+        quotes[quote.Id] = quote;
+        return quote;
+    }
+}
+```
+
+### `ReferenceServer\Requests.cs`
+
+```csharp
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+
+namespace LoanCalculator.Ch01.ReferenceServer;
+
+// Checks on the request body and RequestId. Each check adds its messages to the errors list,
+// so one response reports every problem.
+public static class Requests
+{
+    public static bool IsJson(HttpRequest request) =>
+        request.ContentType is not null
+        && request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
+
+    // Reads the body and parses it. Returns null when the body isn't a JSON object, and adds the reason to the errors.
+    public static async Task<JsonElement?> ReadBodyAsync(HttpRequest request, List<string> errors)
+    {
+        using var reader = new StreamReader(request.Body, leaveOpen: true);
+        string text = await reader.ReadToEndAsync();
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                errors.Add("The body must be a JSON object.");
+                return null;
+            }
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            errors.Add("The body must be valid JSON.");
+            return null;
+        }
+    }
+
+    // RequestId is optional in a body. When the body has one, it must be a string that isn't empty or only spaces.
+    // Returns null when there is none, or when it fails, and adds the message in the second case.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
+
+    // The Test endpoints require RequestId: it must be a string that isn't empty or only spaces.
+    public static string? ReadRequestId(JsonElement body, List<string> errors)
+    {
+        if (body.TryGetProperty("RequestId", out var element)
+            && element.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId is required.");
+        return null;
+    }
+}
 ```
 
 ### `ReferenceServer\Controllers\ApiControllerBase.cs`
@@ -66,10 +223,10 @@ public sealed class CalculatorController : ApiControllerBase
         {
             return Rejected(400, null, errors);
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
-            return Rejected(400, requestId, errors);
+            return Rejected(400, null, errors);
         }
         errors.AddRange(CheckTermsPresent(body.Value));
         if (errors.Count > 0)
@@ -182,21 +339,7 @@ namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
 // The loan quote endpoints. The quotes live in QuoteStore, so they last only as long as the server runs.
 public sealed class QuotesController : ApiControllerBase
 {
-    // The answer for a quote: the response base first, then the quote's own fields.
-    private static object Answer(string? requestId, Quote quote) => new
-    {
-        RequestId = requestId,
-        Success = true,
-        Errors = new List<string>(),
-        quote.Id,
-        quote.Amount,
-        quote.AnnualRate,
-        quote.TermMonths,
-        quote.MonthlyPayment,
-        quote.Status,
-    };
-
-    // Reads the body and its RequestId. When the body isn't usable, the error answer comes back instead.
+    // Reads the body and its optional RequestId. When the body isn't usable, the error answer comes back instead.
     private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
     {
         if (!Requests.IsJson(Request))
@@ -209,7 +352,7 @@ public sealed class QuotesController : ApiControllerBase
         {
             return (null, null, Rejected(400, null, errors));
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
             return (null, null, Rejected(400, null, errors));
@@ -243,206 +386,34 @@ public sealed class QuotesController : ApiControllerBase
         return errors;
     }
 
+    // A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
     [HttpGet("loan-quotes")]
     public IActionResult ListQuotes()
     {
-        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = QuoteStore.All() });
-    }
-}
-```
-
-### `ReferenceServer\Program.cs`
-
-```csharp
-using LoanCalculator;
-
-// Ping and Test. It listens on http://localhost:5000, the address the lessons use.
-var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls("http://localhost:5000");
-
-builder.Services.AddControllers().AddJsonOptions(options =>
-{
-    // Send property names exactly as they are written in C#.
-    options.JsonSerializerOptions.PropertyNamingPolicy = null;
-});
-
-var app = builder.Build();
-app.MapControllers();
-app.Run();
-```
-
-### `ReferenceServer\QuoteStore.cs`
-
-```csharp
-using System.Collections.Concurrent;
-
-namespace LoanCalculator.Ch01.ReferenceServer;
-
-// One stored loan quote. The record can't be changed in place, so a change makes a new copy of it.
-public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
-
-// The in-memory store for loan quotes. It lives as long as the server process does.
-// Each operation is safe on its own, but two operations that depend on each other can still interleave.
-public static class QuoteStore
-{
-    // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
-    public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-    private static readonly ConcurrentDictionary<string, Quote> quotes = new(new[]
-    {
-        new KeyValuePair<string, Quote>(SeedId, new Quote(SeedId, 10000m, 0.06m, 12, 860.66m, "Open")),
-    });
-    private static readonly ConcurrentDictionary<string, string> acceptances = new();
-
-    public static IReadOnlyList<Quote> All() => quotes.Values.ToList();
-
-    public static Quote? Find(string quoteId) => quotes.TryGetValue(quoteId, out var quote) ? quote : null;
-
-    public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
-    {
-        var quote = new Quote(Guid.NewGuid().ToString(), amount, annualRate, termMonths, payment, "Open");
-        quotes[quote.Id] = quote;
-        return quote;
-    }
-
-    public static Quote? Replace(string quoteId, decimal amount, decimal annualRate, int termMonths, decimal payment)
-    {
-        if (!quotes.TryGetValue(quoteId, out var existing))
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
         {
-            return null;
-        }
-        var updated = existing with { Amount = amount, AnnualRate = annualRate, TermMonths = termMonths, MonthlyPayment = payment };
-        quotes[quoteId] = updated;
-        return updated;
-    }
-
-    public static bool Remove(string quoteId)
-    {
-        acceptances.TryRemove(quoteId, out _);
-        return quotes.TryRemove(quoteId, out _);
-    }
-
-    public static void Accept(string quoteId, string acceptedAt)
-    {
-        if (quotes.TryGetValue(quoteId, out var quote))
-        {
-            quotes[quoteId] = quote with { Status = "Accepted" };
-        }
-        acceptances[quoteId] = acceptedAt;
-    }
-
-    public static string? AcceptedAt(string quoteId) => acceptances.TryGetValue(quoteId, out var stamp) ? stamp : null;
-}
-```
-
-### `ReferenceServer\Requests.cs`
-
-```csharp
-using System.Text.Json;
-using Microsoft.AspNetCore.Http;
-
-namespace LoanCalculator.Ch01.ReferenceServer;
-
-// Checks on the request body and RequestId. Each check adds its messages to the errors list,
-// so one response reports every problem.
-public static class Requests
-{
-    public static bool IsJson(HttpRequest request) =>
-        request.ContentType is not null
-        && request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
-
-    // Reads the body and parses it. Returns null when the body isn't a JSON object, and adds the reason to the errors.
-    public static async Task<JsonElement?> ReadBodyAsync(HttpRequest request, List<string> errors)
-    {
-        using var reader = new StreamReader(request.Body, leaveOpen: true);
-        string text = await reader.ReadToEndAsync();
-        try
-        {
-            using var document = JsonDocument.Parse(text);
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            requestId = values.ToString();
+            if (string.IsNullOrWhiteSpace(requestId))
             {
-                errors.Add("The body must be a JSON object.");
-                return null;
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
             }
-            return document.RootElement.Clone();
         }
-        catch (JsonException)
+        // The answer leaves RequestId out when the request didn't send one.
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
         {
-            errors.Add("The body must be valid JSON.");
-            return null;
+            answer["RequestId"] = requestId;
         }
-    }
-
-    // RequestId must be a string that isn't empty or only spaces.
-    public static string? ReadRequestId(JsonElement body, List<string> errors)
-    {
-        if (body.TryGetProperty("RequestId", out var element)
-            && element.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(element.GetString()))
-        {
-            return element.GetString();
-        }
-        errors.Add("RequestId is required.");
-        return null;
-    }
-}
-```
-
-### `ReferenceServer.Tests\QuoteTests.cs`
-
-```csharp
-using System.Text;
-using System.Text.Json;
-using NUnit.Framework;
-
-namespace LoanCalculator.Ch07.Tests;
-
-[TestFixture]
-public class QuoteTests
-{
-    private static readonly HttpClient Client = new() { BaseAddress = new Uri("http://localhost:5000") };
-
-    private static async Task<(int Status, string? Location, JsonElement Body)> Send(HttpMethod method, string path, string? json = null)
-    {
-        var request = new HttpRequestMessage(method, path);
-        if (json is not null)
-        {
-            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
-        }
-        var response = await Client.SendAsync(request);
-        string text = await response.Content.ReadAsStringAsync();
-        JsonElement body = text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
-        return ((int)response.StatusCode, response.Headers.Location?.ToString(), body);
-    }
-
-    private static async Task<string> CreateQuote()
-    {
-        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
-        Assert.That(status, Is.EqualTo(201));
-        return body.GetProperty("Id").GetString()!;
-    }
-
-    [Test]
-    public async Task List_answers_with_the_quotes_it_holds()
-    {
-        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
-        Assert.That(status, Is.EqualTo(200));
-        Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Quotes"] = QuoteStore.All();
+        return StatusCode(200, answer);
     }
 }
 ```
 
 @python
-Where the files go:
-
-```text
-ch01_reference_server\
-├── __init__.py   <- copy this file
-├── app.py   <- copy this file
-└── store.py   <- copy this file
-tests\
-└── test.py   <- copy this file
-```
-
 ### `ch01_reference_server\__init__.py`
 
 ```python
@@ -547,23 +518,48 @@ async def calculate_payment(request: Request):
         return rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
     errors = check_terms_present(body)
     if not errors:
         errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
         return rejected(400, request_id, errors)
     payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    return JSONResponse({**envelope(request_id), "MonthlyPayment": float(payment)})
 
 
 # The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
 
 def envelope(request_id, **data) -> dict:
-    """The response base comes first, then the answer's own data."""
-    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
+
+
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def read_query_request_id(request: Request, errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, with the same rule."""
+    if "RequestId" not in request.query_params:
+        return None
+    value = request.query_params["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
 
 
 def check_terms(body: dict, required: bool) -> list:
@@ -583,7 +579,7 @@ def check_terms(body: dict, required: bool) -> list:
 
 
 async def read_body(request: Request):
-    """Reads a JSON object with a RequestId. Returns (body, None), or (None, the error answer)."""
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
     if not is_json(request):
         return None, unsupported_type()
     try:
@@ -592,15 +588,16 @@ async def read_body(request: Request):
         return None, rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return None, rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return None, rejected(400, None, ["RequestId is required."])
     return body, None
 
 
 @app.get("/loan-quotes")
-def list_quotes():
-    return JSONResponse(envelope(None, Quotes=store.all_quotes()))
+def list_quotes(request: Request):
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    return JSONResponse(envelope(request_id, Quotes=store.all_quotes()))
 
 
 if __name__ == "__main__":
@@ -618,15 +615,10 @@ SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 _quotes: dict[str, dict] = {
     SEED_ID: {"Id": SEED_ID, "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "Status": "Open"},
 }
-_acceptances: dict[str, str] = {}
 
 
 def all_quotes() -> list[dict]:
     return list(_quotes.values())
-
-
-def find(quote_id: str) -> dict | None:
-    return _quotes.get(quote_id)
 
 
 def add(amount, annual_rate, term_months, payment: float) -> dict:
@@ -641,29 +633,6 @@ def add(amount, annual_rate, term_months, payment: float) -> dict:
     }
     _quotes[quote_id] = quote
     return quote
-
-
-def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict | None:
-    existing = _quotes.get(quote_id)
-    if existing is None:
-        return None
-    updated = {**existing, "Amount": amount, "AnnualRate": annual_rate, "TermMonths": term_months, "MonthlyPayment": payment}
-    _quotes[quote_id] = updated
-    return updated
-
-
-def remove(quote_id: str) -> bool:
-    _acceptances.pop(quote_id, None)
-    return _quotes.pop(quote_id, None) is not None
-
-
-def accept(quote_id: str, accepted_at: str) -> None:
-    _quotes[quote_id] = {**_quotes[quote_id], "Status": "Accepted"}
-    _acceptances[quote_id] = accepted_at
-
-
-def accepted_at(quote_id: str) -> str | None:
-    return _acceptances.get(quote_id)
 ```
 
 ### `tests\test.py`
@@ -699,18 +668,16 @@ def test_list_answers_with_the_quotes_it_holds():
     assert status == 200
     assert answer["Success"] is True
     assert isinstance(answer["Quotes"], list)
+    assert "RequestId" not in answer
+
+
+def test_list_repeats_the_request_id_when_one_is_sent():
+    status, _, answer = call("GET", "/loan-quotes?RequestId=123ABC")
+    assert status == 200
+    assert answer["RequestId"] == "123ABC"
 ```
 
 @javascript
-Where the files go:
-
-```text
-server.js   <- copy this file
-store.js   <- copy this file
-tests\
-└── test.js   <- copy this file
-```
-
 ### `server.js`
 
 ```javascript
@@ -800,21 +767,39 @@ app.post("/calculate-payment", (req, res) => {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
-  const requestId = body.RequestId;
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
+  const requestErrors = [];
+  const requestId = readRequestId(body, requestErrors);
+  if (requestErrors.length > 0) return rejected(res, 400, null, requestErrors);
   let errors = checkTermsPresent(body);
   if (errors.length === 0) errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
   if (errors.length > 0) return rejected(res, 400, requestId, errors);
   const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
-  res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
+  res.json({ ...answer(requestId, {}), MonthlyPayment: Number(payment.toString()) });
 });
 
 // The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
-// The response base comes first, then the answer's own data.
+// The response base comes first, then the answer's own data. RequestId appears only when the request sent one.
 function answer(requestId, data) {
-  return { RequestId: requestId, Success: true, Errors: [], ...data };
+  const base = requestId === null ? {} : { RequestId: requestId };
+  return { ...base, Success: true, Errors: [], ...data };
+}
+
+// RequestId is optional in a body. When the body has one, it must be text that isn't blank.
+function readRequestId(body, errors) {
+  if (!("RequestId" in body)) return null;
+  const value = body.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+// A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
 }
 
 // Checks each term that's present is a number. When required is true, a missing term also adds its message.
@@ -832,7 +817,7 @@ function checkTerms(body, required) {
   return errors;
 }
 
-// Reads a JSON object with a RequestId. Returns the object, or null after it has written the error answer.
+// Reads a JSON object. Returns the object, or null after it has written the error answer.
 function readBody(req, res) {
   if (!isJson(req)) {
     rejected(res, 415, null, ["The Content-Type must be application/json."]);
@@ -849,15 +834,14 @@ function readBody(req, res) {
     rejected(res, 400, null, ["The body must be a JSON object."]);
     return null;
   }
-  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
-    rejected(res, 400, null, ["RequestId is required."]);
-    return null;
-  }
   return body;
 }
 
 app.get("/loan-quotes", (req, res) => {
-  res.json(answer(null, { Quotes: allQuotes() }));
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  res.json(answer(requestId, { Quotes: allQuotes() }));
 });
 
 app.listen(5000, "localhost", () => {
@@ -876,14 +860,9 @@ const SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const quotes = new Map([
   [SEED_ID, { Id: SEED_ID, Amount: 10000, AnnualRate: 0.06, TermMonths: 12, MonthlyPayment: 860.66, Status: "Open" }],
 ]);
-const acceptances = new Map();
 
 export function allQuotes() {
   return [...quotes.values()];
-}
-
-export function findQuote(quoteId) {
-  return quotes.get(quoteId) ?? null;
 }
 
 export function addQuote(amount, annualRate, termMonths, payment) {
@@ -897,28 +876,6 @@ export function addQuote(amount, annualRate, termMonths, payment) {
   };
   quotes.set(quote.Id, quote);
   return quote;
-}
-
-export function replaceQuote(quoteId, amount, annualRate, termMonths, payment) {
-  const existing = quotes.get(quoteId);
-  if (existing === undefined) return null;
-  const updated = { ...existing, Amount: amount, AnnualRate: annualRate, TermMonths: termMonths, MonthlyPayment: payment };
-  quotes.set(quoteId, updated);
-  return updated;
-}
-
-export function removeQuote(quoteId) {
-  acceptances.delete(quoteId);
-  return quotes.delete(quoteId);
-}
-
-export function acceptQuote(quoteId, stamp) {
-  quotes.set(quoteId, { ...quotes.get(quoteId), Status: "Accepted" });
-  acceptances.set(quoteId, stamp);
-}
-
-export function acceptedAt(quoteId) {
-  return acceptances.get(quoteId) ?? null;
 }
 ```
 
@@ -952,6 +909,12 @@ test("list answers with the quotes it holds", async () => {
   assert.equal(status, 200);
   assert.equal(answer.Success, true);
   assert.ok(Array.isArray(answer.Quotes));
+});
+
+test("list repeats the request id when one is sent", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?RequestId=123ABC");
+  assert.equal(status, 200);
+  assert.equal(answer.RequestId, "123ABC");
 });
 ```
 

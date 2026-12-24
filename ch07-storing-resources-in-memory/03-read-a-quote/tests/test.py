@@ -28,18 +28,61 @@ def test_list_answers_with_the_quotes_it_holds():
     assert status == 200
     assert answer["Success"] is True
     assert isinstance(answer["Quotes"], list)
+    assert "RequestId" not in answer
 
-def test_create_answers_201_with_a_location_and_the_payment():
+
+def test_list_repeats_the_request_id_when_one_is_sent():
+    status, _, answer = call("GET", "/loan-quotes?RequestId=123ABC")
+    assert status == 200
+    assert answer["RequestId"] == "123ABC"
+
+
+def test_create_answers_201_with_a_location_and_the_quote():
     status, headers, answer = call("POST", "/loan-quotes", {"RequestId": "123ABC", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12})
     assert status == 201
-    assert headers["Location"].startswith("/loan-quotes/")
+    assert headers["Location"] == f"/loan-quotes/{answer['Id']}"
+    assert answer["RequestId"] == "123ABC"
     assert answer["MonthlyPayment"] == 860.66
     assert answer["Status"] == "Open"
 
-def test_read_answers_the_quote_and_an_unknown_id_gets_404():
-    quote_id = create_quote()
-    status, _, answer = call("GET", f"/loan-quotes/{quote_id}")
+
+def test_create_without_a_request_id_still_creates_the_quote():
+    status, _, answer = call("POST", "/loan-quotes", {"Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12})
+    assert status == 201
+    assert "RequestId" not in answer
+
+
+def test_create_with_a_term_outside_its_limit_answers_400():
+    status, _, answer = call("POST", "/loan-quotes", {"RequestId": "123ABC", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 0})
+    assert status == 400
+    assert "TermMonths must be between 1 and 600." in answer["Errors"]
+
+
+READ_SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+
+def test_read_answers_the_quote_with_its_id():
+    status, _, answer = call("GET", f"/loan-quotes/{READ_SEED_ID}")
     assert status == 200
-    assert answer["Id"] == quote_id
-    status, _, _ = call("GET", "/loan-quotes/does-not-exist")
+    assert answer["Id"] == READ_SEED_ID
+    assert answer["Status"] == "Open"
+    assert "RequestId" not in answer
+
+
+def test_read_repeats_the_request_id_when_one_is_sent():
+    status, _, answer = call("GET", f"/loan-quotes/{READ_SEED_ID}?RequestId=123ABC")
+    assert status == 200
+    assert answer["RequestId"] == "123ABC"
+
+
+def test_read_of_an_unknown_id_answers_404():
+    status, _, answer = call("GET", "/loan-quotes/00000000-0000-0000-0000-000000000000")
     assert status == 404
+    assert answer["Errors"] == ["No quote has the Id 00000000-0000-0000-0000-000000000000."]
+    assert "RequestId" not in answer
+
+
+def test_read_of_an_unknown_id_repeats_the_request_id():
+    status, _, answer = call("GET", "/loan-quotes/00000000-0000-0000-0000-000000000000?RequestId=123ABC")
+    assert status == 404
+    assert answer["RequestId"] == "123ABC"

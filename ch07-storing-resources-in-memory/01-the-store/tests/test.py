@@ -28,3 +28,10 @@ def test_list_answers_with_the_quotes_it_holds():
     assert status == 200
     assert answer["Success"] is True
     assert isinstance(answer["Quotes"], list)
+    assert "RequestId" not in answer
+
+
+def test_list_repeats_the_request_id_when_one_is_sent():
+    status, _, answer = call("GET", "/loan-quotes?RequestId=123ABC")
+    assert status == 200
+    assert answer["RequestId"] == "123ABC"

@@ -2,7 +2,7 @@
   "title": "Homework: Quote Lifecycle",
   "runtime": "none",
   "minutes": 25,
-  "objective": "Close the race in the acceptance check, choose the status for an empty update, and argue the design of deleting an accepted quote.",
+  "objective": "Predict the status of each request in a quote's lifecycle, close the race in the acceptance check, and argue the design of deleting an accepted quote.",
   "prerequisites": [
     "What the Store Does Not Do"
   ]

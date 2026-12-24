@@ -1,8 +1,8 @@
 {
   "title": "Change a Quote",
   "runtime": "none",
-  "minutes": 20,
-  "objective": "Replace a quote with PUT, change part of it with PATCH, and see the checks run in a fixed order.",
+  "minutes": 15,
+  "objective": "Create a quote with POST, answer 201 Created with a Location header, and tell shape problems from rule problems.",
   "prerequisites": [
     "Read a Quote"
   ],
@@ -13,11 +13,13 @@
     },
     "ready": "http://localhost:5000/ping",
     "request": {
-      "method": "PATCH",
-      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "method": "POST",
+      "path": "/loan-quotes",
       "body": {
         "RequestId": "",
-        "AnnualRate": 0.05
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
       }
     }
   }

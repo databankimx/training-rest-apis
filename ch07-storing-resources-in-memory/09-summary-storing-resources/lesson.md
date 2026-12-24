@@ -1,61 +1,51 @@
-
 # Summary: Storing Resources in Memory
 
-## What the server does now
+This chapter gave the server a store, so quotes survive between requests. The store is a plain collection in the server process, and it's the simplest storage a resource API can have.
 
-* `GET /loan-quotes` lists every quote in the store.
-* `POST /loan-quotes` creates a quote, answers `201 Created`, and sets the `Location` header.
-* `GET /loan-quotes/{id}` reads one quote, or answers `404 Not Found`.
-* `PUT /loan-quotes/{id}` replaces all three terms, and `PATCH` changes only the terms it sends.
-* `DELETE /loan-quotes/{id}` removes a quote and answers `204 No Content`.
-* `POST /loan-quotes/{id}/acceptance` accepts the quote, and a GET on the same address reads the acceptance.
-* The changing routes check, in order, that the quote exists, that it isn't accepted, that the body has the right shape, and that the rules hold.
-* Everything lives in memory, so a restart puts the store back to its starting quote, and each copy of the server has its own store.
+## The rules
 
-## The rules to remember
-
-* A new resource is created with a POST to its collection, and the answer's `Location` header points at it.
-* A read is a GET, and it changes nothing.
-* A repeat delete answers `404 Not Found`.
-* An accepted quote answers `409 Conflict` to every change.
-* A body with the wrong shape answers `400`, and a value that breaks a rule answers `422`.
+* A `POST` to the collection creates a resource, answers `201 Created`, and sets a `Location` header to the new address.
+* A `GET` on one resource answers `200 OK`, or `404 Not Found` when the Id isn't in the store.
+* A `PUT` replaces all the terms of an open resource, and it answers `409 Conflict` for an accepted one.
+* A `DELETE` answers `204 No Content`. A successful delete has no body, so it sends `RequestId` in a header.
+* A `POST` to `/acceptance` changes an open quote to `Accepted`. A second accept answers `409 Conflict`.
+* The store forgets everything when the process stops, holds one process only, has no limit on the list, and doesn't check the caller.
+* A check followed by a write is not one step. Two requests can race between them unless the server makes the pair atomic.
 
 ## Check yourself
 
 ```quiz
-The server restarts. What does GET /loan-quotes answer?
-◉ A list with only the starting quote in it.
-→ Right. The store lives in memory, so a restart puts it back to its starting quote.
-○ The quotes from before the restart.
-→ Nothing is written to disk, so those quotes are gone.
-○ 404 Not Found.
-→ A list is always answered, even when it's empty. The 404 is for a single quote.
-○ 500 Internal Server Error.
-→ A restart isn't an error. The store goes back to its starting quote.
+Which status code does a successful create answer with, and why not 200?
+○ 200 OK, because every success uses the same code.
+→ Creating a resource is a different result from reading one, and the code says so.
+◉ 201 Created, because a new resource now exists and the Location header says where it is.
+→ Right. The caller learns that something new was made, and where to find it.
+○ 204 No Content, because the body is only needed for reads.
+→ A create sends the new quote back, so the answer has a body.
+○ 202 Accepted, because the quote isn't final until a loan officer reviews it.
+→ 202 means the work will finish later, and this create is finished when the answer comes back.
 ```
 
 ```quiz
-A quote has been accepted. What does a PATCH that changes its rate answer?
-◉ 409 Conflict.
-→ Right. An accepted quote's terms can't change, and that check runs before the terms in the body are checked.
-○ 422 Unprocessable Entity.
-→ The rate might be fine. The problem is the quote's state, so the answer is 409.
-○ 200 OK, with the new rate.
-→ The server doesn't change an accepted quote.
-○ 400 Bad Request.
-→ The body might be well formed. The check that decides the answer is the quote's state.
+A caller sends a successful DELETE with RequestId in the query string. Where does the RequestId come back?
+◉ In a response header named RequestId, because a 204 has no body.
+→ Right. The header is the only place a 204 can carry it.
+○ In the body, the same as every other answer.
+→ A 204 has no body, so the header is the only place to repeat it.
+○ Nowhere, because a successful delete doesn't repeat anything.
+→ The rule is that a request's RequestId comes back whenever the request carried one.
+○ In the Location header, next to the address of the deleted quote.
+→ Location is for a new resource's address. A delete has no new address.
 ```
 
 ```quiz
-A quote is deleted, and a second DELETE is sent for the same Id. What does that second request get?
-◉ 404 Not Found.
-→ Right. The quote is already gone, and this course answers 404 for that.
-○ 204 No Content.
-→ Some APIs do this, but this course answers 404 so the caller can tell.
-○ 409 Conflict.
-→ 409 is for a clash with the quote's state. A missing quote is a 404.
-○ 200 OK.
-→ A 200 would mean something was returned, and nothing is left to return.
+Why can two accept requests for the same quote both answer 200 OK in the C# server?
+○ The dictionary in the store can't be read by two threads at once.
+→ The dictionary is safe for several threads. The problem is the steps around it.
+○ The Status field is a string, so comparing it is unreliable.
+→ The comparison is reliable. The problem is when the comparison happens.
+○ The 409 check runs after the write, not before it.
+→ The check runs before the write. The trouble is the gap between the two.
+◉ The check and the write are separate steps, so both requests can read Open before either one writes Accepted.
+→ Right. A safe container doesn't make a check followed by a write safe. The pair needs a lock.
 ```
-
----

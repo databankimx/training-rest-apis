@@ -35,5 +35,14 @@ public class QuoteTests
         var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
         Assert.That(status, Is.EqualTo(200));
         Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
+        Assert.That(body.TryGetProperty("RequestId", out _), Is.False);
+    }
+
+    [Test]
+    public async Task List_repeats_the_request_id_when_one_is_sent()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?RequestId=123ABC");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("RequestId").GetString(), Is.EqualTo("123ABC"));
     }
 }

@@ -84,21 +84,39 @@ app.post("/calculate-payment", (req, res) => {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
-  const requestId = body.RequestId;
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
+  const requestErrors = [];
+  const requestId = readRequestId(body, requestErrors);
+  if (requestErrors.length > 0) return rejected(res, 400, null, requestErrors);
   let errors = checkTermsPresent(body);
   if (errors.length === 0) errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
   if (errors.length > 0) return rejected(res, 400, requestId, errors);
   const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
-  res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
+  res.json({ ...answer(requestId, {}), MonthlyPayment: Number(payment.toString()) });
 });
 
 // The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
-// The response base comes first, then the answer's own data.
+// The response base comes first, then the answer's own data. RequestId appears only when the request sent one.
 function answer(requestId, data) {
-  return { RequestId: requestId, Success: true, Errors: [], ...data };
+  const base = requestId === null ? {} : { RequestId: requestId };
+  return { ...base, Success: true, Errors: [], ...data };
+}
+
+// RequestId is optional in a body. When the body has one, it must be text that isn't blank.
+function readRequestId(body, errors) {
+  if (!("RequestId" in body)) return null;
+  const value = body.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+// A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
 }
 
 // Checks each term that's present is a number. When required is true, a missing term also adds its message.
@@ -116,7 +134,7 @@ function checkTerms(body, required) {
   return errors;
 }
 
-// Reads a JSON object with a RequestId. Returns the object, or null after it has written the error answer.
+// Reads a JSON object. Returns the object, or null after it has written the error answer.
 function readBody(req, res) {
   if (!isJson(req)) {
     rejected(res, 415, null, ["The Content-Type must be application/json."]);
@@ -133,15 +151,14 @@ function readBody(req, res) {
     rejected(res, 400, null, ["The body must be a JSON object."]);
     return null;
   }
-  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
-    rejected(res, 400, null, ["RequestId is required."]);
-    return null;
-  }
   return body;
 }
 
 app.get("/loan-quotes", (req, res) => {
-  res.json(answer(null, { Quotes: allQuotes() }));
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  res.json(answer(requestId, { Quotes: allQuotes() }));
 });
 
 app.listen(5000, "localhost", () => {

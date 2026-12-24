@@ -8,21 +8,7 @@ namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
 // The loan quote endpoints. The quotes live in QuoteStore, so they last only as long as the server runs.
 public sealed class QuotesController : ApiControllerBase
 {
-    // The answer for a quote: the response base first, then the quote's own fields.
-    private static object Answer(string? requestId, Quote quote) => new
-    {
-        RequestId = requestId,
-        Success = true,
-        Errors = new List<string>(),
-        quote.Id,
-        quote.Amount,
-        quote.AnnualRate,
-        quote.TermMonths,
-        quote.MonthlyPayment,
-        quote.Status,
-    };
-
-    // Reads the body and its RequestId. When the body isn't usable, the error answer comes back instead.
+    // Reads the body and its optional RequestId. When the body isn't usable, the error answer comes back instead.
     private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
     {
         if (!Requests.IsJson(Request))
@@ -35,7 +21,7 @@ public sealed class QuotesController : ApiControllerBase
         {
             return (null, null, Rejected(400, null, errors));
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
             return (null, null, Rejected(400, null, errors));
@@ -69,9 +55,28 @@ public sealed class QuotesController : ApiControllerBase
         return errors;
     }
 
+    // A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
     [HttpGet("loan-quotes")]
     public IActionResult ListQuotes()
     {
-        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = QuoteStore.All() });
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        // The answer leaves RequestId out when the request didn't send one.
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
+        {
+            answer["RequestId"] = requestId;
+        }
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Quotes"] = QuoteStore.All();
+        return StatusCode(200, answer);
     }
 }

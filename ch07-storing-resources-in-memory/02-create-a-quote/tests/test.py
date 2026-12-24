@@ -28,10 +28,31 @@ def test_list_answers_with_the_quotes_it_holds():
     assert status == 200
     assert answer["Success"] is True
     assert isinstance(answer["Quotes"], list)
+    assert "RequestId" not in answer
 
-def test_create_answers_201_with_a_location_and_the_payment():
+
+def test_list_repeats_the_request_id_when_one_is_sent():
+    status, _, answer = call("GET", "/loan-quotes?RequestId=123ABC")
+    assert status == 200
+    assert answer["RequestId"] == "123ABC"
+
+
+def test_create_answers_201_with_a_location_and_the_quote():
     status, headers, answer = call("POST", "/loan-quotes", {"RequestId": "123ABC", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12})
     assert status == 201
-    assert headers["Location"].startswith("/loan-quotes/")
+    assert headers["Location"] == f"/loan-quotes/{answer['Id']}"
+    assert answer["RequestId"] == "123ABC"
     assert answer["MonthlyPayment"] == 860.66
     assert answer["Status"] == "Open"
+
+
+def test_create_without_a_request_id_still_creates_the_quote():
+    status, _, answer = call("POST", "/loan-quotes", {"Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12})
+    assert status == 201
+    assert "RequestId" not in answer
+
+
+def test_create_with_a_term_outside_its_limit_answers_400():
+    status, _, answer = call("POST", "/loan-quotes", {"RequestId": "123ABC", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 0})
+    assert status == 400
+    assert "TermMonths must be between 1 and 600." in answer["Errors"]

@@ -26,3 +26,9 @@ test("list answers with the quotes it holds", async () => {
   assert.equal(answer.Success, true);
   assert.ok(Array.isArray(answer.Quotes));
 });
+
+test("list repeats the request id when one is sent", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?RequestId=123ABC");
+  assert.equal(status, 200);
+  assert.equal(answer.RequestId, "123ABC");
+});

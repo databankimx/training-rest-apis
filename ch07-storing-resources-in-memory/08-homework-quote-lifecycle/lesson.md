@@ -1,52 +1,45 @@
-
 # Homework: Quote Lifecycle
 
-Each item is a design problem, and there's no automatic check for it. Write your answer first, then open the spoiler.
+This homework has no grade. Its answer keys are in spoilers, so check your work after you try each part.
 
-## Item 1: Close the race in acceptance
+## Part 1: Predict the answers
 
-Two accept requests that arrive together can both get `201 Created`, because the check and the write are separate operations. Change the C# store so that only one accept can win. Then say in one sentence which operation makes the check and the write a single step.
+Run these requests in order against a fresh server. The quote's Id is the seed quote's Id. Before you run each request, write down the status code it should return.
 
-~~~spoiler
-`ConcurrentDictionary.TryAdd` adds a key only if the key isn't already there, and it does the check and the add in one call. Make `QuoteStore.Accept` return a `bool` from that call, and have the controller answer `409 Conflict` when it returns `false`:
-
-```csharp
-public static bool Accept(string quoteId, string acceptedAt)
-{
-    if (!acceptances.TryAdd(quoteId, acceptedAt))
-    {
-        return false;
-    }
-    quotes[quoteId] = quotes[quoteId] with { Status = "Accepted" };
-    return true;
-}
-```
-
-The Python store needs a `threading.Lock` around the check and the write, because the server can run its work on threads. The JavaScript server runs one piece of code at a time, so this exact race can't happen there as it's written. Once a handler waits for a database call, the fix moves into the database, as a write that succeeds only when no acceptance exists.
-~~~
-
-## Item 2: An empty update
-
-A caller sends `PUT /loan-quotes/{id}` with only a RequestId, to a quote that's still open. Write the status code and the Errors list. Then say what a PATCH with only a RequestId would answer.
+1. `GET /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7`
+2. `POST /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance`
+3. `PUT /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7` with a body that changes the term to 24
+4. `POST /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance` again
+5. `DELETE /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7`
+6. `GET /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7`
 
 ~~~spoiler
-The answer is `400 Bad Request`, with these three messages:
-
-```json
-{"RequestId":"123ABC","Success":false,"Errors":["Amount is required.","AnnualRate is required.","TermMonths is required."]}
-```
-
-PUT replaces the whole quote, so every term is required, and a missing term is a shape problem. A PATCH with only a RequestId changes nothing, so it answers `200 OK` with the quote as it was.
+1. `200 OK`. The quote is open.
+2. `200 OK`. The status changes to `Accepted`.
+3. `409 Conflict`. An accepted quote can't be changed.
+4. `409 Conflict`. A second accept is refused.
+5. `204 No Content`. Delete is allowed on an accepted quote.
+6. `404 Not Found`. The quote is gone.
 ~~~
 
-## Item 3: Deleting an accepted quote
+## Part 2: Close the race
 
-The current code lets a caller delete an accepted quote, and removes its acceptance with it. Write one argument for allowing that, and one against. Then say which answer you would choose for a loan the customer has already signed.
+Read the section What the Store Does Not Do again, and then answer these questions about the C# acceptance route.
+
+* Which two statements in `QuotesController.AcceptQuote` form the race?
+* What would a `lock` around both statements do, and why would the lock object have to be the same for every request?
+* Does the same race exist for a `PUT` and an accept on the same quote? Explain your answer.
 
 ~~~spoiler
-For allowing it: the caller owns the quote, and may have a good reason to want it gone. Against it: the acceptance is the record that the customer agreed to these terms, and deleting it erases that record.
-
-For a signed loan, most designs refuse the delete with `409 Conflict`, or they keep the acceptance and mark the quote as withdrawn. Either way, the agreement stays on file. Whichever you choose, the answer should be the same across the whole API.
+* The statements are the `quote.Status == "Accepted"` check and the call to `QuoteStore.Accept`. Between them, another request can change the status.
+* A `lock` makes the check and the write one step for one thread at a time. The lock object must be the same for every request, usually a `private static readonly object` in `QuoteStore`, because a lock on different objects protects nothing.
+* Yes. The `PUT` route reads the status, checks it, and then replaces the quote. An accept that runs between the read and the replace can change the status, and the `PUT` would then replace the quote with the old status. The same lock covers both routes.
 ~~~
 
----
+## Part 3: Argue the delete rule
+
+The delete route allows deleting an accepted quote. Write two or three sentences for each side. Argue for allowing it, then argue for refusing it with a `409 Conflict`. Then say which side you would choose for a real loan office and why.
+
+~~~spoiler
+For allowing it: the customer may change their mind, and the store should let a caller remove a quote they no longer want. For refusing it: a customer may have acted on the accepted terms, and removing the record leaves no proof of what was agreed. A reasonable choice for a real loan office is to refuse the delete, or to record the withdrawal as a new fact instead of removing the quote. Any answer that gives a reason and admits the cost of the other choice is a good one.
+~~~

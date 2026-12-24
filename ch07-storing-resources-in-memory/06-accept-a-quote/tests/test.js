@@ -27,53 +27,157 @@ test("list answers with the quotes it holds", async () => {
   assert.ok(Array.isArray(answer.Quotes));
 });
 
-test("create answers 201 with a Location and the payment", async () => {
+test("list repeats the request id when one is sent", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?RequestId=123ABC");
+  assert.equal(status, 200);
+  assert.equal(answer.RequestId, "123ABC");
+});
+
+test("create answers 201 with a location and the quote", async () => {
   const { status, location, answer } = await call("POST", "/loan-quotes", { RequestId: "123ABC", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
   assert.equal(status, 201);
-  assert.ok(location.startsWith("/loan-quotes/"));
+  assert.equal(location, `/loan-quotes/${answer.Id}`);
+  assert.equal(answer.RequestId, "123ABC");
   assert.equal(answer.MonthlyPayment, 860.66);
   assert.equal(answer.Status, "Open");
 });
 
-test("read answers the quote and an unknown id gets 404", async () => {
-  const quoteId = await createQuote();
-  const { status, answer } = await call("GET", `/loan-quotes/${quoteId}`);
+test("create without a request id still creates the quote", async () => {
+  const { status, answer } = await call("POST", "/loan-quotes", { Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
+  assert.equal(status, 201);
+  assert.equal("RequestId" in answer, false);
+});
+
+test("create with a term outside its limit answers 400", async () => {
+  const { status, answer } = await call("POST", "/loan-quotes", { RequestId: "123ABC", Amount: 10000, AnnualRate: 0.06, TermMonths: 0 });
+  assert.equal(status, 400);
+  assert.ok(answer.Errors.includes("TermMonths must be between 1 and 600."));
+});
+
+const READ_SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+test("read answers the quote with its id", async () => {
+  const { status, answer } = await call("GET", `/loan-quotes/${READ_SEED_ID}`);
   assert.equal(status, 200);
-  assert.equal(answer.Id, quoteId);
-  const missing = await call("GET", "/loan-quotes/does-not-exist");
-  assert.equal(missing.status, 404);
+  assert.equal(answer.Id, READ_SEED_ID);
+  assert.equal(answer.Status, "Open");
+  assert.equal("RequestId" in answer, false);
 });
 
-test("patch changes only the rate and put replaces the terms", async () => {
-  const quoteId = await createQuote();
-  const patched = await call("PATCH", `/loan-quotes/${quoteId}`, { RequestId: "123ABC", AnnualRate: 0.05 });
-  assert.equal(patched.status, 200);
-  assert.equal(patched.answer.MonthlyPayment, 856.07);
-  assert.equal(patched.answer.TermMonths, 12);
-  const replaced = await call("PUT", `/loan-quotes/${quoteId}`, { RequestId: "123ABC", Amount: 10000, AnnualRate: 0.06, TermMonths: 24 });
-  assert.equal(replaced.status, 200);
-  assert.equal(replaced.answer.MonthlyPayment, 443.21);
+test("read repeats the request id when one is sent", async () => {
+  const { status, answer } = await call("GET", `/loan-quotes/${READ_SEED_ID}?RequestId=123ABC`);
+  assert.equal(status, 200);
+  assert.equal(answer.RequestId, "123ABC");
 });
 
-test("delete answers 204, and a second delete answers 404", async () => {
-  const quoteId = await createQuote();
-  const first = await call("DELETE", `/loan-quotes/${quoteId}`);
-  assert.equal(first.status, 204);
-  const read = await call("GET", `/loan-quotes/${quoteId}`);
-  assert.equal(read.status, 404);
-  const second = await call("DELETE", `/loan-quotes/${quoteId}`);
-  assert.equal(second.status, 404);
+test("read of an unknown id answers 404", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes/00000000-0000-0000-0000-000000000000");
+  assert.equal(status, 404);
+  assert.deepEqual(answer.Errors, ["No quote has the Id 00000000-0000-0000-0000-000000000000."]);
+  assert.equal("RequestId" in answer, false);
 });
 
-test("accepting a quote blocks a second accept and any change", async () => {
-  const quoteId = await createQuote();
-  const accepted = await call("POST", `/loan-quotes/${quoteId}/acceptance`, { RequestId: "123ABC" });
-  assert.equal(accepted.status, 201);
-  assert.equal(accepted.location, `/loan-quotes/${quoteId}/acceptance`);
-  const again = await call("POST", `/loan-quotes/${quoteId}/acceptance`, { RequestId: "123ABC" });
-  assert.equal(again.status, 409);
-  const changed = await call("PATCH", `/loan-quotes/${quoteId}`, { RequestId: "123ABC", AnnualRate: 0.05 });
-  assert.equal(changed.status, 409);
-  const read = await call("GET", `/loan-quotes/${quoteId}`);
-  assert.equal(read.answer.Status, "Accepted");
+test("read of an unknown id repeats the request id", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes/00000000-0000-0000-0000-000000000000?RequestId=123ABC");
+  assert.equal(status, 404);
+  assert.equal(answer.RequestId, "123ABC");
+});
+
+test("put changes the terms and recomputes the payment", async () => {
+  const id = await createQuote();
+  const { status, answer } = await call("PUT", `/loan-quotes/${id}`, { Amount: 10000, AnnualRate: 0.06, TermMonths: 24 });
+  assert.equal(status, 200);
+  assert.equal(answer.Id, id);
+  assert.equal(answer.TermMonths, 24);
+  assert.equal(answer.MonthlyPayment, 443.21);
+  assert.equal(answer.Status, "Open");
+});
+
+test("put repeats the request id when one is sent", async () => {
+  const id = await createQuote();
+  const { status, answer } = await call("PUT", `/loan-quotes/${id}`, { RequestId: "123ABC", Amount: 10000, AnnualRate: 0.06, TermMonths: 24 });
+  assert.equal(status, 200);
+  assert.equal(answer.RequestId, "123ABC");
+});
+
+test("put to an unknown id answers 404", async () => {
+  const { status, answer } = await call("PUT", "/loan-quotes/00000000-0000-0000-0000-000000000000", { Amount: 10000, AnnualRate: 0.06, TermMonths: 24 });
+  assert.equal(status, 404);
+  assert.deepEqual(answer.Errors, ["No quote has the Id 00000000-0000-0000-0000-000000000000."]);
+});
+
+test("put with a bad term answers 400 and keeps the quote", async () => {
+  const id = await createQuote();
+  const { status, answer } = await call("PUT", `/loan-quotes/${id}`, { Amount: 10000, AnnualRate: 0.06, TermMonths: 0 });
+  assert.equal(status, 400);
+  assert.ok(answer.Errors.includes("TermMonths must be between 1 and 600."));
+  const after = await call("GET", `/loan-quotes/${id}`);
+  assert.equal(after.answer.TermMonths, 12);
+});
+
+test("delete answers 204 and the quote is gone", async () => {
+  const id = await createQuote();
+  const { status, answer } = await call("DELETE", `/loan-quotes/${id}`);
+  assert.equal(status, 204);
+  assert.equal(answer, null);
+  const after = await call("GET", `/loan-quotes/${id}`);
+  assert.equal(after.status, 404);
+});
+
+test("delete repeats the request id in a header", async () => {
+  const id = await createQuote();
+  const response = await fetch(`${BASE}/loan-quotes/${id}?RequestId=123ABC`, { method: "DELETE" });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("RequestId"), "123ABC");
+});
+
+test("delete without a request id sends no header", async () => {
+  const id = await createQuote();
+  const response = await fetch(`${BASE}/loan-quotes/${id}`, { method: "DELETE" });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("RequestId"), null);
+});
+
+test("delete of an unknown id answers 404", async () => {
+  const { status, answer } = await call("DELETE", "/loan-quotes/00000000-0000-0000-0000-000000000000?RequestId=123ABC");
+  assert.equal(status, 404);
+  assert.deepEqual(answer.Errors, ["No quote has the Id 00000000-0000-0000-0000-000000000000."]);
+  assert.equal(answer.RequestId, "123ABC");
+});
+
+test("accept answers 200 with the accepted quote", async () => {
+  const id = await createQuote();
+  const { status, answer } = await call("POST", `/loan-quotes/${id}/acceptance`);
+  assert.equal(status, 200);
+  assert.equal(answer.Id, id);
+  assert.equal(answer.Status, "Accepted");
+});
+
+test("accept twice answers 409", async () => {
+  const id = await createQuote();
+  await call("POST", `/loan-quotes/${id}/acceptance`);
+  const { status, answer } = await call("POST", `/loan-quotes/${id}/acceptance`);
+  assert.equal(status, 409);
+  assert.deepEqual(answer.Errors, ["This quote has already been accepted."]);
+});
+
+test("put after accept answers 409", async () => {
+  const id = await createQuote();
+  await call("POST", `/loan-quotes/${id}/acceptance`);
+  const { status, answer } = await call("PUT", `/loan-quotes/${id}`, { Amount: 10000, AnnualRate: 0.06, TermMonths: 24 });
+  assert.equal(status, 409);
+  assert.deepEqual(answer.Errors, ["An accepted quote can't be changed."]);
+});
+
+test("accept repeats the request id from the body", async () => {
+  const id = await createQuote();
+  const { status, answer } = await call("POST", `/loan-quotes/${id}/acceptance`, { RequestId: "123ABC" });
+  assert.equal(status, 200);
+  assert.equal(answer.RequestId, "123ABC");
+});
+
+test("accept of an unknown id answers 404", async () => {
+  const { status, answer } = await call("POST", "/loan-quotes/00000000-0000-0000-0000-000000000000/acceptance");
+  assert.equal(status, 404);
+  assert.deepEqual(answer.Errors, ["No quote has the Id 00000000-0000-0000-0000-000000000000."]);
 });

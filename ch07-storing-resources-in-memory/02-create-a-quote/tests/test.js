@@ -27,10 +27,29 @@ test("list answers with the quotes it holds", async () => {
   assert.ok(Array.isArray(answer.Quotes));
 });
 
-test("create answers 201 with a Location and the payment", async () => {
+test("list repeats the request id when one is sent", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?RequestId=123ABC");
+  assert.equal(status, 200);
+  assert.equal(answer.RequestId, "123ABC");
+});
+
+test("create answers 201 with a location and the quote", async () => {
   const { status, location, answer } = await call("POST", "/loan-quotes", { RequestId: "123ABC", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
   assert.equal(status, 201);
-  assert.ok(location.startsWith("/loan-quotes/"));
+  assert.equal(location, `/loan-quotes/${answer.Id}`);
+  assert.equal(answer.RequestId, "123ABC");
   assert.equal(answer.MonthlyPayment, 860.66);
   assert.equal(answer.Status, "Open");
+});
+
+test("create without a request id still creates the quote", async () => {
+  const { status, answer } = await call("POST", "/loan-quotes", { Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
+  assert.equal(status, 201);
+  assert.equal("RequestId" in answer, false);
+});
+
+test("create with a term outside its limit answers 400", async () => {
+  const { status, answer } = await call("POST", "/loan-quotes", { RequestId: "123ABC", Amount: 10000, AnnualRate: 0.06, TermMonths: 0 });
+  assert.equal(status, 400);
+  assert.ok(answer.Errors.includes("TermMonths must be between 1 and 600."));
 });

@@ -2,209 +2,225 @@
 
 ~~~paths
 @all
-Deleting a quote uses the same address with the DELETE method. A successful delete answers `204 No Content`, with no body, because there's nothing left to return. Deleting a quote that's already gone answers `404 Not Found`, which is accurate: the quote isn't there. Deleting also removes the quote's acceptance, if it has one, so no record is left behind that points at nothing.
+A caller removes a quote with `DELETE /loan-quotes/{id}`. The server takes the quote out of the store and answers `204 No Content`. A `204` has no body, so there's nothing to repeat the `RequestId` in. The route puts it in a response header named `RequestId` instead, and only when the caller sent one.
 
-> **Aside: Should a repeat delete be 404 or 204?** Some APIs answer 204 both times, so the caller never has to think about it. This course answers 404, so the caller can tell that the quote was already gone. Either choice works. Pick one, and keep it across the whole API.
+A quote that doesn't exist answers `404 Not Found`, and that answer does have a body, so the `RequestId` goes in the body the same way it does on the other error answers.
 
-The complete files for this step are in the Complete files lesson after this one. Copy them from there, since the snippets above are only the parts that change.
+Deleting an accepted quote is allowed. An accepted quote is a promise that the caller has already acted on, and this tutorial lets the caller withdraw the quote from the store anyway, so the route doesn't check the status.
+
+The complete files for this lesson are in the Complete files lesson after this one.
 
 @csharp
-The store's `Remove` method deletes the quote and its acceptance. It returns `true` only when a quote was there to delete.
+### Removing the quote
+
+`QuoteStore.Remove` takes the quote out of the dictionary, and it returns `true` when there was a quote to take out.
 
 ```csharp
-    public static bool Remove(string quoteId)
-    {
-        acceptances.TryRemove(quoteId, out _);
-        return quotes.TryRemove(quoteId, out _);
-    }
+    public static bool Remove(string id) => quotes.TryRemove(id, out _);
 ```
 
-* `TryRemove` removes the key and returns `true` when it was there. `out _` discards the removed value, because the code doesn't need it.
-
-The route:
+The route is a method in `QuotesController`. It reads the `RequestId` from the query string, as the read route does, and then it removes the quote.
 
 ```csharp
+        // DELETE /loan-quotes/{id} removes a quote. A successful delete has no body, so RequestId comes back in a header.
     [HttpDelete("loan-quotes/{id}")]
     public IActionResult DeleteQuote(string id)
     {
+        // A DELETE has no body, so the RequestId comes from the query string. It's optional.
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            // If the caller sent a RequestId, it must be text that isn't blank.
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        // Remove the quote. Remove returns false when the store didn't hold it.
         if (!QuoteStore.Remove(id))
         {
-            return Rejected(404, null, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
-        return StatusCode(204);
+        // A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+        if (requestId is not null)
+        {
+            Response.Headers["RequestId"] = requestId;
+        }
+        // Answer 204 No Content.
+        return NoContent();
     }
 ```
 
-* `[HttpDelete]` answers a DELETE to the quote's address.
-* When `Remove` returns `false`, the quote wasn't there, so the answer is `404`.
-* `StatusCode(204)` sends the status with no body.
+* `Response.Headers["RequestId"]` sets the header. The `204` has no body, so the header is the only place the caller can see the `RequestId`.
+* `NoContent()` sends the `204` with an empty body.
 
 @python
-The store's `remove` function deletes the quote and its acceptance.
+### Removing the quote
+
+`store.remove` takes the quote out of the dictionary and returns `True` when there was a quote to take out.
 
 ```python
 def remove(quote_id: str) -> bool:
-    _acceptances.pop(quote_id, None)
     return _quotes.pop(quote_id, None) is not None
 ```
 
-* `dict.pop(key, None)` removes the key and returns its value, or `None` when the key isn't there. It doesn't raise an error.
-* `is not None` turns that into `True` or `False`: `True` only when a quote was removed.
-
-The route needs `Response`, which is why the `fastapi` import changes. Add `Response` to the import at the top of `app.py`:
-
-```python
-from fastapi import FastAPI, Request, Response
-```
+The route is a function in `app.py`. It reads the `RequestId` from the query string, as the read route does, and then it removes the quote.
 
 ```python
 @app.delete("/loan-quotes/{quote_id}")
-def delete_quote(quote_id: str):
+def delete_quote(quote_id: str, request: Request):
+    # A DELETE has no body, so the RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Remove the quote. remove returns False when the store didn't hold it.
     if not store.remove(quote_id):
-        return rejected(404, None, ["No quote has that Id."])
-    return Response(status_code=204)
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+    headers = {} if request_id is None else {"RequestId": request_id}
+    # Answer 204 No Content.
+    return Response(status_code=204, headers=headers)
 ```
 
-* `@app.delete` connects the function to a DELETE request.
-* `Response(status_code=204)` is an answer with no body.
+* The `headers` dictionary holds the `RequestId` only when the caller sent one. The `Response` class sends the `204` with an empty body.
+* The import of `Response` comes from `fastapi`, next to the import of `JSONResponse`.
 
 @javascript
-The store's `removeQuote` function deletes the quote and its acceptance.
+### Removing the quote
+
+`removeQuote` deletes the quote from the `Map`. The `delete` method returns `true` when the key was there.
 
 ```javascript
-export function removeQuote(quoteId) {
-  acceptances.delete(quoteId);
-  return quotes.delete(quoteId);
+export function removeQuote(id) {
+  return quotes.delete(id);
 }
 ```
 
-* `Map.delete` removes the key and returns `true` when it was there, or `false` when it wasn't. The route uses that result.
-
-The route:
+The route is a `delete` handler in `server.js`. It reads the `RequestId` from the query string, as the read route does, and then it removes the quote.
 
 ```javascript
-app.delete("/loan-quotes/:quoteId", (req, res) => {
-  if (!removeQuote(req.params.quoteId)) return rejected(res, 404, null, ["No quote has that Id."]);
+app.delete("/loan-quotes/:id", (req, res) => {
+  // A DELETE has no body, so the RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Remove the quote. removeQuote returns false when the store didn't hold it.
+  if (!removeQuote(req.params.id)) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+  if (requestId !== null) res.set("RequestId", requestId);
+  // Answer 204 No Content.
   res.status(204).end();
 });
 ```
 
-* `app.delete` connects the function to a DELETE request.
-* When `removeQuote` returns `false`, the answer is `404`.
-* `res.status(204).end()` sends the status with no body.
+* `res.set("RequestId", ...)` sets the header only when the caller sent one.
+* `res.status(204).end()` sends the `204` with no body.
 
 @all
 ## Try it
 
-The store starts with the quote `7c9e6679-7425-40de-944b-e07fc1f90ae7`. Restart the server first if the quote is already gone. Then delete it by that Id:
-
-```pwsh
-curl.exe -i -X DELETE http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
-```
-
-```text
-HTTP/1.1 204 No Content
-```
-
-Read it back, and you get `404 Not Found`:
+Read the seed quote first, to see that it's in the store:
 
 ```pwsh
 curl.exe -i http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
 ```
 
-```text
-HTTP/1.1 404 Not Found
+The first line is `HTTP/1.1 200 OK`, and the body shows the quote with the status `Open`. If the answer is a `404`, the quote was already removed, so restart the server to bring the seed quote back.
 
-{"Success":false,"Errors":["No quote has that Id."]}
-```
-
-Delete it a second time, and the answer is the same:
+Remove the seed quote:
 
 ```pwsh
-curl.exe -i -X DELETE http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
+curl.exe -i -X DELETE "http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7?RequestId=123ABC"
 ```
 
-```text
-HTTP/1.1 404 Not Found
+The first line is `HTTP/1.1 204 No Content`. A header named `RequestId` has the value `123ABC`, and the response has no body.
 
-{"Success":false,"Errors":["No quote has that Id."]}
+Read the quote again:
+
+```pwsh
+curl.exe -i http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
 ```
+
+The first line is `HTTP/1.1 404 Not Found`, and the `Errors` list says `No quote has the Id 7c9e6679-7425-40de-944b-e07fc1f90ae7.` The seed quote comes back the next time the server starts.
 
 ## Check it automatically
 
-The check deletes a quote. It passes when the delete answers `204 No Content`, a read of the same Id answers `404 Not Found`, and a second delete answers `404 Not Found`.
+Before you run these checks, stop the server and start it again. The Try it section above changed the seed quote, and the read checks depend on the seed quote as the server started. Without the restart, the read checks fail.
+
+The check file gets four new tests.
+
+* The first checks that a delete answers `204` with no body, and that the quote can't be read afterward.
+* The second checks that a `RequestId` in the query string comes back in a header.
+* The third checks that a delete without a `RequestId` sends no such header.
+* The fourth checks that a delete of an unknown Id answers `404`, with the `RequestId` in the body.
 
 @csharp
-Add this method inside the `QuoteTests` class in `ReferenceServer.Tests\QuoteTests.cs`, after the last test:
+Add these tests to the `QuoteTests` class in `ReferenceServer.Tests\QuoteTests.cs`, after the put tests. They use the `Send` and `CreateQuote` helpers from earlier lessons, plus the shared `Client`:
 
 ```csharp
     [Test]
-    public async Task Delete_answers_204_and_a_second_delete_answers_404()
+    public async Task Delete_answers_204_and_the_quote_is_gone()
     {
-        string id = await CreateQuote();
-        var (first, _, _) = await Send(HttpMethod.Delete, $"/loan-quotes/{id}");
-        Assert.That(first, Is.EqualTo(204));
-        var (read, _, _) = await Send(HttpMethod.Get, $"/loan-quotes/{id}");
-        Assert.That(read, Is.EqualTo(404));
-        var (second, _, _) = await Send(HttpMethod.Delete, $"/loan-quotes/{id}");
-        Assert.That(second, Is.EqualTo(404));
+        var id = await CreateQuote();
+        var (status, _, _) = await Send(HttpMethod.Delete, $"/loan-quotes/{id}");
+        Assert.That(status, Is.EqualTo(204));
+        var (after, _, _) = await Send(HttpMethod.Get, $"/loan-quotes/{id}");
+        Assert.That(after, Is.EqualTo(404));
     }
 ```
 
-* `_` in the tuple means "I don't need this value", here the Location and body.
-
-From the solution folder, in a second PowerShell 7 window, run:
+The other three tests follow the same pattern. Run the check from the solution folder in a second PowerShell 7 window:
 
 ```pwsh
 dotnet test ReferenceServer.Tests
 ```
 
-Expect a line that starts with `Passed!` and says `Passed: 5`.
+Expect a line that starts with `Passed!` and says `Passed: 17`.
 
 @python
-Add this function to the end of `tests\test.py`:
+Add these tests to `tests\test.py`, after the put tests. They use the `call` and `create_quote` helpers from earlier lessons:
 
 ```python
-def test_delete_answers_204_and_a_second_delete_answers_404():
+def test_delete_answers_204_and_the_quote_is_gone():
     quote_id = create_quote()
-    status, _, _ = call("DELETE", f"/loan-quotes/{quote_id}")
+    status, _, answer = call("DELETE", f"/loan-quotes/{quote_id}")
     assert status == 204
+    assert answer is None
     status, _, _ = call("GET", f"/loan-quotes/{quote_id}")
-    assert status == 404
-    status, _, _ = call("DELETE", f"/loan-quotes/{quote_id}")
     assert status == 404
 ```
 
-Run the check from the project folder in a second PowerShell 7 window:
+The other three tests follow the same pattern. With the server running, run the check from the project folder in a second PowerShell 7 window:
 
 ```pwsh
 python -m pytest tests\test.py -v
 ```
 
-Expect a line that says `5 passed`.
+Expect a line that says `17 passed`.
 
 @javascript
-Add this test to the end of `tests/test.js`:
+Add these tests to `tests/test.js`, after the put tests. They use the `call` and `createQuote` helpers from earlier lessons:
 
 ```javascript
-test("delete answers 204, and a second delete answers 404", async () => {
-  const quoteId = await createQuote();
-  const first = await call("DELETE", `/loan-quotes/${quoteId}`);
-  assert.equal(first.status, 204);
-  const read = await call("GET", `/loan-quotes/${quoteId}`);
-  assert.equal(read.status, 404);
-  const second = await call("DELETE", `/loan-quotes/${quoteId}`);
-  assert.equal(second.status, 404);
+test("delete answers 204 and the quote is gone", async () => {
+  const id = await createQuote();
+  const { status, answer } = await call("DELETE", `/loan-quotes/${id}`);
+  assert.equal(status, 204);
+  assert.equal(answer, null);
+  const after = await call("GET", `/loan-quotes/${id}`);
+  assert.equal(after.status, 404);
 });
 ```
 
-Run the check from the project folder in a second PowerShell 7 window:
+The other three tests follow the same pattern. With the server running, run the check from the project folder in a second PowerShell 7 window:
 
 ```pwsh
 node --test tests/test.js
 ```
 
-Expect a line that says `# pass 5`.
+Expect a line that says `# pass 17`.
 
 ~~~
 

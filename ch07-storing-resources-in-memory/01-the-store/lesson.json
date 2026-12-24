@@ -2,7 +2,7 @@
   "title": "The Store",
   "runtime": "none",
   "minutes": 15,
-  "objective": "Build the in-memory store and the shared helpers, and list the quotes it holds.",
+  "objective": "Build the in-memory store and the shared helpers, and list the quotes it holds, with an optional RequestId.",
   "prerequisites": [
     "Summary: Bodies and Errors"
   ],

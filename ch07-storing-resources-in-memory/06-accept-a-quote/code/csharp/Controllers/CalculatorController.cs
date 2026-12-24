@@ -21,10 +21,10 @@ public sealed class CalculatorController : ApiControllerBase
         {
             return Rejected(400, null, errors);
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
-            return Rejected(400, requestId, errors);
+            return Rejected(400, null, errors);
         }
         errors.AddRange(CheckTermsPresent(body.Value));
         if (errors.Count > 0)

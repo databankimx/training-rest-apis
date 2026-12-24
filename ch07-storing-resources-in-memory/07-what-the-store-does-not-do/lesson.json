@@ -1,8 +1,8 @@
 {
   "title": "What the Store Does Not Do",
   "runtime": "none",
-  "minutes": 10,
-  "objective": "Explain what the in-memory store forgets, where it can go wrong, and why the acceptance check has a gap.",
+  "minutes": 12,
+  "objective": "Name the limits of the in-memory store, and explain how the acceptance check can race.",
   "prerequisites": [
     "Accept a Quote"
   ]

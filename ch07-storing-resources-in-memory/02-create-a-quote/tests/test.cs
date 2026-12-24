@@ -35,15 +35,41 @@ public class QuoteTests
         var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
         Assert.That(status, Is.EqualTo(200));
         Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
+        Assert.That(body.TryGetProperty("RequestId", out _), Is.False);
     }
 
     [Test]
-    public async Task Create_answers_201_with_a_location_and_the_payment()
+    public async Task List_repeats_the_request_id_when_one_is_sent()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?RequestId=123ABC");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("RequestId").GetString(), Is.EqualTo("123ABC"));
+    }
+
+    [Test]
+    public async Task Create_answers_201_with_a_location_and_the_quote()
     {
         var (status, location, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
         Assert.That(status, Is.EqualTo(201));
-        Assert.That(location, Does.StartWith("/loan-quotes/"));
+        Assert.That(location, Is.EqualTo($"/loan-quotes/{body.GetProperty("Id").GetString()}"));
+        Assert.That(body.GetProperty("RequestId").GetString(), Is.EqualTo("123ABC"));
         Assert.That(body.GetProperty("MonthlyPayment").GetDecimal(), Is.EqualTo(860.66m));
         Assert.That(body.GetProperty("Status").GetString(), Is.EqualTo("Open"));
+    }
+
+    [Test]
+    public async Task Create_without_a_request_id_still_creates_the_quote()
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        Assert.That(body.TryGetProperty("RequestId", out _), Is.False);
+    }
+
+    [Test]
+    public async Task Create_with_a_term_outside_its_limit_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":0}""");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Does.Contain("TermMonths must be between 1 and 600."));
     }
 }

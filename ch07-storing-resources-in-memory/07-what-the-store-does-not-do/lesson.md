@@ -1,55 +1,35 @@
-
 # What the Store Does Not Do
 
-The store works, and it has limits you need to know about before you rely on it. You'll meet each of these again later in the course. Knowing them now keeps the design honest.
+The store works, and it's easy to read. It also has limits, and a design isn't finished until you know where they are. This lesson names them so you can judge them before a database replaces the store.
 
-## It forgets everything when the server stops
+## It forgets everything when it stops
 
-Quotes live in the server's memory, and nothing is written to disk. Stop the server, start it again, and ask for the list:
+The store lives in the server process. When the server stops, every quote goes with it, and the seed quote comes back the next time the server starts. Nothing is written to a disk, so a crash loses the same data as a clean stop.
 
-```pwsh
-curl.exe http://localhost:5000/loan-quotes
-```
+## It holds one process only
 
-```json
-{"RequestId":null,"Success":true,"Errors":[],"Quotes":[{"Id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","Amount":10000,"AnnualRate":0.06,"TermMonths":12,"MonthlyPayment":860.66,"Status":"Open"}]}
-```
+Each server process has its own store. Two copies of the server, running behind a load balancer, would each hold a different set of quotes, and a caller could create a quote on one copy and find it missing on the other. A database solves this by being the one place every copy reads from.
 
-After the restart, the list holds only the starting quote, `7c9e6679-7425-40de-944b-e07fc1f90ae7`. Every quote created before the restart is gone, along with its acceptances. A caller who saved the Id of one of those quotes gets `404 Not Found` for it. That's an honest answer, but it's a poor experience for the customer.
+## It has no limit
 
-## Each copy of the server has its own store
+The list route answers with every quote the store holds. That's fine for a demonstration, but a store with thousands of quotes would send thousands of quotes in one answer. A production API pages the list, so each answer carries a bounded number of quotes and a way to ask for the next page.
 
-Run two copies of the server, and each one has its own dictionary. A quote created on one copy doesn't exist on the other. Suppose the first copy is on port 5000 and the second is on port 5001. A caller that created a quote on 5000 and asks 5001 for it gets:
+## It doesn't check who is asking
 
-```pwsh
-curl.exe -i http://localhost:5001/loan-quotes/6b1f0c2e-8a4d-4e7b-9c3a-2d5e8f1a7b90
-```
+Any caller can read, change, delete, or accept any quote, because the server doesn't know who the caller is. Real quotes belong to customers and loan officers, and a real API checks the caller before it reads or changes anything. This tutorial leaves that out for simplicity, and a later chapter on security would have to add it.
 
-```text
-HTTP/1.1 404 Not Found
+## Two requests can race on the acceptance check
 
-{"Success":false,"Errors":["No quote has that Id."]}
-```
+The acceptance route checks the status, and then it changes the status. Those are two separate steps. Suppose two callers send an accept for the same open quote at the same moment. Each request can read `Open` before either one writes `Accepted`. Both then pass the `409` check, and both answers say `200 OK`.
 
-Behind a load balancer, the same caller would find its quote one time and get a 404 the next. Fixing that needs storage that every copy of the server shares, and that's outside this chapter.
+The answer depends on how the server runs the requests:
 
-## Two accepts can race
+* In the C# server, each request runs on its own thread, so two accepts can interleave. The dictionary is safe to use from several threads, but a check followed by a write is not one safe step, even when each part is safe on its own.
+* In the Python server, the check and the write happen with no `await` between them, so one worker runs them without interruption. A deployment with several workers would have the same race as the C# server.
+* In the JavaScript server, each route runs to the end before the next request starts, so this race doesn't happen. That's a property of this server, not a rule any caller can rely on.
 
-The accept route checks for an existing acceptance and then writes one. Here is how two requests that arrive together can both pass the check:
+The homework asks you to close the race in the C# server. The fix is to make the check and the write one step.
 
-| Time | First request | Second request |
-| --- | --- | --- |
-| 1 | Reads: no acceptance yet | |
-| 2 | | Reads: no acceptance yet |
-| 3 | Writes the acceptance, answers 201 | |
-| 4 | | Writes the acceptance, answers 201 |
+## It has no rule for deleting an accepted quote
 
-Both callers get `201 Created`, and the second write replaces the first time. The store can't stop this, because the check and the write are two separate operations.
-
-Whether the race can happen depends on the language. The C# server runs requests on separate threads, so the race is real there. The Python and JavaScript routes run the check and the write with no `await` between them, so one process can't interleave them. That's an accident of how those routes are written, not a guarantee, and it stops being true the moment a route waits for a database. The homework asks you to close the gap.
-
-## It never gives memory back
-
-Every create adds to the dictionary, and only a delete removes from it. The list returns every quote in one answer, with no paging. A handful of quotes is fine. A large store needs paging, which the course covers in a later chapter.
-
----
+The delete route removes an accepted quote as easily as an open one. That's a choice, and the homework asks you to argue it. A customer may have acted on an accepted quote, and removing it can leave the loan office with no record of what was agreed.

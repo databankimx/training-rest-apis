@@ -1,8 +1,8 @@
 {
   "title": "Summary: Storing Resources in Memory",
   "runtime": "none",
-  "minutes": 6,
-  "objective": "Recall the routes the server now has, the rules they follow, and what the store does not do.",
+  "minutes": 10,
+  "objective": "Recall the status codes and the store's limits that this chapter taught.",
   "prerequisites": [
     "Homework: Quote Lifecycle"
   ]

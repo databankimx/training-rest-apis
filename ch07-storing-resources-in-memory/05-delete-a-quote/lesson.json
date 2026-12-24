@@ -1,8 +1,8 @@
 {
   "title": "Delete a Quote",
   "runtime": "none",
-  "minutes": 12,
-  "objective": "Delete a quote with DELETE, answer 204 No Content, and answer 404 for a quote that's already gone.",
+  "minutes": 15,
+  "objective": "Create a quote with POST, answer 201 Created with a Location header, and tell shape problems from rule problems.",
   "prerequisites": [
     "Change a Quote"
   ],
@@ -13,8 +13,14 @@
     },
     "ready": "http://localhost:5000/ping",
     "request": {
-      "method": "DELETE",
-      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "RequestId": "",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
     }
   }
 }

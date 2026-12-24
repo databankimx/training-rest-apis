@@ -8,21 +8,7 @@ namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
 // The loan quote endpoints. The quotes live in QuoteStore, so they last only as long as the server runs.
 public sealed class QuotesController : ApiControllerBase
 {
-    // The answer for a quote: the response base first, then the quote's own fields.
-    private static object Answer(string? requestId, Quote quote) => new
-    {
-        RequestId = requestId,
-        Success = true,
-        Errors = new List<string>(),
-        quote.Id,
-        quote.Amount,
-        quote.AnnualRate,
-        quote.TermMonths,
-        quote.MonthlyPayment,
-        quote.Status,
-    };
-
-    // Reads the body and its RequestId. When the body isn't usable, the error answer comes back instead.
+    // Reads the body and its optional RequestId. When the body isn't usable, the error answer comes back instead.
     private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
     {
         if (!Requests.IsJson(Request))
@@ -35,7 +21,7 @@ public sealed class QuotesController : ApiControllerBase
         {
             return (null, null, Rejected(400, null, errors));
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
             return (null, null, Rejected(400, null, errors));
@@ -69,45 +55,105 @@ public sealed class QuotesController : ApiControllerBase
         return errors;
     }
 
-    [HttpGet("loan-quotes")]
-    public IActionResult ListQuotes()
+    // The answer for a quote: RequestId first, but only when the request sent one. Then the quote's own fields.
+    private static Dictionary<string, object?> Answer(string? requestId, Quote quote)
     {
-        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = QuoteStore.All() });
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
+        {
+            answer["RequestId"] = requestId;
+        }
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Id"] = quote.Id;
+        answer["Amount"] = quote.Amount;
+        answer["AnnualRate"] = quote.AnnualRate;
+        answer["TermMonths"] = quote.TermMonths;
+        answer["MonthlyPayment"] = quote.MonthlyPayment;
+        answer["Status"] = quote.Status;
+        return answer;
     }
 
+    // POST /loan-quotes checks the body and the terms, works out the payment, and stores the quote.
+        // POST /loan-quotes creates a quote and answers 201 Created.
     [HttpPost("loan-quotes")]
     public async Task<IActionResult> CreateQuote()
     {
+        // Read the body and the optional RequestId. ReadRequest sends the error answer itself when something is wrong.
         var (body, requestId, error) = await ReadRequest();
         if (error is not null)
         {
             return error;
         }
+        // Check that each term is present and is a number.
         var errors = CheckTerms(body!.Value, allRequired: true);
         if (errors.Count > 0)
         {
             return Rejected(400, requestId, errors);
         }
+        // Turn the body into a LoanRequest, then check the rules for the terms.
         LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
-        errors = Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
         if (errors.Count > 0)
         {
-            return Rejected(422, requestId, errors);
+            return Rejected(400, requestId, errors);
         }
+        // Work out the payment, then store the new quote. Its status starts as Open.
         decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
         Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
+        // Point the Location header at the new quote, then answer 201 Created.
         Response.Headers.Location = $"/loan-quotes/{quote.Id}";
         return StatusCode(201, Answer(requestId, quote));
     }
 
+    // A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
+    [HttpGet("loan-quotes")]
+    public IActionResult ListQuotes()
+    {
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        // The answer leaves RequestId out when the request didn't send one.
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
+        {
+            answer["RequestId"] = requestId;
+        }
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Quotes"] = QuoteStore.All();
+        return StatusCode(200, answer);
+    }
+
+    // GET /loan-quotes/{id} answers with one quote. RequestId comes from the query string, as on the list route.
+        // GET /loan-quotes/{id} answers with one quote, or 404 when the store doesn't hold it.
     [HttpGet("loan-quotes/{id}")]
     public IActionResult GetQuote(string id)
     {
+        // A GET has no body, so the RequestId comes from the query string. It's optional.
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            // If the caller sent a RequestId, it must be text that isn't blank.
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        // Look up the quote by its Id. A null result means the store doesn't hold it.
         Quote? quote = QuoteStore.Find(id);
         if (quote is null)
         {
-            return Rejected(404, null, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
-        return StatusCode(200, Answer(null, quote));
+        // Answer 200 OK with the quote.
+        return StatusCode(200, Answer(requestId, quote));
     }
 }

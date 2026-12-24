@@ -2,16 +2,18 @@
 
 ~~~paths
 @all
-Every request so far has been answered and then forgotten. A quote can't work that way, because the customer has to find it again. This step builds the place where quotes live: a store, which is a collection kept in the server's memory. Each quote is stored under its Id. There's no database behind it, so when the server stops, the store goes with it.
+Every request so far has been answered and then forgotten. A quote can't work that way, because the customer has to find it again. This lesson builds the place where quotes live: a store, which is a collection kept in the server's memory. Each quote is stored under its Id. There's no database behind it, so when the server stops, the store goes with it.
 
-This step also adds three helpers that every quote route will share. You'll see each one explained below, and the list route at the end is the first to use them.
+This lesson also adds the helpers that every quote route will share. You'll see each one explained below. The list route at the end is the first to use them, and the later lessons use the rest.
 
-The complete files for this step are in the Complete files lesson after this one. Copy them from there, since the snippets above are only the parts that change.
+The complete files for this lesson are in the Complete files lesson after this one. Copy them from there, since the snippets above are only the parts that change.
+
+The quote routes follow the rules of the specification. A `RequestId` in a body is optional. When a request sends one, it must be text that isn't blank, and every answer repeats it. A `GET` has no body, so it takes `RequestId` from the query string, with the same rule.
 
 @csharp
 ### The store
 
-The store is a static class. "Static" means there's one copy of it for the whole program, and you call its methods without creating an object first. Its data sits in two dictionaries.
+The store is a static class. "Static" means there's one copy of it for the whole program, and you call its methods without creating an object first. Its data sits in one dictionary.
 
 ```csharp
 public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
@@ -23,12 +25,11 @@ public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int Te
 public static class QuoteStore
 {
     private static readonly ConcurrentDictionary<string, Quote> quotes = new();
-    private static readonly ConcurrentDictionary<string, string> acceptances = new();
 
     public static IReadOnlyList<Quote> All() => quotes.Values.ToList();
 ```
 
-* `quotes` maps each Id to its quote. `acceptances` maps each Id to the time it was accepted. You'll use `acceptances` in the last step.
+* `quotes` maps each Id to its quote.
 * A `ConcurrentDictionary` is a dictionary that's safe to use when several requests run at the same time.
 * `All()` returns the quotes as a list. The `=>` arrow means the method's body is one expression.
 
@@ -47,32 +48,7 @@ public static class QuoteStore
 
 ### The controller helpers
 
-The controller is the class that answers the requests. Its helpers are the same three the other languages use.
-
-```csharp
-public sealed class QuotesController : ApiControllerBase
-{
-```
-
-The controller's first method is `Answer`:
-
-```csharp
-    private static object Answer(string? requestId, Quote quote) => new
-    {
-        RequestId = requestId,
-        Success = true,
-        Errors = new List<string>(),
-        quote.Id,
-        quote.Amount,
-        quote.AnnualRate,
-        quote.TermMonths,
-        quote.MonthlyPayment,
-        quote.Status,
-    };
-```
-
-* `Answer` builds the response. The response base comes first (`RequestId`, `Success`, `Errors`), then the quote's own fields.
-* `Errors` is always a list, even when it's empty, so callers can count on its shape.
+The controller is the class that answers the requests. Its first helper reads the body and the optional `RequestId`:
 
 ```csharp
     private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
@@ -87,7 +63,7 @@ The controller's first method is `Answer`:
         {
             return (null, null, Rejected(400, null, errors));
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
             return (null, null, Rejected(400, null, errors));
@@ -100,8 +76,10 @@ The controller's first method is `Answer`:
 
 * It checks the `Content-Type` header. If the request isn't JSON, it answers `415`.
 * It reads the body into a `JsonElement`. If the body isn't valid JSON, or isn't an object, it answers `400`.
-* It reads the `RequestId`. If that's missing, it answers `400`.
+* It reads the `RequestId` if the body has one. If that value isn't text that's blank-free, it answers `400`. A body without a `RequestId` is fine.
 * If everything is fine, it returns the body and the RequestId, with no error answer. The caller checks the third item in the tuple: when it's `null`, the request was good.
+
+The next helper checks the loan terms. It's used by the create route in a later lesson:
 
 ```csharp
     private static List<string> CheckTerms(JsonElement body, bool allRequired)
@@ -132,22 +110,42 @@ The controller's first method is `Answer`:
 
 `CheckTerms` looks at each of the three terms:
 
-* If a term is missing, it adds "is required." only when `allRequired` is `true`. A PATCH, which changes only some terms, passes `false`.
+* If a term is missing, it adds "is required." only when `allRequired` is `true`.
 * If a term is present but isn't a number, it adds "must be a number."
 * `TryGetInt32` checks that `TermMonths` is a whole number.
 
-The list route is the first to use these helpers:
+The list route is the first to use the helpers:
 
 ```csharp
+    // A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
     [HttpGet("loan-quotes")]
     public IActionResult ListQuotes()
     {
-        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = QuoteStore.All() });
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        // The answer leaves RequestId out when the request didn't send one.
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
+        {
+            answer["RequestId"] = requestId;
+        }
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Quotes"] = QuoteStore.All();
+        return StatusCode(200, answer);
     }
 ```
 
 * `[HttpGet("loan-quotes")]` tells ASP.NET Core that this method answers a GET to `/loan-quotes`.
-* `StatusCode(200, ...)` sets the status and the body. There's no request body on a GET, so `RequestId` is `null`.
+* `Request.Query` holds the values from the query string. `TryGetValue` finds `RequestId` when the caller sent one.
+* The answer is built as a dictionary, so `RequestId` can be left out entirely when the request didn't send one. A `null` value would still appear in the JSON.
 
 @python
 ### The store
@@ -158,11 +156,9 @@ The store is a module named `store.py`. A module is a file that other files can 
 import uuid
 
 _quotes: dict[str, dict] = {}
-_acceptances: dict[str, str] = {}
 ```
 
 * `_quotes` is a dictionary. Its keys are quote Ids, and its values are the quotes. The leading underscore is a convention that says "only this module uses this name."
-* `_acceptances` stores the accepted time for each quote Id. You'll use it in the last step.
 * `import uuid` brings in the module that makes unique Ids.
 
 ```python
@@ -197,12 +193,44 @@ These helpers live in `app.py`, next to the other routes.
 
 ```python
 def envelope(request_id, **data) -> dict:
-    """The response base comes first, then the answer's own data."""
-    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
 ```
 
-* `envelope` builds the response: `RequestId`, `Success`, and `Errors` come first.
+* `envelope` builds the response. `RequestId` comes first, and only when there is one. `Success` and `Errors` follow it.
 * `**data` collects any extra named values, such as `Quotes=...`, into a dictionary. Putting `**data` at the end adds those values to the answer.
+
+```python
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+```
+
+* `"RequestId" not in body` is `True` when the caller left the field out. The function returns `None`, which is not an error.
+* A value that's present must be a string that isn't blank. JSON `null` is present, and it fails the check.
+
+```python
+def read_query_request_id(request: Request, errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, with the same rule."""
+    if "RequestId" not in request.query_params:
+        return None
+    value = request.query_params["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+```
+
+* `request.query_params` holds the values after the `?` in the address.
+* The same rule applies as for a body: no `RequestId` is fine, and a blank one is an error.
 
 ```python
 def check_terms(body: dict, required: bool) -> list:
@@ -228,7 +256,7 @@ def check_terms(body: dict, required: bool) -> list:
 
 ```python
 async def read_body(request: Request):
-    """Reads a JSON object with a RequestId. Returns (body, None), or (None, the error answer)."""
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
     if not is_json(request):
         return None, unsupported_type()
     try:
@@ -237,9 +265,6 @@ async def read_body(request: Request):
         return None, rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return None, rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return None, rejected(400, None, ["RequestId is required."])
     return body, None
 ```
 
@@ -247,34 +272,37 @@ async def read_body(request: Request):
 
 * It checks the `Content-Type` header with `is_json`, and answers `415` when the header is wrong.
 * It parses the body with `json.loads`. Bad JSON raises `ValueError`, which the `except` catches, and the answer is `400`.
-* It checks the body is a dictionary (a JSON object), then that `RequestId` is a non-empty string.
+* It checks the body is a dictionary (a JSON object).
 * It returns a pair: the body and `None` on success, or `None` and the error answer on failure. The route checks the second item and returns the error when it's there.
 
-The list route uses the helpers:
+The next lesson's create route is the first to call `read_body`, together with `read_request_id`. The list route uses the two query-string helpers:
 
 ```python
 @app.get("/loan-quotes")
-def list_quotes():
-    return JSONResponse(envelope(None, Quotes=store.all_quotes()))
+def list_quotes(request: Request):
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    return JSONResponse(envelope(request_id, Quotes=store.all_quotes()))
 ```
 
 * `@app.get("/loan-quotes")` is a decorator. It connects this function to a GET request for `/loan-quotes`.
-* A GET has no body, so `envelope` gets `None` for the RequestId.
+* `read_query_request_id` returns `None` when the caller didn't send a `RequestId`, so `envelope` leaves it out of the answer.
 
 @javascript
 ### The store
 
-The store is a module named `store.js`. It keeps its data in two `Map` objects. A `Map` is a dictionary whose keys can be any value, and here the keys are Ids.
+The store is a module named `store.js`. It keeps its quotes in a `Map`. A `Map` is a dictionary whose keys can be any value, and here the keys are Ids.
 
 ```javascript
 import { randomUUID } from "node:crypto";
 
 const quotes = new Map();
-const acceptances = new Map();
 ```
 
 * `randomUUID` comes from Node's built-in `crypto` module, and it makes a new unique Id.
-* `quotes` maps each Id to its quote. `acceptances` maps each Id to its accepted time. You'll use it in the last step.
+* `quotes` maps each Id to its quote.
 
 ```javascript
 export function allQuotes() {
@@ -308,11 +336,38 @@ These helpers live in `server.js`, above the routes.
 
 ```javascript
 function answer(requestId, data) {
-  return { RequestId: requestId, Success: true, Errors: [], ...data };
+  const base = requestId === null ? {} : { RequestId: requestId };
+  return { ...base, Success: true, Errors: [], ...data };
 }
 ```
 
-`answer` builds the response. The `...data` spread copies the quote's fields after the response base. `RequestId`, `Success`, and `Errors` come first.
+`answer` builds the response. The `RequestId` comes first, and only when there is one. The `...data` spread copies the quote's fields after the response base.
+
+```javascript
+function readRequestId(body, errors) {
+  if (!("RequestId" in body)) return null;
+  const value = body.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+```
+
+* `"RequestId" in body` is `false` when the caller left the field out. The function returns `null`, which is not an error.
+* A value that's present must be a string that isn't blank. JSON `null` is present, and it fails the check.
+
+```javascript
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+```
+
+* `req.query` holds the values after the `?` in the address. Express fills it in for you.
+* The same rule applies as for a body: no `RequestId` is fine, and a blank one is an error.
 
 ```javascript
 function checkTerms(body, required) {
@@ -351,10 +406,6 @@ function readBody(req, res) {
     rejected(res, 400, null, ["The body must be a JSON object."]);
     return null;
   }
-  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
-    rejected(res, 400, null, ["RequestId is required."]);
-    return null;
-  }
   return body;
 }
 ```
@@ -363,14 +414,17 @@ function readBody(req, res) {
 
 * It checks the `Content-Type` with `isJson`, and sends `415` when the header is wrong.
 * `JSON.parse` turns the text into an object. Bad JSON throws an error, which the `catch` turns into a `400`.
-* It checks that the body is an object, not `null` or an array, and that `RequestId` is a non-empty string.
+* It checks that the body is an object, not `null` or an array.
 * The helper sends the error answer itself and returns `null`. A route stops when it gets `null` back.
 
-The list route uses the helpers:
+The next lesson's create route is the first to call `readBody`, together with `readRequestId`. The list route uses the query-string helper:
 
 ```javascript
 app.get("/loan-quotes", (req, res) => {
-  res.json(answer(null, { Quotes: allQuotes() }));
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  res.json(answer(requestId, { Quotes: allQuotes() }));
 });
 ```
 
@@ -380,7 +434,7 @@ app.get("/loan-quotes", (req, res) => {
 @all
 ## Try it
 
-The store isn't empty when the server starts. It holds one quote already, with the Id `7c9e6679-7425-40de-944b-e07fc1f90ae7`. The later steps in this chapter use that quote, so this is the first place you'll see its Id. Ask for the list:
+The store isn't empty when the server starts. It holds one quote already, with the Id `7c9e6679-7425-40de-944b-e07fc1f90ae7`. The later lessons in this chapter use that quote, so this is the first place you'll see its Id. Ask for the list:
 
 ```pwsh
 curl.exe -i http://localhost:5000/loan-quotes
@@ -389,14 +443,20 @@ curl.exe -i http://localhost:5000/loan-quotes
 The answer is `200 OK`, with the starting quote in the list:
 
 ```json
-{"RequestId":null,"Success":true,"Errors":[],"Quotes":[{"Id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","Amount":10000,"AnnualRate":0.06,"TermMonths":12,"MonthlyPayment":860.66,"Status":"Open"}]}
+{"Success":true,"Errors":[],"Quotes":[{"Id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","Amount":10000,"AnnualRate":0.06,"TermMonths":12,"MonthlyPayment":860.66,"Status":"Open"}]}
 ```
 
-The `RequestId` is `null` here. A GET has no body, so there's no RequestId to echo.
+The answer has no `RequestId`, because the request didn't send one. Now add one to the query string:
+
+```pwsh
+curl.exe -i "http://localhost:5000/loan-quotes?RequestId=123ABC"
+```
+
+This time the answer repeats it, as its first field, and the list is the same. The quotes are in a `Quotes` array, so a caller reads the list from there.
 
 ## Check it automatically
 
-The check lists the quotes, and passes when the answer is `200 OK` with a `Quotes` list.
+The check lists the quotes. It passes when the answer is `200 OK` with a `Quotes` list, and when a `RequestId` in the query string comes back in the answer.
 
 The check file has two parts. A helper sends requests and turns each answer into three values: the status, the headers, and the body. Every test uses it, so it's worth reading first.
 
@@ -436,7 +496,7 @@ Later tests need a quote that already exists, so the class also has a `CreateQuo
     }
 ```
 
-The test is an async method with the `[Test]` attribute, which NUnit uses to find it:
+The tests are async methods with the `[Test]` attribute, which NUnit uses to find them:
 
 ```csharp
     [Test]
@@ -445,19 +505,28 @@ The test is an async method with the `[Test]` attribute, which NUnit uses to fin
         var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
         Assert.That(status, Is.EqualTo(200));
         Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
+        Assert.That(body.TryGetProperty("RequestId", out _), Is.False);
+    }
+
+    [Test]
+    public async Task List_repeats_the_request_id_when_one_is_sent()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?RequestId=123ABC");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("RequestId").GetString(), Is.EqualTo("123ABC"));
     }
 ```
 
 * `var (status, _, body)` unpacks the tuple, and `_` skips the Location value.
 * `Assert.That` fails the test when its condition is false.
 
-Create `ReferenceServer.Tests\QuoteTests.cs` in the test project from Chapter 1, with the `Client` field, the `Send` helper, and this test inside the class. The class is `public class QuoteTests`, with the `[TestFixture]` attribute above it. From the solution folder, in a second PowerShell 7 window, run:
+Create `ReferenceServer.Tests\QuoteTests.cs` in the test project from the lesson Create Your Project, with the `Client` field, the `Send` helper, the `CreateQuote` helper, and these tests inside the class. The class is `public class QuoteTests`, with the `[TestFixture]` attribute above it. From the solution folder, in a second PowerShell 7 window, run:
 
 ```pwsh
 dotnet test ReferenceServer.Tests
 ```
 
-Expect a line that starts with `Passed!` and says `Passed: 1`.
+Expect a line that starts with `Passed!` and says `Passed: 2`.
 
 @python
 The helper is `call`. It sends one request and returns the status, the headers, and the parsed answer:
@@ -487,7 +556,7 @@ def create_quote():
     return answer["Id"]
 ```
 
-The test itself is one function. Its name says what it checks, and each `assert` must be true for the test to pass:
+The tests are functions. Their names say what they check, and each `assert` must be true for the test to pass:
 
 ```python
 def test_list_answers_with_the_quotes_it_holds():
@@ -495,18 +564,25 @@ def test_list_answers_with_the_quotes_it_holds():
     assert status == 200
     assert answer["Success"] is True
     assert isinstance(answer["Quotes"], list)
+    assert "RequestId" not in answer
+
+
+def test_list_repeats_the_request_id_when_one_is_sent():
+    status, _, answer = call("GET", "/loan-quotes?RequestId=123ABC")
+    assert status == 200
+    assert answer["RequestId"] == "123ABC"
 ```
 
 * `_` means "I don't need this value."
 * `assert` stops the test and marks it as failed when its condition is false.
 
-Create `tests\test.py` in your project's `tests` folder. It needs the imports at the top, the `BASE` address, and the `call` helper above, and then this test. With the server running, run the check from the project folder in a second PowerShell 7 window:
+Create `tests\test.py` in your project's `tests` folder. It needs the imports at the top, the `BASE` address, and the `call` and `create_quote` helpers above, and then the two tests. With the server running, run the check from the project folder in a second PowerShell 7 window:
 
 ```pwsh
 python -m pytest tests\test.py -v
 ```
 
-Expect a line that says `1 passed`.
+Expect a line that says `2 passed`.
 
 @javascript
 The helper is `call`. It sends one request and returns the status, the location header, and the parsed answer:
@@ -537,7 +613,7 @@ async function createQuote() {
 }
 ```
 
-The test is one call to `test`, with its name, and `assert` checks each fact:
+Each test is one call to `test`, with its name, and `assert` checks each fact:
 
 ```javascript
 test("list answers with the quotes it holds", async () => {
@@ -545,16 +621,23 @@ test("list answers with the quotes it holds", async () => {
   assert.equal(status, 200);
   assert.equal(answer.Success, true);
   assert.ok(Array.isArray(answer.Quotes));
+  assert.equal("RequestId" in answer, false);
+});
+
+test("list repeats the request id when one is sent", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?RequestId=123ABC");
+  assert.equal(status, 200);
+  assert.equal(answer.RequestId, "123ABC");
 });
 ```
 
-Create `tests/test.js` in your project's `tests` folder, with the imports and the `call` helper above, and then this test. With the server running, run the check from the project folder in a second PowerShell 7 window:
+Create `tests/test.js` in your project's `tests` folder, with the imports and the `call` helper above, and then the tests. With the server running, run the check from the project folder in a second PowerShell 7 window:
 
 ```pwsh
 node --test tests/test.js
 ```
 
-Expect a line that says `# pass 1`.
+Expect a line that says `# pass 2`.
 
 ~~~
 
