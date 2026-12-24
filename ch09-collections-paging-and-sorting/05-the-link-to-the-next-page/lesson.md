@@ -2,67 +2,84 @@
 
 ~~~paths
 @all
-A caller that gets page 2 still has to work out the address of page 3. It can, from the page and page size it sent, but every caller would have to do that arithmetic and get it right. The server does it for them.
+A caller paging through the list needs two answers: which page to ask for next, and when to stop. So far the caller works both out from `TotalCount`, the page number, and the page size. Every caller repeats that arithmetic, and every caller can get it wrong.
 
-The answer for each page names the next one. The body has a `Next` field with the address, and the same address goes in a `Link` header, which is the standard place for it. On the last page there's no next page, so `Next` is `null` and there's no `Link` header at all.
+The list now answers with a `Next` field. It holds the address of the next page, relative to the server, such as `/loan-quotes?page=2&pageSize=10`. The caller sends a request to that address and doesn't build the query string itself.
 
-The last page is found from the total. With 25 quotes and a page size of 10, the last page is page 3. The arithmetic is the total divided by the page size, rounded up, so a partial page still counts.
+The address keeps the sort and the page size. If the caller sorted by `Amount`, `Next` includes `sort=Amount`, so the next page continues the same order. The caller doesn't have to remember to repeat the sort.
 
-The complete files for this step are in the Complete files lesson after this one.
+On the last page, `Next` is `null`. A caller stops when it sees `null`, and it doesn't need to compare page numbers with `TotalCount` to know that it has reached the end.
+
+The complete files for this lesson are in the Complete files lesson after this one.
+
+@all
+## Try it
+
+Start the server from the runner for this lesson. If a server was already running from an earlier lesson, stop it first, so the server that answers is running this lesson's code. The server starts with the 25 quotes from the seed file. Ask for the first page of ten, and read its `Next` field:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?pageSize=10" | ConvertFrom-Json).Next
+```
+
+The answer is `/loan-quotes?page=2&pageSize=10`. Save that address and send a request to it. The page that comes back is page 2:
+
+```pwsh
+$next = (curl.exe -s "http://localhost:5000/loan-quotes?pageSize=10" | ConvertFrom-Json).Next
+curl.exe -s "http://localhost:5000$next" | ConvertFrom-Json | Select-Object Page
+```
+
+The answer is `2`. Now sort by the largest amount first, and read the address:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?sort=-Amount&pageSize=10" | ConvertFrom-Json).Next
+```
+
+The answer is `/loan-quotes?sort=-Amount&page=2&pageSize=10`, so the sort carries into the next page. Last, ask for page 3, which holds the last five quotes, and check whether `Next` is `null`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?page=3&pageSize=10" | ConvertFrom-Json).Next -eq $null
+```
+
+The answer is `True`.
+
+## Check it automatically
+
+The check file has seventeen tests. Four are new.
+
+* The fourteenth checks that a page with more after it has a `Next` address of the next page.
+* The fifteenth checks that following `Next` reaches page 2.
+* The sixteenth checks that `Next` keeps the sort.
+* The seventeenth checks that the last page has a `Next` of `null`.
+
+The other thirteen are the checks from Page Size Limits. The checks add quotes when they need more of them, so they don't depend on how many quotes the server starts with.
 
 @csharp
-The last page is the total divided by the size, rounded up, and never less than 1:
+Run the check from the solution folder in a second PowerShell 7 window:
 
-```csharp
-int lastPage = Math.Max(1, (quotes.Count + size - 1) / size);
+```pwsh
+dotnet test ReferenceServer.Tests
 ```
 
-The next address is set only when there's a page after this one:
-
-```csharp
-string? next = pageNumber < lastPage ? $"/loan-quotes?page={pageNumber + 1}&pageSize={size}" : null;
-if (next is not null)
-{
-    Response.Headers.Append("Link", $"<{next}>; rel=\"next\"");
-}
-```
-
-* The `Link` header is only added when there is a next page.
-* The body's `Next` field is `null` on the last page.
+Expect a line that starts with `Passed!` and says `Passed: 17`.
 
 @python
-The last page is the total divided by the size, rounded up, and never less than 1:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```python
-last_page = max(1, (len(quotes) + page_size - 1) // page_size)
+```pwsh
+python -m pytest tests\test.py -v
 ```
 
-The next address is set only when there's a page after this one:
-
-```python
-next_link = f"/loan-quotes?page={page + 1}&pageSize={page_size}" if page < last_page else None
-headers = {"Link": f'<{next_link}>; rel="next"'} if next_link else {}
-```
-
-* The `headers` dictionary is empty on the last page, so no `Link` header is sent.
-* The body's `Next` field is `None` on the last page, which becomes `null` in JSON.
+Expect a line that says `17 passed`.
 
 @javascript
-The last page is the total divided by the size, rounded up, and never less than 1:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```javascript
-const lastPage = Math.max(1, Math.ceil(quotes.length / size.value));
+```pwsh
+node --test tests/test.js
 ```
 
-The next address is set only when there's a page after this one:
+Expect a line that says `# pass 17`.
 
-```javascript
-const next = page.value < lastPage ? `/loan-quotes?page=${page.value + 1}&pageSize=${size.value}` : null;
-if (next !== null) res.set("Link", `<${next}>; rel="next"`);
-```
-
-* The `Link` header is only set when there is a next page.
-* The body's `Next` field is `null` on the last page.
-
-Send `GET /loan-quotes?page=2&pageSize=10`. The body's `Next` is `/loan-quotes?page=3&pageSize=10`, and the `Link` header says the same thing. Then send `GET /loan-quotes?page=3&pageSize=10`. It holds five quotes, and `Next` is `null`.
 ~~~
+
+---

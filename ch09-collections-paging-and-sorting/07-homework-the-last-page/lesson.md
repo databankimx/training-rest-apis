@@ -1,6 +1,6 @@
 # Homework: The Last Page
 
-Each item is a design problem, and there's no automatic check for it. Write your answer first, then open the spoiler.
+This homework has no automatic check. Write your answer first, then open the spoiler.
 
 ## Item 1: Count the pages
 
@@ -30,4 +30,14 @@ A caller reads page 2 with offset paging. Then one quote is removed from the fro
 Every quote moves forward one place. The first quote of what was page 3 is now the last quote of page 2, so the caller misses it. Offset paging depends on position, and the position moved.
 
 Cursor paging avoids the problem. The caller's `after` names an Id, and the Id still means the same quote after the removal, so the next page starts in the right place.
+~~~
+
+## Item 4: Why a cursor refuses another sort
+
+The server refuses `after` together with `sort=Amount`. Why doesn't it sort the cursor page by amount and carry on?
+
+~~~spoiler
+A cursor names one quote by its Id, and the Id order is what makes it stable. Sorted by amount, the next page starts after a point made of two values: the amount, and the Id that breaks ties between quotes with the same amount. The cursor would have to carry both, and the server would have to compare both, and the Next address would grow with them.
+
+Refusing keeps the cursor to one value. A caller who needs amounts in order can use offset paging with `sort`, and accept that a list changing underneath it can shift the pages.
 ~~~

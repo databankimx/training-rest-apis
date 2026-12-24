@@ -2,7 +2,7 @@
   "title": "Page Size Limits",
   "runtime": "none",
   "minutes": 15,
-  "objective": "Set a default page size and a maximum, and answer 400 when a page size breaks the rule.",
+  "objective": "Set a largest page size of 100 for the list, and see the 400 answer a page size above the limit gets.",
   "prerequisites": [
     "Offset Paging"
   ],
@@ -14,7 +14,7 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/loan-quotes?pageSize=500"
+      "path": "/loan-quotes?pageSize=101"
     }
   }
 }

@@ -4,7 +4,7 @@
 import express from "express";
 import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
-import { allQuotes, findQuote, addQuote, replaceQuote, removeQuote, acceptQuote, acceptedAt } from "./store.js";
+import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
 
@@ -84,21 +84,39 @@ app.post("/calculate-payment", (req, res) => {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
-  const requestId = body.RequestId;
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
+  const requestErrors = [];
+  const requestId = readRequestId(body, requestErrors);
+  if (requestErrors.length > 0) return rejected(res, 400, null, requestErrors);
   let errors = checkTermsPresent(body);
   if (errors.length === 0) errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
   if (errors.length > 0) return rejected(res, 400, requestId, errors);
   const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
-  res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
+  res.json({ ...answer(requestId, {}), MonthlyPayment: Number(payment.toString()) });
 });
 
 // The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
-// The response base comes first, then the answer's own data.
+// The response base comes first, then the answer's own data. RequestId appears only when the request sent one.
 function answer(requestId, data) {
-  return { RequestId: requestId, Success: true, Errors: [], ...data };
+  const base = requestId === null ? {} : { RequestId: requestId };
+  return { ...base, Success: true, Errors: [], ...data };
+}
+
+// RequestId is optional in a body. When the body has one, it must be text that isn't blank.
+function readRequestId(body, errors) {
+  if (!("RequestId" in body)) return null;
+  const value = body.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+// A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
 }
 
 // Checks each term that's present is a number. When required is true, a missing term also adds its message.
@@ -116,7 +134,7 @@ function checkTerms(body, required) {
   return errors;
 }
 
-// Reads a JSON object with a RequestId. Returns the object, or null after it has written the error answer.
+// Reads a JSON object. Returns the object, or null after it has written the error answer.
 function readBody(req, res) {
   if (!isJson(req)) {
     rejected(res, 415, null, ["The Content-Type must be application/json."]);
@@ -133,125 +151,131 @@ function readBody(req, res) {
     rejected(res, 400, null, ["The body must be a JSON object."]);
     return null;
   }
-  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
-    rejected(res, 400, null, ["RequestId is required."]);
-    return null;
-  }
   return body;
 }
 
-const SORTABLE = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment"];
-const SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths or MonthlyPayment, with a - in front to reverse the order.";
+app.post("/loan-quotes", (req, res) => {
+  // Read the body. readBody sends the error answer itself when the content type or the JSON is wrong.
+  const body = readBody(req, res);
+  if (body === null) return;
+  // Check the optional RequestId. If it's present, it must be text that isn't blank.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Check that each term is present and is a number. Then check the rules, but only when the shapes are right.
+  let problems = checkTerms(body, true);
+  if (problems.length === 0) problems = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (problems.length > 0) return rejected(res, 400, requestId, problems);
+  // Work out the payment, then store the new quote. Its status starts as Open.
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  // Answer 201 Created, and point the Location header at the new quote.
+  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(requestId, quote));
+});
+
+const SORT_FIELDS = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment"];
+const SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -.";
+const PAGE_MESSAGE = "page must be a whole number of 1 or more.";
+const PAGE_SIZE_MESSAGE = "pageSize must be a whole number from 1 to 100.";
 
 function compareValues(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// Returns the quotes in the order asked for, or null when the field isn't one we can sort by.
-// Sorting by Id first means quotes with the same value keep their Id order.
-function sortQuotes(quotes, text) {
-  if (text === undefined || text === "") return quotes;
-  if (typeof text !== "string") return null;
-  const descending = text.startsWith("-");
-  const field = descending ? text.slice(1) : text;
-  if (!SORTABLE.includes(field)) return null;
-  const direction = descending ? -1 : 1;
-  const byId = [...quotes].sort((a, b) => compareValues(a.Id, b.Id));
-  return byId.sort((a, b) => direction * compareValues(a[field], b[field]));
-}
-
-const DEFAULT_PAGE_SIZE = 10;
-const MAX_PAGE_SIZE = 100;
-
-// Returns the number and any errors. An empty value means the default.
-function parsePositive(text, name, fallback, maximum) {
-  if (text === undefined || text === "") return { value: fallback, errors: [] };
-  if (typeof text !== "string" || !/^\d+$/.test(text) || Number(text) < 1) {
-    return { value: null, errors: [`${name} must be a whole number of 1 or more.`] };
-  }
-  if (maximum !== undefined && Number(text) > maximum) {
-    return { value: null, errors: [`${name} must be ${maximum} or less.`] };
-  }
-  return { value: Number(text), errors: [] };
-}
-
 app.get("/loan-quotes", (req, res) => {
-  const page = parsePositive(req.query.page, "page", 1);
-  const size = parsePositive(req.query.pageSize, "pageSize", DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
-  const quotes = sortQuotes(allQuotes(), req.query.sort);
-  const errors = [...page.errors, ...size.errors, ...(quotes === null ? [SORT_MESSAGE] : [])];
+  // The RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
   if (errors.length > 0) return rejected(res, 400, null, errors);
-  const start = (page.value - 1) * size.value;
-  res.json(answer(null, { Quotes: quotes.slice(start, start + size.value), Page: page.value, PageSize: size.value, TotalCount: quotes.length }));
+  // sort names the field to order by. A leading - sorts descending. The default is Id.
+  const sortValue = req.query.sort ?? "Id";
+  const descending = typeof sortValue === "string" && sortValue.startsWith("-");
+  const field = descending ? sortValue.slice(1) : sortValue;
+  if (typeof sortValue !== "string" || !SORT_FIELDS.includes(field)) return rejected(res, 400, requestId, [SORT_MESSAGE]);
+  // Order by Id first, so ties keep the Id order. Array.sort is stable, so the second sort keeps that order.
+  const byId = [...allQuotes()].sort((a, b) => compareValues(a.Id, b.Id));
+  const direction = descending ? -1 : 1;
+  const ordered = byId.sort((a, b) => direction * compareValues(a[field], b[field]));
+  // page picks which slice of the sorted list to answer, counting from 1. pageSize says how many quotes a slice holds.
+  const pageText = String(req.query.page ?? "1");
+  const pageSizeText = String(req.query.pageSize ?? "10");
+  if (!/^\d+$/.test(pageText) || Number(pageText) < 1) return rejected(res, 400, requestId, [PAGE_MESSAGE]);
+  if (!/^\d+$/.test(pageSizeText) || Number(pageSizeText) < 1 || Number(pageSizeText) > 100) return rejected(res, 400, requestId, [PAGE_SIZE_MESSAGE]);
+  const page = Number(pageText);
+  const pageSize = Number(pageSizeText);
+  // Skip the quotes on the earlier pages, then take one page's worth. A page past the end is empty.
+  const start = (page - 1) * pageSize;
+  const items = ordered.slice(start, start + pageSize);
+  res.json(answer(requestId, { Quotes: items, Page: page, PageSize: pageSize, TotalCount: ordered.length }));
 });
 
-app.post("/loan-quotes", (req, res) => {
+app.get("/loan-quotes/:id", (req, res) => {
+  // A GET has no body, so the RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Look up the quote by its Id. An undefined result means the store doesn't hold it.
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // Answer 200 OK with the quote.
+  res.json(answer(requestId, quote));
+});
+
+app.put("/loan-quotes/:id", (req, res) => {
+  // Read the body, as the create route does.
   const body = readBody(req, res);
   if (body === null) return;
-  const requestId = body.RequestId;
-  let errors = checkTerms(body, true);
-  if (errors.length > 0) return rejected(res, 400, requestId, errors);
-  errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
-  if (errors.length > 0) return rejected(res, 422, requestId, errors);
-  const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths).toString());
-  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, payment);
-  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(requestId, quote));
+  // Check the optional RequestId.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // The quote must exist before it can be changed.
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // An accepted quote can't be changed.
+  if (quote.Status === "Accepted") return rejected(res, 409, requestId, ["An accepted quote can't be changed."]);
+  // A PUT replaces all three terms, so check each one, then check the rules.
+  let problems = checkTerms(body, true);
+  if (problems.length === 0) problems = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (problems.length > 0) return rejected(res, 400, requestId, problems);
+  // Work out the payment for the new terms, and replace the quote. The status is kept.
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const changed = replaceQuote(req.params.id, body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  // Answer 200 OK with the changed quote.
+  res.json(answer(requestId, changed));
 });
 
-app.get("/loan-quotes/:quoteId", (req, res) => {
-  const quote = findQuote(req.params.quoteId);
-  if (quote === null) return rejected(res, 404, null, ["No quote has that Id."]);
-  res.json(answer(null, quote));
-});
-
-function changeQuote(req, res, quoteId, replacing) {
-  const body = readBody(req, res);
-  if (body === null) return;
-  const requestId = body.RequestId;
-  const quote = findQuote(quoteId);
-  if (quote === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
-  if (quote.Status === "Accepted") {
-    return rejected(res, 409, requestId, ["The quote has been accepted, so its terms can't change."]);
-  }
-  const errors = checkTerms(body, replacing);
-  if (errors.length > 0) return rejected(res, 400, requestId, errors);
-  const amount = body.Amount ?? quote.Amount;
-  const annualRate = body.AnnualRate ?? quote.AnnualRate;
-  const termMonths = body.TermMonths ?? quote.TermMonths;
-  const rules = validateTerms(amount, annualRate, termMonths);
-  if (rules.length > 0) return rejected(res, 422, requestId, rules);
-  const payment = Number(monthlyPayment(amount, annualRate, termMonths).toString());
-  const updated = replaceQuote(quoteId, amount, annualRate, termMonths, payment);
-  res.json(answer(requestId, updated));
-}
-
-app.put("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, true));
-app.patch("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, false));
-
-app.delete("/loan-quotes/:quoteId", (req, res) => {
-  if (!removeQuote(req.params.quoteId)) return rejected(res, 404, null, ["No quote has that Id."]);
+app.delete("/loan-quotes/:id", (req, res) => {
+  // A DELETE has no body, so the RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Remove the quote. removeQuote returns false when the store didn't hold it.
+  if (!removeQuote(req.params.id)) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+  if (requestId !== null) res.set("RequestId", requestId);
+  // Answer 204 No Content.
   res.status(204).end();
 });
 
-app.post("/loan-quotes/:quoteId/acceptance", (req, res) => {
-  const body = readBody(req, res);
-  if (body === null) return;
-  const requestId = body.RequestId;
-  const quoteId = req.params.quoteId;
-  if (findQuote(quoteId) === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
-  if (acceptedAt(quoteId) !== null) return rejected(res, 409, requestId, ["The quote has already been accepted."]);
-  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-  acceptQuote(quoteId, stamp);
-  res
-    .status(201)
-    .set("Location", `/loan-quotes/${quoteId}/acceptance`)
-    .json(answer(requestId, { QuoteId: quoteId, AcceptedAt: stamp }));
-});
-
-app.get("/loan-quotes/:quoteId/acceptance", (req, res) => {
-  const stamp = acceptedAt(req.params.quoteId);
-  if (stamp === null) return rejected(res, 404, null, ["No quote has been accepted with that Id."]);
-  res.json(answer(null, { QuoteId: req.params.quoteId, AcceptedAt: stamp }));
+app.post("/loan-quotes/:id/acceptance", (req, res) => {
+  // The body is optional. Read it only when the request sent one.
+  let body = {};
+  if (typeof req.body === "string" && req.body.trim() !== "") {
+    body = readBody(req, res);
+    if (body === null) return;
+  }
+  // Check the optional RequestId.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // The quote must exist.
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // A quote can only be accepted once.
+  if (quote.Status === "Accepted") return rejected(res, 409, requestId, ["This quote has already been accepted."]);
+  // Accept the quote, and answer 200 OK with the accepted quote.
+  res.json(answer(requestId, acceptQuote(req.params.id)));
 });
 
 app.listen(5000, "localhost", () => {

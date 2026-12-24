@@ -8,9 +8,9 @@ This is the final specification for the loan calculator.
 * `POST /test` takes a request object and returns a response object with the same `RequestId`.
 * `GET /test/{RequestId}` returns the same response, with the `RequestId` taken from the address.
 * `POST /loan-quotes` takes the request base and the three loan terms, creates a quote, and returns it with 201 Created and a `Location` header. The answer repeats the `RequestId` when the request carried one.
-* `GET /loan-quotes` lists one page of the quotes in a `Quotes` array. The query string takes `sort`, `page`, and `pageSize`. `sort` names a field to order by: `Id` (the default), `Amount`, `AnnualRate`, `TermMonths`, or `MonthlyPayment`. A leading `-` sorts descending, as in `sort=-Amount`. Ties are broken by `Id`, so the order is the same from one request to the next. `page` is 1-based and defaults to 1. `pageSize` defaults to 10 and is at most 100.
+* `GET /loan-quotes` lists one page of the quotes in a `Quotes` array. The query string takes `sort`, `page`, `pageSize`, and `after`. `sort` names a field to order by: `Id` (the default), `Amount`, `AnnualRate`, `TermMonths`, or `MonthlyPayment`. A leading `-` sorts descending, as in `sort=-Amount`. Ties are broken by `Id`, so the order is the same from one request to the next. `page` is 1-based and defaults to 1. `pageSize` defaults to 10 and is at most 100. `after` takes the Id of the last quote a caller saw, and answers the quotes that come after that Id in Id order, up to `pageSize`. A cursor answer has `Page` set to `null`. `after` can't be combined with `page`, or with a `sort` other than `Id`, and a blank `after` is refused. Each of those answers `400 Bad Request`.
 * `GET /loan-quotes/{id}` returns one quote.
-* `GET /loan-quotes/{id}/schedule` returns one page of the payment schedule for one quote, as a `Payments` array of rows in payment-number order. It takes the same `page` and `pageSize` query parameters as the list.
+* `GET /loan-quotes/{id}/schedule` returns the payment schedule for one quote, as a `Payments` array of rows in payment-number order.
 * `POST /loan-quotes/{id}/acceptance` accepts an open quote. The quote's `Status` becomes `Accepted`, and the answer is the quote with 200 OK. Accepting a quote that's already accepted answers 409 Conflict.
 * `PUT /loan-quotes/{id}` replaces a quote's loan terms, works out the payment again, and returns the updated quote with 200 OK. The request takes the request base and the three loan terms. An accepted quote can't change, so the `PUT` answers 409 Conflict and the quote stays as it was.
 * `DELETE /loan-quotes/{id}` removes a quote and returns 204 No Content, with the `RequestId` in a response header when the request carried one.
@@ -23,8 +23,8 @@ This is the final specification for the loan calculator.
 * Loan terms: `Amount` (decimal, greater than 0, at most 10,000,000), `AnnualRate` (decimal, from 0 to 1), and `TermMonths` (integer, from 1 to 600).
 * Quote: `Id`, `Amount`, `AnnualRate`, `TermMonths`, `MonthlyPayment`, and `Status`. The server sets `Id`, `MonthlyPayment`, and `Status`. `Status` is `Open` when the quote is created, and `Accepted` after an acceptance.
 * Payment result: `MonthlyPayment` (decimal, rounded to cents).
-* List page: `Page` (the page number), `PageSize`, `TotalCount` (the number of items in the whole list, not just the page), and `Next`, the relative address of the next page such as `/loan-quotes?sort=Amount&page=2&pageSize=10`. `Next` is `null` on the last page.
-* Payment schedule: a `Payments` array with one row per payment. The schedule's `Page`, `PageSize`, and `TotalCount` describe the payment rows, and its `Next` works the same way as the list's. Each row has `PaymentNumber` (integer), `Payment`, `Interest`, `Principal`, and `RemainingBalance` (decimal, rounded to cents). The last row's `RemainingBalance` is 0.00.
+* List page: `Page` (the page number), `PageSize`, `TotalCount` (the number of items in the whole list, not just the page), and `Next`, the relative address of the next page such as `/loan-quotes?sort=Amount&page=2&pageSize=10`. `Next` is `null` on the last page. A cursor answer (one that takes `after`) sets `Page` to `null`, and its `Next` carries `after` in place of `page`.
+* Payment schedule: a `Payments` array with one row per payment. Each row has `PaymentNumber` (integer), `Payment`, `Interest`, `Principal`, and `RemainingBalance` (decimal, rounded to cents). The last row's `RemainingBalance` is 0.00.
 
 ## Rules
 

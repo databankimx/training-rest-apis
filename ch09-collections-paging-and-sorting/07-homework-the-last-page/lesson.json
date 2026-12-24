@@ -1,8 +1,8 @@
 {
   "title": "Homework: The Last Page",
   "runtime": "none",
-  "minutes": 25,
-  "objective": "Work out the page count and the last page's Next, and argue why a list should end with null.",
+  "minutes": 20,
+  "objective": "Work out page counts, the meaning of a null Next, and why a cursor can't follow a changing sort.",
   "prerequisites": [
     "Cursor Paging"
   ]

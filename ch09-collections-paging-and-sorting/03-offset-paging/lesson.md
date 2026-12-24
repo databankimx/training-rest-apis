@@ -2,65 +2,101 @@
 
 ~~~paths
 @all
-Offset paging asks for a page by number. The caller says which page it wants, and how many quotes go on a page. The server skips the quotes before that page and returns the ones on it.
+The list is sorted now, but it still comes back whole. With three quotes that's fine. With thousands, a caller who only wants the first screen waits for every quote, and the answer is large enough to slow down both ends.
 
-For a page size of 10, page 1 holds items 1 to 10, page 2 holds items 11 to 20, and page 3 holds items 21 to 30. The arithmetic that finds the start is `(page - 1) * pageSize`.
+Paging answers one slice of the list at a time. The caller asks for a page number and a page size, and the server skips the quotes on the earlier pages and answers with the slice that's left. Pages count from 1. When the caller doesn't send a `pageSize`, the server uses 10.
 
-The answer tells the caller where it is: the page it got, the page size, and the total number of quotes. The caller can then ask for the next page without counting.
+The slice is cut from the sorted list, so the sort happens first. That's why the rule from Sorting the List matters here. Every request sorts the same way, and ties keep the same order, so page 2 always starts right after page 1 ends.
 
-The complete files for this step are in the Complete files lesson after this one.
+Each answer now says where the caller is. `Page` is the page that came back, `PageSize` is how many quotes a page holds, and `TotalCount` is how many quotes the store holds in all, not just on this page. A caller divides `TotalCount` by `PageSize` to know how many pages there are.
+
+A page past the end isn't an error. The answer is an empty `Quotes` list with the same `TotalCount`, and the status is still `200 OK`.
+
+The server rejects a `page` or `pageSize` below 1 with `400 Bad Request`, and the message names the rule. This lesson doesn't set an upper limit on `pageSize`. Page Size Limits adds that limit and explains why a server needs one.
+
+Some checks from earlier lessons changed. The check that asked for every quote in one answer is gone, because one answer no longer holds every quote. The checks that read the list now read a page, and the tie check asks for a larger page so its quotes all fit.
+
+The complete files for this lesson are in the Complete files lesson after this one.
+
+@all
+## Try it
+
+Start the server fresh, so it holds the 25 quotes from the seed file. First, ask for the default page:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes" | ConvertFrom-Json).Quotes.Count
+```
+
+The answer is `10`. Now ask for page 3 with a page size of 10. It holds the last five quotes:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?page=3&pageSize=10" | ConvertFrom-Json).Quotes.Count
+```
+
+The answer is `5`. Show the paging fields for the same page:
+
+```pwsh
+curl.exe -s "http://localhost:5000/loan-quotes?page=3&pageSize=10" | ConvertFrom-Json | Select-Object Page, PageSize, TotalCount
+```
+
+The three values are `3`, `10`, and `25`. Next, ask for a page past the end:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?page=4" | ConvertFrom-Json).Quotes.Count
+```
+
+The answer is `0`, and the request still answers `200 OK`. Last, send a page number the server doesn't accept:
+
+```pwsh
+curl.exe -i "http://localhost:5000/loan-quotes?page=0"
+```
+
+The first line is `HTTP/1.1 400 Bad Request`, and the `Errors` list says `page must be a whole number of 1 or more.`
+
+## Check it automatically
+
+The check file has eleven tests.
+
+* The first checks that the list answers `200 OK` with a `Quotes` array.
+* The second checks that the default page holds ten quotes, with `Page` 1 and `PageSize` 10.
+* The third checks that creating a quote raises `TotalCount` by one.
+* The fourth checks that page 2 holds ten quotes, none of them also on page 1.
+* The fifth checks that a page past the end is empty and still reports `TotalCount`.
+* The sixth checks that `page=0` answers `400 Bad Request`.
+* The seventh checks that `pageSize=0` answers `400 Bad Request`.
+* The eighth and ninth check that `sort=Amount` and `sort=-Amount` order the quotes.
+* The tenth checks that quotes with the same amount appear in `Id` order.
+* The eleventh checks that an unknown sort name answers `400 Bad Request`.
+
+The checks add quotes when they need more of them, so they don't depend on how many quotes the server starts with.
 
 @csharp
-The route reads the two numbers from the query string, and a missing one gets a fallback:
+Run the check from the solution folder in a second PowerShell 7 window:
 
-```csharp
-public IActionResult ListQuotes([FromQuery] string? page, [FromQuery] string? pageSize)
+```pwsh
+dotnet test ReferenceServer.Tests
 ```
 
-* `[FromQuery]` reads `page` and `pageSize` from the address after the question mark.
-* `ToInt` uses the fallback when a number is missing or isn't a whole number. Step 3 replaces this with real checks.
-
-The skip and take are the offset arithmetic:
-
-```csharp
-var items = quotes.Skip((pageNumber - 1) * size).Take(size).ToList();
-```
+Expect a line that starts with `Passed!` and says `Passed: 11`.
 
 @python
-The route reads the two numbers from the query string:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```python
-page = to_int(request.query_params.get("page"), 1)
-page_size = to_int(request.query_params.get("pageSize"), DEFAULT_PAGE_SIZE)
+```pwsh
+python -m pytest tests\test.py -v
 ```
 
-* `to_int` uses the default when a value is missing or isn't a whole number.
-* `request.query_params` holds everything after the question mark.
-
-The slice is the offset arithmetic:
-
-```python
-start = (page - 1) * page_size
-return JSONResponse(envelope(None, Quotes=quotes[start:start + page_size], Page=page, PageSize=page_size, TotalCount=len(quotes)))
-```
+Expect a line that says `11 passed`.
 
 @javascript
-The route reads the two numbers from the query string:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```javascript
-const page = toInt(req.query.page, 1);
-const pageSize = toInt(req.query.pageSize, DEFAULT_PAGE_SIZE);
+```pwsh
+node --test tests/test.js
 ```
 
-* `toInt` uses the default when a value is missing or isn't a whole number.
-* `req.query` holds everything after the question mark.
+Expect a line that says `# pass 11`.
 
-The slice is the offset arithmetic:
-
-```javascript
-const start = (page - 1) * pageSize;
-res.json(answer(null, { Quotes: quotes.slice(start, start + pageSize), Page: page, PageSize: pageSize, TotalCount: quotes.length }));
-```
-
-Send `GET /loan-quotes?page=2&pageSize=10`. You should see quotes 11 to 20. The answer says `"Page": 2` and `"TotalCount": 25`.
 ~~~
+
+---

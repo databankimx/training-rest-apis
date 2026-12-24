@@ -1,46 +1,75 @@
-# Automatic check for this step. The server must already be running on port 5000.
+# Automatic checks for the loan quote stage. The server must already be running on port 5000.
 import json
 import urllib.error
 import urllib.request
 
 BASE = "http://localhost:5000"
-SEED = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 
 
-def ID(n):
-    return f"00000000-0000-4000-8000-{n:012d}"
-
-
-def get(path):
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(f"{BASE}{path}", data=data, headers={"Content-Type": "application/json"}, method=method)
     try:
-        with urllib.request.urlopen(f"{BASE}{path}", timeout=5) as response:
-            return response.status, json.loads(response.read().decode("utf-8")), response.headers
+        with urllib.request.urlopen(request, timeout=5) as response:
+            status, headers, text = response.status, response.headers, response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
-        return error.code, json.loads(error.read().decode("utf-8")), error.headers
+        status, headers, text = error.code, error.headers, error.read().decode("utf-8")
+    return status, headers, (json.loads(text) if text else None)
 
 
-def ids(answer):
-    return [quote["Id"] for quote in answer["Quotes"]]
+def create_quote():
+    status, _, answer = call("POST", "/loan-quotes", {"RequestId": "123ABC", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12})
+    assert status == 201
+    return answer["Id"]
+
+
+TERMS = {"Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}
+
+
+def test_the_list_answers_with_an_array_of_quotes():
+    status, _, answer = call("GET", "/loan-quotes")
+    assert status == 200
+    assert isinstance(answer["Quotes"], list)
+
+
+def test_a_new_quote_appears_in_the_list():
+    quote_id = create_quote()
+    _, _, answer = call("GET", "/loan-quotes")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+
+
+def test_the_list_returns_every_quote_in_one_answer():
+    ids = [create_quote() for _ in range(25)]
+    _, _, answer = call("GET", "/loan-quotes")
+    listed = {quote["Id"] for quote in answer["Quotes"]}
+    assert all(quote_id in listed for quote_id in ids)
+
+
+SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -."
 
 
 def test_sort_by_amount_puts_the_smallest_first():
-    status, answer, _ = get("/loan-quotes?sort=Amount")
-    assert status == 200
-    assert ids(answer)[0] == ID(1)
-    assert len(answer["Quotes"]) == 25
+    _, _, answer = call("GET", "/loan-quotes?sort=Amount")
+    amounts = [quote["Amount"] for quote in answer["Quotes"]]
+    assert amounts == sorted(amounts)
 
 
-def test_a_minus_sign_reverses_the_order():
-    status, answer, _ = get("/loan-quotes?sort=-Amount")
-    assert ids(answer)[0] == ID(24)
+def test_sort_by_negative_amount_puts_the_largest_first():
+    _, _, answer = call("GET", "/loan-quotes?sort=-Amount")
+    amounts = [quote["Amount"] for quote in answer["Quotes"]]
+    assert amounts == sorted(amounts, reverse=True)
 
 
-def test_quotes_with_the_same_value_keep_their_id_order():
-    status, answer, _ = get("/loan-quotes?sort=TermMonths")
-    assert ids(answer)[:6] == [ID(1), ID(6), ID(11), ID(16), ID(21), SEED]
+def test_ties_are_broken_by_id():
+    call("POST", "/loan-quotes", {"Amount": 55555, "AnnualRate": 0.06, "TermMonths": 12})
+    call("POST", "/loan-quotes", {"Amount": 55555, "AnnualRate": 0.06, "TermMonths": 12})
+    _, _, answer = call("GET", "/loan-quotes?sort=Amount")
+    ids = [quote["Id"] for quote in answer["Quotes"] if quote["Amount"] == 55555]
+    assert len(ids) >= 2
+    assert ids == sorted(ids)
 
 
-def test_an_unknown_field_answers_400():
-    status, answer, _ = get("/loan-quotes?sort=Status")
+def test_an_unknown_sort_answers_400():
+    status, _, answer = call("GET", "/loan-quotes?sort=Nope")
     assert status == 400
-    assert answer["Success"] is False
+    assert answer["Errors"] == [SORT_MESSAGE]

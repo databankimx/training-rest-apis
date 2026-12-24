@@ -2,52 +2,71 @@
 
 ~~~paths
 @all
-Id order is a sensible default, but a caller often wants the list another way: the biggest amounts first, or the shortest terms. The `sort` parameter asks for that. It names a field, and a minus sign in front reverses the order.
+The list from the last lesson comes back in the order the quotes were stored. That order means nothing to a caller. A caller who wants the largest loans first has to read every quote and sort them itself.
 
-Only five fields can be sorted: `Id`, `Amount`, `AnnualRate`, `TermMonths`, and `MonthlyPayment`. Any other name answers `400 Bad Request`, because the caller asked for something the server doesn't know how to do.
+This lesson adds a `sort` query parameter. `sort=Amount` orders the list from smallest to largest, and `sort=-Amount` orders it from largest to smallest. The fields you can sort by are `Id`, `Amount`, `AnnualRate`, `TermMonths`, and `MonthlyPayment`. When there's no `sort`, the list is ordered by `Id`.
 
-Quotes can share a value. Several quotes have a term of 12 months, and without a rule their order would depend on the server. Ties are broken by Id, so the same request always gives the same answer. That matters once paging starts.
+Ties need a rule. Two quotes with the same amount could swap places from one request to the next, and a caller who pages through the list would see some quotes twice or miss them. The server breaks every tie by `Id`, so the order is the same every time. The next lesson, Offset Paging, depends on that. A page only means something when the order holds from one request to the next.
 
-The complete files for this step are in the Complete files lesson after this one.
+The server checks the sort name. A name it doesn't know gets a `400 Bad Request`, and the message lists the names it accepts.
+
+The complete files for this lesson are in the Complete files lesson after this one.
+
+@all
+## Try it
+
+Sort the list with the largest amount first, and show the first three. These quotes come from `seed-quotes.json`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?sort=-Amount" | ConvertFrom-Json).Quotes | Select-Object -First 3 Amount
+```
+
+The three rows are `300000`, `250000`, and `225000`, in that order.
+
+Next, send a sort name the server doesn't know:
+
+```pwsh
+curl.exe -i "http://localhost:5000/loan-quotes?sort=Nope"
+```
+
+The first line is `HTTP/1.1 400 Bad Request`, and the `Errors` list says `sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -.`
+
+## Check it automatically
+
+The check file keeps the three tests from the lesson The List as It Is, and it adds four.
+
+* The first checks that `sort=Amount` puts the smallest amount first.
+* The second checks that `sort=-Amount` puts the largest amount first.
+* The third creates two quotes with the same amount and checks that they appear in `Id` order.
+* The fourth checks that an unknown sort name answers `400 Bad Request`, with the message in the `Errors` list.
 
 @csharp
-The helper sorts by Id first, then by the field. The minus sign picks the direction:
+Run the check from the solution folder in a second PowerShell 7 window:
 
-```csharp
-var byId = quotes.OrderBy(quote => quote.Id, StringComparer.Ordinal);
-Func<Quote, IComparable> key = field switch
-{
-    "Amount" => quote => quote.Amount,
-    ...
-};
-return (descending ? byId.OrderByDescending(key) : byId.OrderBy(key)).ToList();
+```pwsh
+dotnet test ReferenceServer.Tests
 ```
 
-* The Id sort comes first, so quotes with the same value keep their Id order.
-* `OrderBy` and `OrderByDescending` are stable, so that tie order survives the second sort.
-* A field that isn't in `Sortable` makes the helper return `null`, and the route answers `400`.
+Expect a line that starts with `Passed!` and says `Passed: 7`.
 
 @python
-The helper sorts by Id first, then by the field:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```python
-by_id = sorted(quotes, key=lambda quote: quote["Id"])
-return sorted(by_id, key=lambda quote: quote[field], reverse=descending)
+```pwsh
+python -m pytest tests\test.py -v
 ```
 
-* `reverse=True` keeps equal items in the order they already had, so the Id order survives.
-* The minus sign is the only thing that sets `descending`.
+Expect a line that says `7 passed`.
 
 @javascript
-The helper sorts by Id first, then by the field:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```javascript
-const byId = [...quotes].sort((a, b) => compareValues(a.Id, b.Id));
-return byId.sort((a, b) => direction * compareValues(a[field], b[field]));
+```pwsh
+node --test tests/test.js
 ```
 
-* JavaScript's sort is stable, so quotes with the same value keep their Id order.
-* `direction` is `-1` for a minus sign, which flips the comparison.
+Expect a line that says `# pass 7`.
 
-Send `GET /loan-quotes?sort=Amount`. The first quote is `00000000-0000-4000-8000-000000000001`, the smallest amount. Send `GET /loan-quotes?sort=-Amount`, and the first quote is `00000000-0000-4000-8000-000000000024`. Send `GET /loan-quotes?sort=Status`, and you get `400 Bad Request`.
 ~~~
+
+---

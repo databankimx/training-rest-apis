@@ -1,40 +1,64 @@
-// Automatic check for this step. The server must already be running on port 5000.
-using System.Linq;
-using System.Net.Http;
-using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 
-namespace LoanCalculator.Ch09.Tests;
+namespace LoanCalculator.Ch07.Tests;
 
 [TestFixture]
-public class PagingTests
+public class QuoteTests
 {
     private static readonly HttpClient Client = new() { BaseAddress = new Uri("http://localhost:5000") };
-    private const string Seed = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 
-    private static string Id(int n) => $"00000000-0000-4000-8000-{n:D12}";
-
-    private static async Task<(int Status, JsonElement Answer, HttpResponseHeaders Headers)> Get(string path)
+    private static async Task<(int Status, string? Location, JsonElement Body)> Send(HttpMethod method, string path, string? json = null)
     {
-        var response = await Client.GetAsync(path);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return ((int)response.StatusCode, document.RootElement.Clone(), response.Headers);
+        var request = new HttpRequestMessage(method, path);
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+        var response = await Client.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        JsonElement body = text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+        return ((int)response.StatusCode, response.Headers.Location?.ToString(), body);
     }
 
-    private static List<string> Ids(JsonElement answer) =>
-        answer.GetProperty("Quotes").EnumerateArray().Select(quote => quote.GetProperty("Id").GetString()!).ToList();
-
-    private static List<string> Errors(JsonElement answer) =>
-        answer.GetProperty("Errors").EnumerateArray().Select(error => error.GetString()!).ToList();
-
+    private static async Task<string> CreateQuote()
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
+    }
 
     [Test]
-    public async Task The_list_holds_all_the_seeded_quotes()
+    public async Task The_list_answers_with_an_array_of_quotes()
     {
-        var (status, answer, _) = await Get("/loan-quotes");
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
         Assert.That(status, Is.EqualTo(200));
-        Assert.That(Ids(answer), Has.Count.EqualTo(25));
-        Assert.That(Ids(answer), Does.Contain(Seed));
+        Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
+    }
+
+    [Test]
+    public async Task A_new_quote_appears_in_the_list()
+    {
+        var id = await CreateQuote();
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
+        var listed = body.GetProperty("Quotes").EnumerateArray().Select(q => q.GetProperty("Id").GetString());
+        Assert.That(listed, Does.Contain(id));
+    }
+
+    [Test]
+    public async Task The_list_returns_every_quote_in_one_answer()
+    {
+        var ids = new List<string>();
+        for (int i = 0; i < 25; i++)
+        {
+            ids.Add(await CreateQuote());
+        }
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
+        var listed = body.GetProperty("Quotes").EnumerateArray().Select(q => q.GetProperty("Id").GetString()).ToHashSet();
+        foreach (var id in ids)
+        {
+            Assert.That(listed, Does.Contain(id));
+        }
     }
 }

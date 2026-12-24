@@ -2,62 +2,93 @@
 
 ~~~paths
 @all
-A list that returns every item works when there are only a few. The answer grows with the store, and the caller gets all of it whether it needs it or not.
+A collection is a list of things the server holds. The quotes you've created are a collection, and so is the list route, `GET /loan-quotes`. Chapter 7 built that route, and it answers with every quote the store holds, all in one answer.
 
-The store now holds 25 quotes: the quote from Chapter 7, and 24 generated ones. Send `GET /loan-quotes` and look at the answer. All 25 come back in one response.
+That's the right design with three quotes. It stops being right with thousands. The answer grows with every quote, the server builds all of it on every request, and a caller who only wants the first screen of results waits for the whole list.
 
-The list is in Id order. The store doesn't keep an order of its own, so the list sorts the quotes before it answers. Keep that in mind: pages depend on the order staying the same.
+This lesson doesn't change the route. It shows what the route does now, so the lessons that follow have a baseline to improve.
 
-The complete files for this step are in the Complete files lesson after this one.
+The server now starts with 25 quotes, loaded from `seed-quotes.json` in the server's folder. Every lesson in this chapter starts from the same data, so the counts and sorted lists in the Try it sections match yours.
+
+The complete files for this lesson are in the Complete files lesson after this one.
 
 @csharp
-The store sorts the quotes by Id every time the list is asked for:
+The program reads `seed-quotes.json` from the folder it runs in, so the file has to be copied next to the program. Add this to `ReferenceServer.csproj`, inside the `<Project>` element:
 
-```csharp
-public static IReadOnlyList<Quote> All() => quotes.Values.OrderBy(quote => quote.Id, StringComparer.Ordinal).ToList();
-```
-
-* `OrderBy` puts the quotes in order of their Id text.
-* `StringComparer.Ordinal` compares the characters as they are, so the order is the same on every computer.
-
-The list route hands that whole list back:
-
-```csharp
-return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = QuoteStore.All() });
+```xml
+<ItemGroup>
+  <None Update="seed-quotes.json">
+    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+  </None>
+</ItemGroup>
 ```
 
 @python
-The store sorts the quotes by Id:
-
-```python
-def all_quotes() -> list[dict]:
-    return sorted(_quotes.values(), key=lambda quote: quote["Id"])
-```
-
-* `sorted` returns a new list in Id order. The dictionary itself is not reordered.
-* The sort key is the Id text, so every request sees the same order.
-
-The list route answers with all of them:
-
-```python
-return JSONResponse(envelope(None, Quotes=store.all_quotes()))
-```
+The Python server reads `seed-quotes.json` from its own folder, so nothing else is needed for this part.
 
 @javascript
-The store sorts the quotes by Id:
+The JavaScript server reads `seed-quotes.json` from its own folder, so nothing else is needed for this part.
 
-```javascript
-return [...quotes.values()].sort((a, b) => (a.Id < b.Id ? -1 : a.Id > b.Id ? 1 : 0));
+@all
+## Try it
+
+Start the server, and count the quotes it holds. The answer is `25`, the quotes in the seed file:
+
+```pwsh
+(curl.exe -s http://localhost:5000/loan-quotes | ConvertFrom-Json).Quotes.Count
 ```
 
-* The spread copies the quotes out of the map, so the map itself isn't reordered.
-* The comparison puts the smaller Id first.
+Now create 25 more quotes with a short loop:
 
-The list route answers with all of them:
-
-```javascript
-res.json(answer(null, { Quotes: allQuotes() }));
+```pwsh
+1..25 | ForEach-Object { curl.exe -s -X POST http://localhost:5000/loan-quotes -H "Content-Type: application/json" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}' | Out-Null }
 ```
 
-Send `GET /loan-quotes`. You should see 25 quotes. The first Id is `00000000-0000-4000-8000-000000000001`, and the last is the Chapter 7 quote, `7c9e6679-7425-40de-944b-e07fc1f90ae7`.
+Count the list again. The answer is `50`, and all of them came back in one response. The size of that response is the number of characters it contains:
+
+```pwsh
+(curl.exe -s http://localhost:5000/loan-quotes).Length
+```
+
+Run the list again after you create more quotes. The number grows with every quote.
+
+## Check it automatically
+
+The check file has three tests.
+
+* The first checks that the list answers `200 OK` with a `Quotes` array.
+* The second checks that a quote the check creates appears in the list.
+* The third creates 25 quotes and checks that the list holds all of them in one answer.
+
+The checks don't depend on the quotes the server starts with, so you don't need to restart the server between runs.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 3`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `3 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 3`.
+
 ~~~
+
+---

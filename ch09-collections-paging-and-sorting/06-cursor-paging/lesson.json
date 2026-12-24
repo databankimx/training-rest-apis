@@ -2,7 +2,7 @@
   "title": "Cursor Paging",
   "runtime": "none",
   "minutes": 20,
-  "objective": "Page by the Id of the last quote seen, and see why a cursor holds up when the list changes.",
+  "objective": "Page through the list with an after cursor, which holds the Id of the last quote seen, and see why a cursor keeps its place when quotes are added.",
   "prerequisites": [
     "The Link to the Next Page"
   ],
@@ -14,7 +14,7 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/loan-quotes?after=00000000-0000-4000-8000-000000000010"
+      "path": "/loan-quotes?after=00000000-0000-0000-0000-000000000000&pageSize=5"
     }
   }
 }

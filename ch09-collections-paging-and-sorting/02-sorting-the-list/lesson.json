@@ -1,8 +1,8 @@
 {
   "title": "Sorting the List",
   "runtime": "none",
-  "minutes": 15,
-  "objective": "Sort the list by a field, reverse it with a minus sign, and see that ties keep their Id order.",
+  "minutes": 20,
+  "objective": "Add a sort parameter to the list, with ascending and descending order, ties broken by Id, and a 400 for an unknown sort name.",
   "prerequisites": [
     "The List as It Is"
   ],
@@ -14,7 +14,7 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/loan-quotes?sort=Amount"
+      "path": "/loan-quotes?sort=-Amount"
     }
   }
 }

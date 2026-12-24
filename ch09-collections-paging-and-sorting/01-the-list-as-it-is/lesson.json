@@ -1,10 +1,10 @@
 {
   "title": "The List as It Is",
   "runtime": "none",
-  "minutes": 10,
-  "objective": "Read a list of quotes in Id order, and see that a list without paging returns all of them.",
+  "minutes": 15,
+  "objective": "Read the list route as it stands, see that it returns every quote in one answer, and see how the answer grows.",
   "prerequisites": [
-    "Accept a Quote"
+    "Summary: Action Endpoints"
   ],
   "server": {
     "entry": {

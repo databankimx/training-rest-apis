@@ -2,73 +2,103 @@
 
 ~~~paths
 @all
-Offset paging has a weakness. Suppose a caller reads page 2, and then a new quote is added at the front of the list. Every quote moves down one place, so the first quote of the old page 2 is now the last quote of page 1, and the caller sees it twice. Or a quote is removed, and the caller misses one. The page number was a position, and positions move.
+Offset paging has a weakness. Suppose a caller reads page 1, and a new quote is created before it asks for page 2. Every quote shifts down one place, so the first quote on page 2 is one the caller has already read. Depending on when quotes are created or deleted, a caller can see some quotes twice and miss others.
 
-Cursor paging names the last item the caller saw, instead of a position. The caller says `after` and an Id, and the server answers with the quotes that come after that Id in the order. The Id doesn't move when the list changes, so the next page still starts in the right place.
+Cursor paging avoids that. The caller sends `after` with the Id of the last quote it saw, and the server answers with the quotes that come after that Id. The position is tied to a quote, not to a count, so a quote created earlier in the list doesn't move the quotes the caller still needs.
 
-The answer gives a `NextCursor`, which is the Id of the last quote on the page. The caller sends it back as `after` to get the next page. On the last page, `NextCursor` is `null`.
+The cursor works in Id order. It can't work with another sort, because the position would need the sort value as well as the Id. So `after` with a `sort` other than `Id` answers `400 Bad Request`. `after` also can't be combined with `page`, because the cursor takes the place of the page number. A caller moves through the list by following the `Next` address the server sends back.
 
-The caller sends `after` or `page`, never both. Sending both answers `400 Bad Request`, because the server can't tell which one the caller meant. An `after` value that isn't the Id of a quote on the list also answers `400`. The cursor names a quote, not a position, so it works with any `sort`: the same `after` Id picks up the next page in whatever order the caller asked for.
+A cursor answer keeps `TotalCount`, so the caller still knows how big the list is. `Page` is `null`, because a cursor has no page number to report.
 
-The complete files for this step are in the Complete files lesson after this one.
+Cursor paging has costs. A caller can't jump to page 5 without first reading pages 1 to 4, and the answer doesn't say which page it is. A caller that needs page numbers or a last page should keep offset paging. A caller that walks a large, changing collection from start to end is better served by a cursor.
+
+The complete files for this lesson are in the Complete files lesson after this one.
+
+@all
+## Try it
+
+Start the server from the runner for this lesson. If a server was already running from an earlier lesson, stop it first, so the server that answers is running this lesson's code. The server starts with the 25 quotes from the seed file.
+
+Set a cursor that comes before every Id, so the first page starts at the beginning of the list:
+
+```pwsh
+$cursor = "00000000-0000-0000-0000-000000000000"
+```
+
+Ask for the first page of five, and check that the answer has no page number:
+
+```pwsh
+$first = curl.exe -s "http://localhost:5000/loan-quotes?after=$cursor&pageSize=5" | ConvertFrom-Json
+$first.Quotes.Count
+$first.Page -eq $null
+```
+
+The first line is `5`, and the second is `True`. The `Next` address has `after=` followed by the Id of the fifth quote, and ends with `&pageSize=5`:
+
+```pwsh
+$first.Next
+```
+
+Now walk the whole list by following `Next`, and count the quotes:
+
+```pwsh
+$page = curl.exe -s "http://localhost:5000/loan-quotes?after=$cursor&pageSize=10" | ConvertFrom-Json
+$count = $page.Quotes.Count
+while ($page.Next) {
+    $page = curl.exe -s "http://localhost:5000$($page.Next)" | ConvertFrom-Json
+    $count += $page.Quotes.Count
+}
+$count
+```
+
+The answer is `25`, the number of quotes the server starts with. Last, send a cursor together with a page number, which the server doesn't accept:
+
+```pwsh
+curl.exe -i "http://localhost:5000/loan-quotes?after=$cursor&page=2"
+```
+
+The first line is `HTTP/1.1 400 Bad Request`, and the `Errors` list says `after can't be used with page. Send only the Next address to move through the list.`
+
+## Check it automatically
+
+The check file has twenty-three tests. Six are new.
+
+* The eighteenth checks that a cursor returns quotes after the given Id, in Id order, with no page number.
+* The nineteenth checks that the `Next` address continues from the cursor without repeats.
+* The twentieth checks that walking with `Next` visits every quote exactly once.
+* The twenty-first checks that `after` with `page` answers `400 Bad Request`.
+* The twenty-second checks that `after` with a `sort` answers `400 Bad Request`.
+* The twenty-third checks that a blank `after` answers `400 Bad Request`.
+
+The other seventeen are the checks from The Link to the Next Page. The checks add quotes when they need more of them, so they don't depend on how many quotes the server starts with.
 
 @csharp
-The route checks for `after` first, because its presence decides which kind of paging the caller wants:
+Run the check from the solution folder in a second PowerShell 7 window:
 
-```csharp
-if (after is not null)
-{
-    if (page is not null)
-    {
-        return Rejected(400, null, new List<string> { "Send either page or after, not both." });
-    }
+```pwsh
+dotnet test ReferenceServer.Tests
 ```
 
-The start is the quote after the one named, and the next cursor is the last Id on the page:
-
-```csharp
-int index = quotes.Select(quote => quote.Id).ToList().IndexOf(after);
-start = index + 1;
-...
-string? nextCursor = start + size < quotes.Count && found.Count > 0 ? found[^1].Id : null;
-```
+Expect a line that starts with `Passed!` and says `Passed: 23`.
 
 @python
-The route checks for `after` first, because its presence decides which kind of paging the caller wants:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```python
-if "after" in request.query_params:
-    if "page" in request.query_params:
-        return rejected(400, None, ["Send either page or after, not both."])
-    after = request.query_params["after"]
+```pwsh
+python -m pytest tests\test.py -v
 ```
 
-The start is the quote after the one named, and the next cursor is the last Id on the page:
-
-```python
-ids = [quote["Id"] for quote in quotes]
-start = ids.index(after) + 1
-...
-next_cursor = items[-1]["Id"] if start + page_size < len(quotes) and items else None
-```
+Expect a line that says `23 passed`.
 
 @javascript
-The route checks for `after` first, because its presence decides which kind of paging the caller wants:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```javascript
-if ("after" in req.query) {
-  if ("page" in req.query) return rejected(res, 400, null, ["Send either page or after, not both."]);
-  const after = req.query.after;
+```pwsh
+node --test tests/test.js
 ```
 
-The start is the quote after the one named, and the next cursor is the last Id on the page:
+Expect a line that says `# pass 23`.
 
-```javascript
-const index = quotes.findIndex((quote) => quote.Id === after);
-start = index + 1;
-...
-const nextCursor = start + size.value < quotes.length && items.length > 0 ? items[items.length - 1].Id : null;
-```
-
-Send `GET /loan-quotes?after=00000000-0000-4000-8000-000000000010`. You should see quotes 11 to 20, and `NextCursor` is `00000000-0000-4000-8000-000000000020`. Then send `GET /loan-quotes?after=00000000-0000-4000-8000-000000000020`. It holds the last five quotes, and `NextCursor` is `null`.
 ~~~
+
+---

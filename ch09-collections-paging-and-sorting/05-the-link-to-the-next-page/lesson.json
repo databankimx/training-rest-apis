@@ -2,7 +2,7 @@
   "title": "The Link to the Next Page",
   "runtime": "none",
   "minutes": 15,
-  "objective": "Find the last page from the total, and name the next page in the body and in a Link header.",
+  "objective": "Read the Next field of the list, which holds the address of the following page or null on the last page, and see that the address keeps the sort.",
   "prerequisites": [
     "Page Size Limits"
   ],
@@ -14,7 +14,7 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/loan-quotes?page=2&pageSize=10"
+      "path": "/loan-quotes?pageSize=10"
     }
   }
 }
