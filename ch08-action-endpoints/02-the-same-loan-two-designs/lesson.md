@@ -2,41 +2,78 @@
 
 ~~~paths
 @all
-You now have two routes for the same loan. `POST /calculate-payment` is an action. `POST /loan-quotes` from Chapter 7 creates a quote. Both take the same terms, and both give `860.66` for `10000` at `0.06` over `12` months. The difference is what the server keeps.
+The last lesson showed the calculation as an action. This lesson sends the same loan through the quote resource you built in Chapter 7, so you can compare the two designs side by side. Both give the same payment. They differ in what they answer, what they promise the caller, and what the server keeps.
 
-The action keeps nothing. The quote keeps an Id, a Status, and a place the customer can come back to.
+The table sets out the differences:
 
-The complete files for this step are in the Complete files lesson after this one. The check at the end sends the same terms to both routes and compares the answers.
+| | The calculation | The quote |
+| --- | --- | --- |
+| Address | `POST /calculate-payment` | `POST /loan-quotes` |
+| Status | `200 OK` | `201 Created` |
+| Location header | None | Points to the new quote |
+| What the server keeps | Nothing | The quote, with an Id and the status `Open` |
+| Payment | The same | The same |
+
+The payment is the same because both routes call the same shared function. The differences come from the design. The action answers a question and forgets it. The resource answers the same question, but it also records the answer, so the caller can come back to it later.
+
+The complete files for this lesson are in the Complete files lesson after this one.
+
+@all
+## Try it
+
+Send the loan to the calculation:
+
+```pwsh
+curl.exe -i -X POST http://localhost:5000/calculate-payment -H "Content-Type: application/json" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}'
+```
+
+The first line is `HTTP/1.1 200 OK`, and there's no `Location` header. The body has `"MonthlyPayment": 860.66`.
+
+Send the same loan to the quote resource:
+
+```pwsh
+curl.exe -i -X POST http://localhost:5000/loan-quotes -H "Content-Type: application/json" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}'
+```
+
+The first line is `HTTP/1.1 201 Created`, and the `Location` header gives the address of the new quote. The body has the same `"MonthlyPayment": 860.66`, a new `Id`, and the status `Open`.
+
+Now list the quotes. The list has one more quote than it had before the quote request, and the calculation didn't add to it.
+
+## Check it automatically
+
+The check file has three tests.
+
+* The first checks that both designs give the same payment for the same loan.
+* The second checks that the calculation answers `200 OK` with no `Location` header, and that the quote answers `201 Created` with one.
+* The third checks that the calculation leaves the list of quotes unchanged, and that the quote adds one quote to it.
 
 @csharp
-Both routes call the same library function, so the numbers match:
+Run the check from the solution folder in a second PowerShell 7 window:
 
-```csharp
-decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
+```pwsh
+dotnet test ReferenceServer.Tests
 ```
 
-* The action in `CalculatorController` and the quote in `QuotesController` both reach this line.
-* That's why the two designs can't disagree about the money. They only disagree about storage.
+Expect a line that starts with `Passed!` and says `Passed: 3`.
 
 @python
-Both routes call `monthly_payment`:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```python
-payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+```pwsh
+python -m pytest tests\test.py -v
 ```
 
-* The action answers with the payment and stops there.
-* The quote route calls the same function, then stores the result with the quote.
+Expect a line that says `3 passed`.
 
 @javascript
-Both routes call `monthlyPayment`:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```javascript
-const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+```pwsh
+node --test tests/test.js
 ```
 
-* The action answers with the payment and stops there.
-* The quote route calls the same function, then stores the result with the quote.
+Expect a line that says `# pass 3`.
 
-Send `POST /calculate-payment` and then `POST /loan-quotes` with the same terms. Both answers show `860.66`. Then send `GET /loan-quotes`. Only the quote appears in the list, because only the quote was kept.
 ~~~
+
+---

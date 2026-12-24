@@ -1,8 +1,8 @@
 {
   "title": "When an Action Fits",
   "runtime": "none",
-  "minutes": 10,
-  "objective": "Decide when an operation should be an action and when it should be a resource.",
+  "minutes": 12,
+  "objective": "Decide whether a job is an action or a resource by asking whether the server keeps the result.",
   "prerequisites": [
     "The Same Loan, Two Designs"
   ]

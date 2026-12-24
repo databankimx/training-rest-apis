@@ -1,25 +1,37 @@
-# Homework: Compare Two Sets of Terms
+# Homework: Compare Terms
 
-Each item is a design problem, and there's no automatic check for it. Write your answer first, then open the spoiler.
+This homework has no grade. Its answer keys are in spoilers, so check your work after you try each part.
 
-## Item 1: Design the action
+## Part 1: Compare three terms
 
-A customer wants to see how much they'd save each month by taking a shorter term. Design an action that takes two sets of loan terms and returns the difference in monthly payment. Write the address, the method, the body, and the answer. Then say whether it should store anything.
+Use the calculation to find the monthly payment for a loan of 10000 at 6 percent, for each of three terms: 12 months, 24 months, and 36 months. Then multiply each payment by its number of months to find the total the customer pays.
+
+Here's the request for 24 months. Change `TermMonths` for the other two terms:
+
+```pwsh
+curl.exe -i -X POST http://localhost:5000/calculate-payment -H "Content-Type: application/json" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":24}'
+```
 
 ~~~spoiler
-Address and method: `POST /compare-payments`. It's an action, because the answer depends only on what was sent and nothing needs to be found again.
+* 12 months: payment 860.66, total 10327.92
+* 24 months: payment 443.21, total 10637.04
+* 36 months: payment 304.22, total 10951.92
 
-Body: two sets of terms, each with an Amount, AnnualRate, and TermMonths, plus a RequestId.
-
-Answer: `200 OK` with both payments and the difference, for example `{"RequestId":"123ABC","Success":true,"Errors":[],"First":860.66,"Second":1266.71,"Difference":406.05}`. The numbers are computed by the same library function.
-
-It stores nothing. If the customer wants to keep the comparison, that's a quote, and it belongs in a resource.
+A longer term lowers the payment and raises the total the customer pays.
 ~~~
 
-## Item 2: The bad body
+## Part 2: Predict before you run
 
-The caller sends `POST /compare-payments` with one set of terms missing its TermMonths. Which status code do you answer, and what goes in the Errors list?
+Before you send the 36-month request, predict two things. Is its payment above or below the 24-month payment? Is its total above or below the 24-month total? Explain each answer in one sentence.
 
 ~~~spoiler
-`400 Bad Request`, because the body doesn't have the shape the action needs. The Errors list names the missing part, for example `["Second.TermMonths is required."]`. A term that's present but out of range is a rule problem, and that's `422 Unprocessable Entity`, but a missing term is a shape problem.
+The payment is below the 24-month payment, and the total is above it. Each extra month spreads the loan over more payments, so each payment is smaller. Interest keeps building for longer, so the total grows.
+~~~
+
+## Part 3: Argue the design
+
+Should comparing terms be an action, which answers and keeps nothing, or a resource, where the server saves an option for each term? Argue for one choice. Say what the server keeps under each design.
+
+~~~spoiler
+An action fits the comparison. Comparing terms asks a question and gets an answer, and the customer doesn't need the server to keep every option. A saved quote fits once the customer chooses an option to accept, as the lesson Acceptance as a Resource shows. Any answer that uses the questions from the lesson When an Action Fits, and admits what the other design would cost, is a good one.
 ~~~

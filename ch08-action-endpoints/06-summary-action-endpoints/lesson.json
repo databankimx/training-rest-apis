@@ -1,9 +1,9 @@
 {
   "title": "Summary: Action Endpoints",
   "runtime": "none",
-  "minutes": 5,
-  "objective": "Recall the difference between an action and a resource, and when to use each.",
+  "minutes": 10,
+  "objective": "Recall when a job is an action, how it names its address, and how acceptance is modeled as a resource.",
   "prerequisites": [
-    "Homework: Compare Two Sets of Terms"
+    "Homework: Compare Terms"
   ]
 }

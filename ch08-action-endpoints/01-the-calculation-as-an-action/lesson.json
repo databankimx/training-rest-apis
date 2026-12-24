@@ -2,7 +2,7 @@
   "title": "The Calculation as an Action",
   "runtime": "none",
   "minutes": 15,
-  "objective": "Call the calculation as an action at POST /calculate-payment and see that it answers without storing anything.",
+  "objective": "Call the calculation as an action at POST /calculate-payment, and see that it answers without storing anything.",
   "prerequisites": [
     "Accept a Quote"
   ],
@@ -16,7 +16,7 @@
       "method": "POST",
       "path": "/calculate-payment",
       "body": {
-        "RequestId": "",
+        "RequestId": "123ABC",
         "Amount": 10000,
         "AnnualRate": 0.06,
         "TermMonths": 12

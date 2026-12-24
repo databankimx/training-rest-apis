@@ -1,4 +1,4 @@
-// Automatic check for the calculation as an action. The server must already be running on port 5000.
+// Automatic checks for the loan quote stage. The server must already be running on port 5000.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -7,25 +7,43 @@ const BASE = "http://localhost:5000";
 async function call(method, path, body) {
   const response = await fetch(`${BASE}${path}`, {
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: response.status, answer: await response.json() };
+  const text = await response.text();
+  return { status: response.status, location: response.headers.get("Location"), answer: text ? JSON.parse(text) : null };
 }
 
-test("the calculation answers the payment and stores nothing", async () => {
-  const before = await call("GET", "/loan-quotes");
-  const { status, answer } = await call("POST", "/calculate-payment", { RequestId: "123ABC", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
-  assert.equal(status, 200);
-  assert.equal(answer.MonthlyPayment, 860.66);
-  const after = await call("GET", "/loan-quotes");
-  assert.equal(after.answer.Quotes.length, before.answer.Quotes.length);
+async function createQuote() {
+  const { status, answer } = await call("POST", "/loan-quotes", { RequestId: "123ABC", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
+  assert.equal(status, 201);
+  return answer.Id;
+}
+
+const TERMS = { Amount: 10000, AnnualRate: 0.06, TermMonths: 12 };
+
+test("both designs give the same payment", async () => {
+  const calc = await call("POST", "/calculate-payment", TERMS);
+  const quote = await call("POST", "/loan-quotes", TERMS);
+  assert.equal(calc.answer.MonthlyPayment, 860.66);
+  assert.equal(quote.answer.MonthlyPayment, 860.66);
 });
 
-test("the action and the resource give the same payment", async () => {
-  const terms = { RequestId: "123ABC", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 };
-  const action = await call("POST", "/calculate-payment", terms);
-  const resource = await call("POST", "/loan-quotes", terms);
-  assert.equal(action.answer.MonthlyPayment, 860.66);
-  assert.equal(resource.answer.MonthlyPayment, 860.66);
+test("the action answers 200 and the resource answers 201", async () => {
+  const calc = await call("POST", "/calculate-payment", TERMS);
+  assert.equal(calc.status, 200);
+  assert.equal(calc.location, null);
+  const quote = await call("POST", "/loan-quotes", TERMS);
+  assert.equal(quote.status, 201);
+  assert.ok(quote.location.startsWith("/loan-quotes/"));
+});
+
+test("only the resource design keeps a quote", async () => {
+  const before = await call("GET", "/loan-quotes");
+  await call("POST", "/calculate-payment", TERMS);
+  const afterCalc = await call("GET", "/loan-quotes");
+  assert.equal(afterCalc.answer.Quotes.length, before.answer.Quotes.length);
+  await call("POST", "/loan-quotes", TERMS);
+  const afterQuote = await call("GET", "/loan-quotes");
+  assert.equal(afterQuote.answer.Quotes.length, before.answer.Quotes.length + 1);
 });

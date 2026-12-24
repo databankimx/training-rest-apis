@@ -2,7 +2,7 @@
   "title": "Acceptance as a Resource",
   "runtime": "none",
   "minutes": 15,
-  "objective": "Keep acceptance as a sub-resource under the quote and see the 201 and 409 answers.",
+  "objective": "Explain why accepting a quote is a sub-resource with a noun address, and check that a second accept answers 409.",
   "prerequisites": [
     "When an Action Fits"
   ],
@@ -14,9 +14,11 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "POST",
-      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance",
+      "path": "/loan-quotes",
       "body": {
-        "RequestId": ""
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
       }
     }
   }

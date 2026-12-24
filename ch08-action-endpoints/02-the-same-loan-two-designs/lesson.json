@@ -2,7 +2,7 @@
   "title": "The Same Loan, Two Designs",
   "runtime": "none",
   "minutes": 15,
-  "objective": "Compare the action and the quote for the same loan, and see what the server keeps in each design.",
+  "objective": "Send the same loan to the calculation action and to the quote resource, and compare the payment, the status code, and what the server keeps.",
   "prerequisites": [
     "The Calculation as an Action"
   ],
@@ -14,9 +14,8 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "POST",
-      "path": "/loan-quotes",
+      "path": "/calculate-payment",
       "body": {
-        "RequestId": "",
         "Amount": 10000,
         "AnnualRate": 0.06,
         "TermMonths": 12

@@ -1,53 +1,49 @@
 # Summary: Action Endpoints
 
-## What the server does now
+This chapter showed when a job is an action and when it's a resource. The calculation is the action, and the quote is the resource. Both give the same payment, and they differ in what the server keeps.
 
-* `POST /calculate-payment` takes loan terms and answers `200 OK` with the monthly payment. It stores nothing.
-* `POST /loan-quotes` creates a quote from the same terms, and the quote is kept.
-* `POST /loan-quotes/{id}/acceptance` creates an acceptance under the quote, and a repeat accept answers `409 Conflict`.
-* The calculation and the quote use the same library function, so their numbers always match.
+## The rules
 
-## The rules to remember
-
-* An action names the work in its address and keeps no record. Use one when the server does a job and nothing needs to be found again.
-* A resource is something the caller creates, reads, changes, deletes, or accepts. Its address names the thing, and the method carries the verb.
-* Don't put a verb in the address when a method already says it. `DELETE /loan-quotes/{id}` is better than `POST /delete-quote`.
-* Acceptance is a sub-resource, because the agreement has to be kept and found again.
+* A calculation is an action. It takes terms, gives an answer, and stores nothing.
+* An action names the work in its address, with a verb and no Id, as in `POST /calculate-payment`.
+* A resource names what the server keeps, with a noun, as in `POST /loan-quotes`.
+* Accepting a quote is a sub-resource with a noun address, `POST /loan-quotes/{id}/acceptance`. A second accept answers `409 Conflict`.
+* When you're unsure, ask whether the server keeps the result and whether the caller will need to read it again.
 
 ## Check yourself
 
 ```quiz
-A caller sends the same terms to POST /calculate-payment twice. What is stored after the second request?
-○ The second payment replaces the first.
-→ Nothing is stored, so there is nothing to replace.
-○ One quote, with the payment on it.
-→ That's what POST /loan-quotes does. The calculation doesn't create a quote.
-◉ Nothing. The action keeps no record, so each request stands on its own.
-→ Right. An action answers from what was sent and doesn't store the answer.
-○ An acceptance, because the caller asked for a payment.
-→ An acceptance is a separate resource, and a calculation never creates one.
+Why does POST /calculate-payment use a verb in its address when resources use nouns?
+○ Verbs are shorter than nouns.
+→ Length has nothing to do with it.
+○ The verb tells the client which HTTP method to use.
+→ The method is the verb. The address names the work.
+◉ The action keeps nothing, so naming the work in the address is honest.
+→ Right. An action names the job, and nothing the server keeps needs an address.
+○ Calculations are always sent with GET.
+→ A calculation sends a body, so it uses POST.
 ```
 
 ```quiz
-Which design fits a customer who wants to come back later and accept the loan they were quoted?
-○ POST /calculate-payment, with the terms in the body each time.
-→ An action keeps nothing, so the customer couldn't find the loan again.
-◉ POST /loan-quotes, and then POST /loan-quotes/{id}/acceptance.
-→ Right. The quote is a resource the customer can find again, and the acceptance is kept under it.
-○ POST /accept-quote, with the Id in the body.
-→ That works, but it hides the acceptance. A sub-resource keeps it findable at its own address.
-○ PUT /calculate-payment.
-→ A calculation is an action, and PUT here would still store nothing.
+A customer accepts a quote, and the server then changes its status. Which address fits this?
+○ POST /accept-quote
+→ That's a verb-based action address. The acceptance is kept, so it's a resource.
+◉ POST /loan-quotes/{id}/acceptance
+→ Right. The acceptance is a thing the server keeps, so its address is a noun.
+○ PUT /loan-quotes/{id}/status
+→ PUT replaces a whole thing. This design creates an acceptance.
+○ GET /loan-quotes/{id}?accept=true
+→ A GET must not change anything, and this one would.
 ```
 
 ```quiz
-A developer writes POST /delete-quote/{id} to remove a quote. What is the problem?
-○ POST is the wrong method for deleting anything.
-→ POST is fine for creating things and for actions. The problem is the verb in the address.
-○ The address should be plural, so it should be /delete-quotes.
-→ Plural names are good for collections, but the real problem is the verb in the address.
-○ Deleting needs a 201 Created answer.
-→ A delete answers 204 No Content when it succeeds, not 201.
-◉ The method already says the verb, so the address should be DELETE /loan-quotes/{id}.
-→ Right. Putting the verb in the address hides the method, and callers can't guess it as easily.
+Which question is the best first test for choosing between an action and a resource?
+○ Is the address short?
+→ Length doesn't decide the design.
+○ Does the request have a body?
+→ Many actions and resources both have bodies.
+○ Is the job written in English?
+→ Language doesn't matter here.
+◉ Does the server need to keep the result, so the caller can come back to it?
+→ Right. If the server keeps the result, the caller needs an address for it.
 ```

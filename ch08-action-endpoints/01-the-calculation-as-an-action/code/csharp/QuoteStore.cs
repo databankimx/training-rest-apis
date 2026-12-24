@@ -15,11 +15,26 @@ public static class QuoteStore
     {
         new KeyValuePair<string, Quote>(SeedId, new Quote(SeedId, 10000m, 0.06m, 12, 860.66m, "Open")),
     });
-    private static readonly ConcurrentDictionary<string, string> acceptances = new();
-
     public static IReadOnlyList<Quote> All() => quotes.Values.ToList();
 
-    public static Quote? Find(string quoteId) => quotes.TryGetValue(quoteId, out var quote) ? quote : null;
+    public static Quote? Find(string id) => quotes.TryGetValue(id, out var quote) ? quote : null;
+
+    public static Quote Replace(string id, decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var existing = quotes[id];
+        var quote = new Quote(id, amount, annualRate, termMonths, payment, existing.Status);
+        quotes[id] = quote;
+        return quote;
+    }
+
+    public static bool Remove(string id) => quotes.TryRemove(id, out _);
+
+    public static Quote Accept(string id)
+    {
+        var accepted = quotes[id] with { Status = "Accepted" };
+        quotes[id] = accepted;
+        return accepted;
+    }
 
     public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
     {
@@ -27,32 +42,4 @@ public static class QuoteStore
         quotes[quote.Id] = quote;
         return quote;
     }
-
-    public static Quote? Replace(string quoteId, decimal amount, decimal annualRate, int termMonths, decimal payment)
-    {
-        if (!quotes.TryGetValue(quoteId, out var existing))
-        {
-            return null;
-        }
-        var updated = existing with { Amount = amount, AnnualRate = annualRate, TermMonths = termMonths, MonthlyPayment = payment };
-        quotes[quoteId] = updated;
-        return updated;
-    }
-
-    public static bool Remove(string quoteId)
-    {
-        acceptances.TryRemove(quoteId, out _);
-        return quotes.TryRemove(quoteId, out _);
-    }
-
-    public static void Accept(string quoteId, string acceptedAt)
-    {
-        if (quotes.TryGetValue(quoteId, out var quote))
-        {
-            quotes[quoteId] = quote with { Status = "Accepted" };
-        }
-        acceptances[quoteId] = acceptedAt;
-    }
-
-    public static string? AcceptedAt(string quoteId) => acceptances.TryGetValue(quoteId, out var stamp) ? stamp : null;
 }
