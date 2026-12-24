@@ -1,6 +1,6 @@
 # What the Server Keeps
 
-The URL names a quote. What's behind the URL is a record, and the record is the part the server has to keep between calls. This step lists the record, one field at a time, and explains who sets each field.
+The URL names a quote. What's behind the URL is a record, and the record is the part the server has to keep between calls. This lesson lists the record, one field at a time, and explains who sets each field.
 
 | Field | Set by | Type | Example |
 |---|---|---|---|
@@ -10,7 +10,7 @@ The URL names a quote. What's behind the URL is a record, and the record is the 
 | `TermMonths` | The caller | whole number | `12` |
 | `MonthlyPayment` | The server, calculated | decimal | `860.66` |
 
-The caller sends the first three fields and the server fills in the other two. The `Id` is the key the server uses to find the record, so a lookup by `Id` is the natural, cheap path through the store. Looking up quotes by amount is a different question, and Chapter 10 covers filtering for it.
+The caller sends the first three fields and the server fills in the other two. The `Id` is the key the server uses to find the record, so a lookup by `Id` is the natural, cheap path through the store. Looking up quotes by amount is a different question, and filtering gets its own lesson later in this tutorial.
 
 ## Why the payment is stored
 
@@ -33,7 +33,7 @@ The server keeps the quotes. It doesn't keep the requests that created them, so 
 
 ## What an update does to the record
 
-Changing a quote is a `PUT` to its address, which Chapter 4 covers in full. The point here is what the record looks like afterward. Suppose the first quote's term is changed from 12 months to 24, and the rate and amount stay the same.
+Changing a quote is a `PUT` to its address. The methods get a closer look later in this tutorial. The point here is what the record looks like afterward. Suppose the first quote's term is changed from 12 months to 24, and the rate and amount stay the same.
 
 Before the change, the record holds these values:
 
@@ -57,6 +57,4 @@ The payment is worked out again from the new terms. The old payment of 860.66 do
 
 ## How long the store lasts
 
-In this tutorial, the store is a dictionary in memory. It's lost when the program stops, so every quote disappears with the server. That's a teaching choice. Chapter 7 says what it teaches and what it doesn't, and it's the place to look if you want to know how a real store keeps records between restarts.
-
----
+In this tutorial, the store is a dictionary in memory. It's lost when the program stops, so every quote disappears with the server. That's a teaching choice. The store gets a closer look later in this tutorial, including how a real one keeps records between restarts.

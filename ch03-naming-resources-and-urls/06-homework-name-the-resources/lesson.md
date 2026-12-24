@@ -25,7 +25,7 @@ Here's one design that covers all seven jobs:
 * `GET /tickets/{id}/messages` lists the messages on a ticket.
 * `POST /tickets/{id}/messages` adds a message to a ticket.
 
-Notice what's missing. There's no `/close` URL. Closing a ticket changes its status, so it's a `PUT /tickets/{id}` with the new status in the body. A separate `/close` URL would be a second way to change a ticket, which is the problem the last step of this chapter warns about.
+Notice what's missing. There's no `/close` URL. Closing a ticket changes its status, so it's a `PUT /tickets/{id}` with the new status in the body. A separate `/close` URL would be a second way to change a ticket, which is the problem the lesson URLs to Avoid warns about.
 ~~~
 
 ## Item 2: Review five URLs
@@ -45,5 +45,3 @@ Here are five URLs from a real API. For each one, say what's wrong with it and w
 * `/ticket/7/` uses the singular, and it ends in a slash. Use `/tickets/7`.
 * `/ticket_messages/7` uses an underscore, and it puts the messages at the top level, away from the ticket they belong to. Use `/tickets/7/messages`.
 ~~~
-
----

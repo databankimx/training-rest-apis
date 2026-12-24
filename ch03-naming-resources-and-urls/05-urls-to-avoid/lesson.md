@@ -10,7 +10,7 @@ Most bad URLs look fine on their own. The trouble starts when a second URL for t
 POST /loan-quotes/42/delete
 ```
 
-Its answer matches a plain `DELETE /loan-quotes/42`, which means the server now has two ways to remove a quote. Callers have to learn both, and the docs have to explain both.
+Its answer could match a plain `DELETE /loan-quotes/42`, which would mean the server now has two ways to remove a quote. Callers have to learn both, and the docs have to explain both.
 
 ## A file extension
 
@@ -20,13 +20,13 @@ Its answer matches a plain `DELETE /loan-quotes/42`, which means the server now 
 GET /loan-quotes.json
 ```
 
-Both `/loan-quotes` and `/loan-quotes.json` answer with the same list. The format belongs in the request's `Accept` header, which Chapter 6 covers. The URL names the thing, and the header picks the format.
+Both `/loan-quotes` and `/loan-quotes.json` answer with the same list. The format belongs in the request's `Accept` header, which a later lesson covers. The URL names the thing, and the header picks the format.
 
 ## A trailing slash
 
 `GET /loan-quotes/` and `GET /loan-quotes` look like the same address, and frameworks don't always agree. Some redirect one to the other, and some treat them as two different addresses.
 
-In Chapter 1, you turned off the redirect in the Python server, so `GET /test/` answers `404 Not Found` instead of sending the caller to `/test`. Pick one form, and treat the other as a different address on purpose.
+The Python server in this tutorial turns the redirect off, so `GET /loan-quotes/` answers `404 Not Found` and the caller is never sent to a different address. Pick one form, and treat the other as a different address on purpose.
 
 ## Identity in the query string
 
@@ -38,7 +38,6 @@ GET /loan-quotes?id=42
 
 ```json
 {
-  "RequestId": null,
   "Success": true,
   "Errors": [],
   "Quotes": [
@@ -53,7 +52,7 @@ GET /loan-quotes?id=42
 }
 ```
 
-The answer is the usual envelope, with one quote under `Quotes`. The caller asked for one quote and got a collection, so they can't tell from the URL whether they'll get a collection or a single item. Use `/loan-quotes/42` for one quote, and save the query string for filters on the list, which Chapter 10 covers.
+The caller asked for one quote and got a collection, so they can't tell from the URL whether they'll get a collection or a single item. Use `/loan-quotes/42` for one quote, and save the query string for filters on the list, which a later lesson covers.
 
 ## Mixed case and underscores
 
@@ -74,5 +73,3 @@ GET /loan-quote/42
 ```
 
 The answer is `404 Not Found`, because no route is named `/loan-quote/{id}`. The caller who guessed the singular form gets nothing, even though the quote exists.
-
----

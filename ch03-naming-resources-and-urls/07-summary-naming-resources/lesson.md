@@ -1,6 +1,6 @@
-# Summary: Naming Resources and URLs
+# Summary: Naming Resources
 
-This chapter covered how a resource design names things, what the server keeps behind each name, and the URL patterns that cause trouble. Here are the rules in one list.
+This lesson sums up how a resource design names things, what the server keeps behind each name, and the URL patterns that cause trouble. Here are the rules in one list.
 
 ## The rules
 
@@ -12,7 +12,7 @@ This chapter covered how a resource design names things, what the server keeps b
 * Don't put verbs in paths, file extensions in the address, identity in the query string, or a second address for the same thing.
 * The server keeps the identifier, the terms, and the payment for each quote. It recalculates the payment whenever the terms change, and the caller can't set it.
 
-The store that holds these records is in memory for this tutorial. Chapter 7 covers it.
+The store that holds these records is in memory for this tutorial. A later lesson covers how a real store keeps them.
 
 ## Check yourself
 
@@ -42,14 +42,12 @@ Who sets the identifier of a new quote?
 
 ```quiz
 Which URL is the best one for the payment schedule of one quote?
-◉ GET /loan-quotes/{id}/payment-schedule
-→ Right. The schedule belongs to the quote, so it nests one level under it.
 ○ GET /get-schedule?quoteId={id}
 → That has a verb in the path, and the identifier sits in the query string.
 ○ GET /loan-quotes/{id}/schedule.json
 → A file extension puts the format in the address, and the Accept header is the right place for it.
-○ GET /customers/{id}/loan-quotes/{id}/payment-schedule
+◉ GET /loan-quotes/{id}/schedule
+→ Right. The schedule belongs to the quote, so it nests one level under it.
+○ GET /customers/{id}/loan-quotes/{id}/schedule
 → Three levels is too deep. The quote's own URL is enough to reach the schedule.
 ```
-
----

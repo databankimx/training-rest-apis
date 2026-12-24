@@ -4,6 +4,6 @@
   "minutes": 12,
   "objective": "Explain what safe and idempotent mean for a method, and tell them apart from the response a caller gets.",
   "prerequisites": [
-    "Summary: Naming Resources and URLs"
+    "Summary: Naming Resources"
   ]
 }

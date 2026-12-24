@@ -1,6 +1,6 @@
 # Nouns, Not Actions
 
-Chapter 2 ended with two designs that do the same job in different ways. Their URLs show the difference right away:
+The two designs in Two Designs Side by Side show the difference right away, in their URLs:
 
 | Design | URL | What the URL names |
 |---|---|---|
@@ -18,9 +18,9 @@ A loan quote is a thing the server keeps. A caller can point at it, read it, cha
 | Change a quote | `POST /updateQuote` | `PUT /loan-quotes/42` |
 | Remove a quote | `POST /deleteQuote` | `DELETE /loan-quotes/42` |
 
-> **Common mistake.** `GET /getQuote` says "get" twice: once in the path, and once in the method. A GET already means read, so the verb in the path adds a second spelling and nothing else. Once that habit starts, every endpoint gets its own verb, and every caller has to learn a new vocabulary. Methods are covered in Chapter 4. For now, take PUT and DELETE as given.
+> **Common mistake.** `GET /getQuote` says "get" twice: once in the path, and once in the method. A GET already means read, so the verb in the path adds a second spelling and nothing else. Once that habit starts, every endpoint gets its own verb, and every caller has to learn a new vocabulary. The methods get a closer look later in this tutorial. For now, take PUT and DELETE as given.
 
-Creating a quote is a `POST` to the collection. The caller sends the terms, and the server answers with the new quote:
+Creating a quote is a `POST` to the collection. The caller sends the terms:
 
 ```text
 POST /loan-quotes
@@ -50,11 +50,11 @@ Reading the same quote back is a `GET` to the address the `Location` header gave
 GET /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
 ```
 
-The answer is `200 OK`, with the same body as above. Chapter 5 covers the status codes in detail.
+The answer is `200 OK`, with the same body as above. Status codes get a closer look later in this tutorial.
 
-Single-quote examples in this chapter show the quote itself. Their envelope fields, such as `RequestId` and `Success`, are left out so the names stay in view. The list examples show the full envelope, because the collection sits under a key of its own. Chapter 6 covers the full shape of a response.
+The quote examples in this lesson show the quote itself. The envelope fields, such as `Success` and `Errors`, are left out so the names stay in view. The list example in Collections and Identifiers shows the full envelope.
 
-The route declarations look like this in each language. Only the URL and the method are part of the design here. The body is left out, and Chapter 7 fills it in.
+The route declarations look like this in each language. Only the URL and the method are part of the design here. A later lesson fills in the body.
 
 ~~~examples readonly
 Each framework declares the route with the URL and the method together.
@@ -63,21 +63,19 @@ Each framework declares the route with the URL and the method together.
 [HttpPost("loan-quotes")]
 public IActionResult CreateQuote()
 {
-    throw new NotImplementedException("Chapter 7 fills this in.");
+    throw new NotImplementedException("A later lesson fills this in.");
 }
 ```
 
 ```python
 @app.post("/loan-quotes")
 def create_quote():
-    raise NotImplementedError("Chapter 7 fills this in.")
+    raise NotImplementedError("A later lesson fills this in.")
 ```
 
 ```javascript
 app.post("/loan-quotes", (req, res) => {
-  throw new Error("Chapter 7 fills this in.");
+  throw new Error("A later lesson fills this in.");
 });
 ```
 ~~~
-
----
