@@ -11,7 +11,8 @@ This is the final specification for the loan calculator.
 * `GET /loan-quotes` lists the quotes.
 * `GET /loan-quotes/{id}` returns one quote.
 * `GET /loan-quotes/{id}/schedule` returns the payment schedule for one quote, as a `Payments` array of rows.
-* `PUT /loan-quotes/{id}` replaces a quote's loan terms, works out the payment again, and returns the updated quote with 200 OK. The request takes the request base and the three loan terms.
+* `POST /loan-quotes/{id}/acceptance` accepts an open quote. The quote's `Status` becomes `Accepted`, and the answer is the quote with 200 OK. Accepting a quote that's already accepted answers 409 Conflict.
+* `PUT /loan-quotes/{id}` replaces a quote's loan terms, works out the payment again, and returns the updated quote with 200 OK. The request takes the request base and the three loan terms. An accepted quote can't change, so the `PUT` answers 409 Conflict and the quote stays as it was.
 * `DELETE /loan-quotes/{id}` removes a quote and returns 204 No Content, with the `RequestId` in a response header when the request carried one.
 * `POST /calculate-payment` takes the loan terms and returns the result. It stores nothing.
 
@@ -20,6 +21,7 @@ This is the final specification for the loan calculator.
 * Request base: `RequestId` (string). It's required on `POST /test` and `GET /test/{RequestId}`. It's optional on every other endpoint. `GET /ping` takes no `RequestId`.
 * Response base: `RequestId`, `Success` (boolean), and `Errors` (array of strings). `Errors` is empty when `Success` is `true`, and it is never `null`. `RequestId` appears in every response, including error responses, to a request that carried one. A `GET` or `DELETE` request carries its `RequestId` in the query string, such as `?RequestId=123ABC`. A `GET` response repeats the `RequestId` in its body. A `DELETE` response has no body, so it sends the `RequestId` back in a response header named `RequestId`.
 * Loan terms: `Amount` (decimal, greater than 0, at most 10,000,000), `AnnualRate` (decimal, from 0 to 1), and `TermMonths` (integer, from 1 to 600).
+* Quote: `Id`, `Amount`, `AnnualRate`, `TermMonths`, `MonthlyPayment`, and `Status`. The server sets `Id`, `MonthlyPayment`, and `Status`. `Status` is `Open` when the quote is created, and `Accepted` after an acceptance.
 * Payment result: `MonthlyPayment` (decimal, rounded to cents).
 * Payment schedule: a `Payments` array with one row per payment. Each row has `PaymentNumber` (integer), `Payment`, `Interest`, `Principal`, and `RemainingBalance` (decimal, rounded to cents). The last row's `RemainingBalance` is 0.00.
 
@@ -33,12 +35,13 @@ This is the final specification for the loan calculator.
 
 ## Status codes
 
-* 200 OK: a successful read, a successful update, a successful calculation, or a successful Ping or Test.
+* 200 OK: a successful read, a successful update, a successful calculation, a successful Ping or Test, or an acceptance.
 * 201 Created: a quote was created.
 * 204 No Content: a quote was deleted. There is no body, but the `RequestId` comes back in a response header when the request carried one.
 * 400 Bad Request: the body is missing or invalid, a `RequestId` that `/test` requires is missing, or a loan term is outside its limits.
 * 404 Not Found: the quote or the URL doesn't exist.
 * 405 Method Not Allowed: the route exists, but not for this method.
+* 409 Conflict: the request is valid, but the quote's current state doesn't allow it. Accepting a quote twice, or changing an accepted quote, answers 409.
 * 415 Unsupported Media Type: the Content-Type isn't `application/json`.
 * 500 Internal Server Error: an unexpected error. This is a bug.
 

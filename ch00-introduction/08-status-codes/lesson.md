@@ -17,6 +17,9 @@ That separation is useful. A caller can branch on the status code without readin
 | `POST /calculate-payment` returns the result | 200 OK |
 | `PUT /loan-quotes/{id}` changes the quote's terms | 200 OK |
 | `DELETE /loan-quotes/{id}` removes the quote | 204 No Content |
+| `POST /loan-quotes/{id}/acceptance` accepts an open quote | 200 OK |
+| `POST /loan-quotes/{id}/acceptance` for a quote that's already accepted | 409 Conflict |
+| `PUT /loan-quotes/{id}` for an accepted quote | 409 Conflict |
 | The body is missing, or isn't valid JSON | 400 Bad Request |
 | `RequestId` is missing or empty | 400 Bad Request |
 | A loan term is outside its limits | 400 Bad Request |

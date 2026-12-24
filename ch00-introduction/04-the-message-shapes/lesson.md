@@ -24,7 +24,7 @@ A response base has three fields.
 * `Success`, which is `true` when the request worked and `false` when it didn't.
 * `Errors`, an array of strings. Each string describes one problem. The array is empty when `Success` is `true`.
 
-`RequestId` comes back whenever the request sent a request object, because it is how you check that a response answers the request you sent. A `GET` sends no request object, so its response has `Success` and `Errors` but no `RequestId`.
+`RequestId` comes back whenever the request carried one, because it is how you check that a response answers the request you sent. A `GET` sends no request object, so its response has `Success` and `Errors` but no `RequestId`.
 
 A successful response looks like this:
 

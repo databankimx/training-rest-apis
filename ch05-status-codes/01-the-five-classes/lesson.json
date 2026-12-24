@@ -1,9 +1,9 @@
 {
   "title": "The Five Classes",
   "runtime": "none",
-  "minutes": 12,
-  "objective": "Name the five classes of status codes, and say what each one tells the caller to do next.",
+  "minutes": 8,
+  "objective": "Read the first digit of a status code to learn what kind of answer came back.",
   "prerequisites": [
-    "Summary: Methods"
+    "Summary: The Specification"
   ]
 }

@@ -1,8 +1,8 @@
 {
   "title": "Client Errors",
   "runtime": "none",
-  "minutes": 18,
-  "objective": "Choose between 400, 422, and 404 for a request that fails, based on whether the request's shape or its values are wrong.",
+  "minutes": 12,
+  "objective": "Use 400 for a bad loan request and 404 for an address with no quote behind it.",
   "prerequisites": [
     "Success Codes"
   ]

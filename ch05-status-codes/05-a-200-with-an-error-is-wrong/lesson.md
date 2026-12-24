@@ -1,12 +1,12 @@
 # A 200 With an Error Is Wrong
 
-Some APIs answer every request with `200 OK`, and put the outcome in the body. The body might say `"Success": false`, or carry an `Errors` list. It can look tidy, and it's wrong.
+Some APIs answer `200 OK` for every request, and they put the outcome in the body. The body says `"Success": false` and lists the errors. It looks organized, but it breaks the contract the status code makes.
 
-Here's a request that fails, answered with `200 OK`:
+Here is a request with a negative amount, answered the wrong way:
 
 ```text
 POST /loan-quotes
-{"Amount":-5,"AnnualRate":0.06,"TermMonths":12}
+{"RequestId":"123ABC","Amount":-5,"AnnualRate":0.06,"TermMonths":12}
 ```
 
 ```text
@@ -15,6 +15,7 @@ POST /loan-quotes
 
 ```json
 {
+  "RequestId": "123ABC",
   "Success": false,
   "Errors": [
     "Amount must be greater than 0."
@@ -22,34 +23,10 @@ POST /loan-quotes
 }
 ```
 
-Now compare it with the honest answer, a `422` with the same body:
+A caller that reads the status first sees success. Scripts that stop on a failed request don't stop. A cache can store the answer and serve it again. A monitor counts the request as healthy. Client libraries that raise an error for a `4xx` or `5xx` status, such as `Invoke-RestMethod`, return the error body as if it were a result.
 
-```text
-422 Unprocessable Entity
-```
+The specification avoids this by making the body agree with the status. The rule is in the chapter Status Codes: `2xx` means `Success` is `true`, and `4xx` or `5xx` means it's `false`. The correct answer is the `400` from the lesson Client Errors.
 
-```json
-{
-  "Success": false,
-  "Errors": [
-    "Amount must be greater than 0."
-  ]
-}
-```
+> **Common mistake.** Keeping the `Success` field and sending every answer as `200`, on the theory that the body is what matters. Tools read the status first, so the body never gets read by them.
 
-The body is the same in both, and the status code is what changes. Here's what each caller does with each answer.
-
-| Caller | With `200 OK` and an error in the body | With `422` and the same body |
-|---|---|---|
-| A script that checks the status first | Treats the call as a success, and reads the wrong field | Stops at the status, and reads the errors |
-| A cache | May store the failure and serve it again | Doesn't store an error by default |
-| A monitoring tool | Counts the failure as a success, so no alert fires | Counts it as a client error, and the rate shows up |
-| A retry library | Doesn't retry, because nothing looks failed | Knows a `422` won't change on retry, and stops |
-
-The `200` hides the failure from every tool that reads the status before the body. Those tools are most of what runs an API in production.
-
-> **Aside: the body is still useful.** A `422` with a body is the right design. The status code tells the caller what kind of failure it was, and the body tells it which field to fix. Use both.
-
-> **Common mistake.** Writing `Success` as a field in the body, and then returning `200` for every answer because "the body has the real result". The body is for the details. The status code is for the outcome.
-
----
+The `Success` field still has a job. It makes the body easy to read on its own, and it gives a caller a second check. The status code is the first check, and the field confirms it.

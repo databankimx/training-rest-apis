@@ -12,6 +12,8 @@ The URL names a quote. What's behind the URL is a record, and the record is the 
 
 The caller sends the first three fields and the server fills in the other two. The `Id` is the key the server uses to find the record, so a lookup by `Id` is the natural, cheap path through the store. Looking up quotes by amount is a different question, and filtering gets its own lesson later in this tutorial.
 
+The specification adds a `Status` field to the record later, in the chapter Status Codes. The examples in this lesson leave it out, because the naming rules don't depend on it.
+
 ## Why the payment is stored
 
 `MonthlyPayment` can be worked out from the other fields, so it might seem odd to store it. The stored value means a read doesn't do any arithmetic, and the payment in a later read matches the payment the caller got when the quote was created. The price is that the server has to recalculate it every time the terms change.

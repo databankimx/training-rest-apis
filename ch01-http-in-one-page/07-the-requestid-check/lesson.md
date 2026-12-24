@@ -4,7 +4,7 @@
 
 The Body Check made sure the body is a JSON object, but it doesn't look inside the object. This lesson checks the one field the API needs from every caller.
 
-`RequestId` is the tag the caller puts on each request. The server sends it back in the response, so the caller can match each response to the request that caused it. Without it, a response can't be matched, so the spec makes it required.
+`RequestId` is the tag the caller puts on each request. The server sends it back in the response, so the caller can match each response to the request that caused it. Without it, a response can't be matched, so the spec makes it required on the Test endpoint. Later endpoints accept it when the caller sends one.
 
 The check has three rules:
 

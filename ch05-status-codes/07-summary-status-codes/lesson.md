@@ -1,53 +1,52 @@
 # Summary: Status Codes
 
-This chapter covered the status codes a quote API needs, and why the status code, not the body, is what tools read first.
-
 ## The rules
 
-* The first digit of a status code names its class: `2xx` worked, `4xx` the caller must fix the request, and `5xx` the server failed.
-* `200 OK` returns a result. `201 Created` means a new record exists, and the `Location` header gives its address. `204 No Content` means success with no body.
-* `400 Bad Request` means the request's shape is wrong. `422 Unprocessable Entity` means the shape is right, and a value breaks a rule.
+* The first digit of a status code names its class: `2xx` worked, `4xx` the caller must change the request, and `5xx` the server failed.
+* `200 OK` returns a result. A successful acceptance also answers `200 OK`, with the quote in its new state.
+* `201 Created` means a new record exists, and the `Location` header gives its address.
+* `204 No Content` means success with no body. The `RequestId` comes back in a header, when the request carried one.
+* `400 Bad Request` covers every problem with a loan request, including a term outside its limits. The quote API doesn't use `422`.
 * `404 Not Found` means nothing lives at the address, including after a delete.
-* `409 Conflict` means the request is valid, but the current state doesn't allow it.
+* `409 Conflict` means the request is valid, but the quote's current state doesn't allow it. Accepting an accepted quote, or changing an accepted quote, answers `409`.
+* `415 Unsupported Media Type` means the `Content-Type` isn't `application/json`.
 * `500 Internal Server Error` means the server failed. Keep the details in the server's log, and out of the response.
 * A `200` with an error in the body hides the failure from every tool that reads the status first.
 
 ## Check yourself
 
 ```quiz
-Which status code means the request worked and there's no body to send back?
-○ 200 OK
-→ A 200 means the request worked and there is a body with the result.
-◉ 204 No Content
-→ Right. The request worked, and the answer has no body.
-○ 404 Not Found
-→ A 404 means nothing lives at the address.
-○ 500 Internal Server Error
-→ A 500 means the server failed.
+A caller sends a POST with an Amount of -5. Which code does the quote API return?
+○ 422 Unprocessable Entity.
+→ The quote API doesn't use 422. Every loan request problem answers 400.
+◉ 400 Bad Request.
+→ Right. A term outside its limits is still a problem with the request, so it gets 400.
+○ 200 OK, with Success set to false.
+→ A 200 with an error in the body hides the failure. The status has to match.
+○ 404 Not Found.
+→ 404 means nothing lives at the address. The address is fine here.
 ```
 
 ```quiz
-A caller sends a well-formed body with AnnualRate set to 1.5, which is outside the allowed range. Which status code fits?
-○ 400 Bad Request
-→ A 400 means the request's shape is wrong, and this body has the right shape.
-○ 404 Not Found
-→ A 404 means nothing lives at the address.
-○ 409 Conflict
-→ A 409 means the current state clashes with the request, and this one is a value problem.
-◉ 422 Unprocessable Entity
-→ Right. The shape is right, and the value breaks a rule.
+A caller accepts a quote, then accepts the same quote again. What does the second accept return?
+○ 200 OK, with the quote unchanged.
+→ The second accept doesn't succeed. The quote is already accepted, so the answer is an error.
+○ 201 Created, with a new Location header.
+→ No new record is made, so 201 doesn't apply.
+◉ 409 Conflict.
+→ Right. The request is valid, but the quote's current state doesn't allow a second acceptance.
+○ 204 No Content.
+→ 204 is for a successful delete with no body.
 ```
 
 ```quiz
-Why is a 200 OK with "Success": false in the body a problem?
-◉ Scripts, caches, and monitoring read the status code first, so they would treat the failure as a success.
-→ Right. The status code is the first thing most tools read, so a 200 hides the failure from them.
-○ Browsers refuse to display a 200 with an error in the body.
-→ Browsers display the body of a 200 without complaint, so the problem is the tools that read the status.
-○ A 200 is only allowed for a GET request.
-→ A 200 can answer any method when the request worked.
-○ JSON doesn't allow an error field in a body.
-→ JSON allows any field, so the problem is the status code.
+Which code means the server hit an error it didn't expect?
+○ 400 Bad Request.
+→ 400 means the request was wrong. A server bug isn't the caller's fault.
+○ 404 Not Found.
+→ 404 means nothing lives at the address.
+○ 409 Conflict.
+→ 409 means the request clashes with the current state, not a server failure.
+◉ 500 Internal Server Error.
+→ Right. A 500 means a bug in the server, and the response shouldn't reveal the details.
 ```
-
----

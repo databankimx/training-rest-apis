@@ -2,7 +2,7 @@
   "title": "Summary: Status Codes",
   "runtime": "none",
   "minutes": 10,
-  "objective": "Recall which status code fits each kind of outcome, and why the status code matters more than the body.",
+  "objective": "Recall which status code the quote API returns for each kind of request and state.",
   "prerequisites": [
     "Homework: Pick the Code"
   ]
