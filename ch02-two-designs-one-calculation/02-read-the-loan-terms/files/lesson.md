@@ -79,6 +79,22 @@ public static class Requests
         errors.Add("RequestId is required.");
         return null;
     }
+
+    // Reads RequestId when the request sends one. It's optional, so a missing one is not an error.
+    // A RequestId that is sent must be text that isn't blank. Returns null when there is none, or when it fails.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && IsValidRequestId(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
 }
 ```
 
@@ -185,10 +201,10 @@ public sealed class CalculatorController : ApiControllerBase
         {
             return Rejected(400, null, errors);
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
-        if (requestId is null)
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
+        if (errors.Count > 0)
         {
-            return Rejected(400, null, errors);
+            return Rejected(400, requestId, errors);
         }
         LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
         decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
@@ -294,7 +310,7 @@ def test_by_url(request_id: str):
     return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
 
 
-# POST /calculate-payment reads only the RequestId from the body, and works out the payment for one fixed set of terms.
+# POST /calculate-payment reads the RequestId from the body when one is sent, and works out the payment for one fixed set of terms.
 @app.post("/calculate-payment")
 async def calculate_payment(request: Request):
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
@@ -306,10 +322,13 @@ async def calculate_payment(request: Request):
     if not isinstance(body, dict):
         return rejected(400, None, ["The body must be a JSON object."])
     request_id = body.get("RequestId")
-    if not valid_request_id(request_id):
-        return rejected(400, None, ["RequestId is required."])
+    if "RequestId" in body and not valid_request_id(request_id):
+        return rejected(400, None, ["RequestId must be text that isn't blank."])
     payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    # The answer repeats the RequestId only when the request sent one.
+    answer = {"RequestId": request_id} if request_id is not None else {}
+    answer.update({"Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    return JSONResponse(answer)
 
 
 if __name__ == "__main__":
@@ -410,7 +429,7 @@ app.get("/test/:requestId", (req, res) => {
   res.json({ RequestId: requestId, Success: true, Errors: [] });
 });
 
-// POST /calculate-payment reads only the RequestId from the body, and works out the payment for one fixed set of terms.
+// POST /calculate-payment reads the RequestId from the body when one is sent, and works out the payment for one fixed set of terms.
 app.post("/calculate-payment", (req, res) => {
   if (!req.is("application/json")) {
     return rejected(res, 415, null, ["The Content-Type must be application/json."]);
@@ -424,8 +443,8 @@ app.post("/calculate-payment", (req, res) => {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
-  if (!isValidRequestId(body.RequestId)) {
-    return rejected(res, 400, null, ["RequestId is required."]);
+  if (body.RequestId !== undefined && !isValidRequestId(body.RequestId)) {
+    return rejected(res, 400, null, ["RequestId must be text that isn't blank."]);
   }
   const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
   res.json({ RequestId: body.RequestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });

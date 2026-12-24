@@ -92,8 +92,8 @@ app.post("/calculate-payment", (req, res) => {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
-  if (!isValidRequestId(body.RequestId)) {
-    return rejected(res, 400, null, ["RequestId is required."]);
+  if (body.RequestId !== undefined && !isValidRequestId(body.RequestId)) {
+    return rejected(res, 400, null, ["RequestId must be text that isn't blank."]);
   }
   const termErrors = checkTermsPresent(body);
   if (termErrors.length > 0) {

@@ -4,12 +4,12 @@
 
 The last endpoint always worked out the same payment, whatever terms the caller sent. That's no use to a customer, who wants the payment for their own loan. This step makes the endpoint read the terms from the request.
 
-The checks from the earlier lessons still run first. They confirm the header, the body, and the `RequestId`. Then the terms go into the library's calculation, and the answer carries the `RequestId` back, as before.
+The checks from the earlier lessons still run first. They confirm the header, the body, and the `RequestId` when one is sent. Then the terms go into the library's calculation, and the answer carries the `RequestId` back, as before.
 
 This step doesn't check the terms yet. A request that leaves one out fails with a server error. The next lesson, Check Each Loan Term, adds those checks.
 
 @csharp
-The start of `CalculatePayment` is the same as in the last lesson, so it checks the header and reads the `RequestId`. What changes is the last part of the method, which reads the terms from the body:
+The start of `CalculatePayment` is the same as in the last lesson, so it checks the header and reads the `RequestId` when one is sent. What changes is the last part of the method, which reads the terms from the body:
 
 ```csharp
 LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
@@ -26,7 +26,7 @@ return Ok(new PaymentResponse { RequestId = requestId, MonthlyPayment = payment 
 Restart the server with `dotnet run` in the `ReferenceServer` folder.
 
 @python
-The route still starts with the same header and `RequestId` checks as the last lesson. The new part is the last lines of the function, which read the terms from the body:
+The route still starts with the same header checks and optional `RequestId` check as the last lesson. The new part is the last lines of the function, which read the terms from the body:
 
 ```python
 payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
@@ -40,7 +40,7 @@ return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "Mo
 Restart the server with `python -m ch01_reference_server.app`.
 
 @javascript
-The route still starts with the same header and `RequestId` checks as the last lesson. The new part is the last lines of the route, which read the terms from the body:
+The route still starts with the same header checks and optional `RequestId` check as the last lesson. The new part is the last lines of the route, which read the terms from the body:
 
 ```javascript
 const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);

@@ -20,7 +20,7 @@ if (termErrors.Count > 0)
 ```
 
 * `CheckTermsPresent` returns a list of messages, and the list is empty when the terms are fine.
-* The `RequestId` is known at this point, so the answer includes it.
+* If the request sent a `RequestId`, it's known at this point, so the answer includes it.
 
 `CheckTermsPresent` looks at each term by name:
 

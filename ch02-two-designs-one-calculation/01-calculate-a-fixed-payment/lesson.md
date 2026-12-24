@@ -4,9 +4,9 @@
 
 So far the server only checks requests. This step adds what the calculator is for: a payment. It adds one endpoint, `POST /calculate-payment`, and it's an action. The caller sends the loan terms, the server works out the monthly payment, and it sends the answer back. The server keeps nothing, so each call stands alone.
 
-This step builds the first version of that endpoint. It answers with the payment for one set of terms that never change: 10000 at 6 percent a year, for 12 months. It reads only the `RequestId` from the body. The next lesson reads the terms from the request.
+This step builds the first version of that endpoint. It answers with the payment for one set of terms that never change: 10000 at 6 percent a year, for 12 months. It reads the `RequestId` from the body when one is sent. The next lesson reads the terms from the request.
 
-The route checks the request the same way the Test endpoint does, in the same order, and it returns the same error answers. Only the last part is new: the payment.
+The route checks the request in the same order as the Test endpoint, and it returns the same error answers. The difference is the `RequestId`. The Test endpoint requires one. This endpoint checks it only when the caller sends one, so a request without one still gets a payment. Only the last part is new: the payment.
 
 @csharp
 The route goes in a new controller, `CalculatorController`, beside `CoreController`. It inherits from `ApiControllerBase`, so its errors take the same shape as every other error in the API. The method starts with the header check:
@@ -24,7 +24,7 @@ public async Task<IActionResult> CalculatePayment()
 * `[HttpPost("calculate-payment")]` answers a POST to `/calculate-payment`.
 * `Requests.IsJson(Request)` checks the `Content-Type` header. If it isn't `application/json`, the method answers `415 Unsupported Media Type`.
 
-Next the method reads the body and the `RequestId`, with the same two helpers the Test endpoint uses:
+Next the method reads the body. The `RequestId` is optional here, so the helper accepts a request that has none:
 
 ```csharp
     var errors = new List<string>();
@@ -33,10 +33,10 @@ Next the method reads the body and the `RequestId`, with the same two helpers th
     {
         return Rejected(400, null, errors);
     }
-    string? requestId = Requests.ReadRequestId(body.Value, errors);
-    if (requestId is null)
+    string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
+    if (errors.Count > 0)
     {
-        return Rejected(400, null, errors);
+        return Rejected(400, requestId, errors);
     }
 ```
 
@@ -64,7 +64,7 @@ async def calculate_payment(request: Request):
         return rejected(415, None, ["The Content-Type must be application/json."])
 ```
 
-Next it reads the body and checks the `RequestId`, with the same checks the Test endpoint uses:
+Next it reads the body. If the request has a `RequestId`, it must be text that isn't blank:
 
 ```python
     try:
@@ -74,15 +74,18 @@ Next it reads the body and checks the `RequestId`, with the same checks the Test
     if not isinstance(body, dict):
         return rejected(400, None, ["The body must be a JSON object."])
     request_id = body.get("RequestId")
-    if not valid_request_id(request_id):
-        return rejected(400, None, ["RequestId is required."])
+    if "RequestId" in body and not valid_request_id(request_id):
+        return rejected(400, None, ["RequestId must be text that isn't blank."])
 ```
 
 The last part works out the payment and sends it back:
 
 ```python
     payment = monthly_payment(10000, 0.06, 12)
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    # The answer repeats the RequestId only when the request sent one.
+    answer = {"RequestId": request_id} if request_id is not None else {}
+    answer.update({"Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    return JSONResponse(answer)
 ```
 
 * `monthly_payment` is the function from the `loancalculator` package you copied. The terms are fixed, so the answer is `860.66` every time.
@@ -100,7 +103,7 @@ app.post("/calculate-payment", (req, res) => {
   }
 ```
 
-Next it reads the body and checks the `RequestId`:
+Next it reads the body. If the request has a `RequestId`, it must be text that isn't blank:
 
 ```javascript
   let body;
@@ -112,8 +115,8 @@ Next it reads the body and checks the `RequestId`:
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
-  if (!isValidRequestId(body.RequestId)) {
-    return rejected(res, 400, null, ["RequestId is required."]);
+  if (body.RequestId !== undefined && !isValidRequestId(body.RequestId)) {
+    return rejected(res, 400, null, ["RequestId must be text that isn't blank."]);
   }
 ```
 
@@ -157,17 +160,17 @@ The first line should be `HTTP/1.1 200 OK`, and the body should be:
 {"RequestId":"123ABC","Success":true,"Errors":[],"MonthlyPayment":860.66}
 ```
 
-The answer repeats the `RequestId`. The amount, rate, and term in the body are ignored for now. This step always works out 10000 at 6 percent for 12 months, so you'll get `860.66` whatever you send. The next lesson, Read the Loan Terms, reads the terms from the request.
+The answer repeats the `RequestId` when the request has one. The amount, rate, and term in the body are ignored for now. This step always works out 10000 at 6 percent for 12 months, so you'll get `860.66` whatever you send. The next lesson, Read the Loan Terms, reads the terms from the request.
 
 You can also press **Send a request** in the source pane. The request editor opens with these terms and a new `RequestId` already filled in. Press **Generate RequestId** if you want a different one, and then **Send**.
 
-Then send a request without a `RequestId`:
+Then send a request without a `RequestId`. The field is optional, so the payment still comes back:
 
 ```pwsh
 curl.exe -i -X POST http://localhost:5000/calculate-payment -H "Content-Type: application/json" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}'
 ```
 
-The first line should be `HTTP/1.1 400 Bad Request`, and the `Errors` list should say `RequestId is required.` The answer has no `RequestId` field, because the request didn't give one.
+The first line should be `HTTP/1.1 200 OK`, and the payment should be `860.66`. The answer has no `RequestId` field, because the request didn't give one.
 
 Stop the server with Ctrl+C before you move on.
 

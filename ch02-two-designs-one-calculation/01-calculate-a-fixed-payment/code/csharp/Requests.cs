@@ -51,4 +51,20 @@ public static class Requests
         errors.Add("RequestId is required.");
         return null;
     }
+
+    // Reads RequestId when the request sends one. It's optional, so a missing one is not an error.
+    // A RequestId that is sent must be text that isn't blank. Returns null when there is none, or when it fails.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && IsValidRequestId(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
 }

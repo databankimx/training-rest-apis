@@ -61,7 +61,7 @@ app.get("/test/:requestId", (req, res) => {
   res.json({ RequestId: requestId, Success: true, Errors: [] });
 });
 
-// POST /calculate-payment reads only the RequestId from the body, and works out the payment for one fixed set of terms.
+// POST /calculate-payment reads the RequestId from the body when one is sent, and works out the payment for one fixed set of terms.
 app.post("/calculate-payment", (req, res) => {
   if (!req.is("application/json")) {
     return rejected(res, 415, null, ["The Content-Type must be application/json."]);
@@ -75,8 +75,8 @@ app.post("/calculate-payment", (req, res) => {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
-  if (!isValidRequestId(body.RequestId)) {
-    return rejected(res, 400, null, ["RequestId is required."]);
+  if (body.RequestId !== undefined && !isValidRequestId(body.RequestId)) {
+    return rejected(res, 400, null, ["RequestId must be text that isn't blank."]);
   }
   const payment = monthlyPayment(10000, 0.06, 12);
   res.json({ RequestId: body.RequestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });

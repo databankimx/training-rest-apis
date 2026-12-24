@@ -3,7 +3,7 @@
 ## What the server does now
 
 * `POST /calculate-payment` takes the loan terms in the request body and returns the monthly payment.
-* The checks run in order: the `RequestId` and the body shape first, then each term must be present and a number, and then the library's limits check the values.
+* The checks run in order: the body shape and the `RequestId` (when one is sent) first, then each term must be present and a number, and then the library's limits check the values.
 * Every problem, whether a missing term or a value outside its limit, goes into one `Errors` list, and the answer is `400 Bad Request`.
 * A loan at a rate of 0 is divided evenly over its months, rounded to cents.
 * Nothing is stored. Each request stands alone.

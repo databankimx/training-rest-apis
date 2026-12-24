@@ -7,7 +7,7 @@ POST /loan-quotes
 {"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}
 ```
 
-The body carries a `RequestId`, and the answer repeats it, so the caller can match each answer to the request it came from.
+The body can carry a `RequestId`. When it does, the answer repeats it, so the caller can match each answer to the request it came from. The field is optional, so a body without one still creates the quote.
 
 The first answer:
 

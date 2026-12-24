@@ -21,10 +21,10 @@ public sealed class CalculatorController : ApiControllerBase
         {
             return Rejected(400, null, errors);
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
-        if (requestId is null)
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
+        if (errors.Count > 0)
         {
-            return Rejected(400, null, errors);
+            return Rejected(400, requestId, errors);
         }
         LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
         decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);

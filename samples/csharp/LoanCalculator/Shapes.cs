@@ -7,7 +7,8 @@ namespace LoanCalculator;
 /// </summary>
 public record RequestBase
 {
-    public required string RequestId { get; init; }
+    // Optional: the calculation endpoint accepts a request without a RequestId. The Test endpoint requires one and checks it itself.
+    public string? RequestId { get; init; }
 }
 
 /// <summary>

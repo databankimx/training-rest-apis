@@ -64,7 +64,7 @@ def test_by_url(request_id: str):
     return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
 
 
-# POST /calculate-payment reads only the RequestId from the body, and works out the payment for one fixed set of terms.
+# POST /calculate-payment reads the RequestId from the body when one is sent, and works out the payment for one fixed set of terms.
 @app.post("/calculate-payment")
 async def calculate_payment(request: Request):
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
@@ -76,10 +76,13 @@ async def calculate_payment(request: Request):
     if not isinstance(body, dict):
         return rejected(400, None, ["The body must be a JSON object."])
     request_id = body.get("RequestId")
-    if not valid_request_id(request_id):
-        return rejected(400, None, ["RequestId is required."])
+    if "RequestId" in body and not valid_request_id(request_id):
+        return rejected(400, None, ["RequestId must be text that isn't blank."])
     payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    # The answer repeats the RequestId only when the request sent one.
+    answer = {"RequestId": request_id} if request_id is not None else {}
+    answer.update({"Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    return JSONResponse(answer)
 
 
 if __name__ == "__main__":
