@@ -1,8 +1,8 @@
 {
   "title": "A Breaking Change Behind a New Version",
   "runtime": "none",
-  "minutes": 18,
-  "objective": "Rename a field in version 2 only, keep version 1 unchanged, and send Vary so caches keep the versions apart.",
+  "minutes": 20,
+  "objective": "Rename a field in a new version, leave the old version as it was, and give each version its own ETag.",
   "prerequisites": [
     "An Additive Change"
   ],
@@ -14,7 +14,10 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/v2/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      "path": "/v2/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "headers": {
+        "If-None-Match": "\"2a1eaf35788b6d36\""
+      }
     }
   }
 }

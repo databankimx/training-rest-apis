@@ -33,7 +33,23 @@ public static class Requests
         }
     }
 
-    // RequestId must be a string that isn't empty or only spaces.
+    // RequestId is optional in a body. When the body has one, it must be a string that isn't empty or only spaces.
+    // Returns null when there is none, or when it fails, and adds the message in the second case.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
+
+    // The Test endpoints require RequestId: it must be a string that isn't empty or only spaces.
     public static string? ReadRequestId(JsonElement body, List<string> errors)
     {
         if (body.TryGetProperty("RequestId", out var element)

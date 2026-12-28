@@ -2,62 +2,101 @@
 
 ~~~paths
 @all
-A version in a header keeps the URL the same for every version. The caller sends `Api-Version: 1` with its request. A request with no header gets version 1.
+A version in the address is easy to see, but it changes the address. Some APIs keep one address and let the caller name the version in a header. The quote API does that too. The `API-Version` header picks the version on the plain `/loan-quotes` routes. Without the header, the server uses version 1, so existing callers keep working.
 
-The server checks the header before it does any work. A value it doesn't support, such as `3`, gets `400 Bad Request` with a message that says which versions exist. A client that sends a typo finds out at once, and nothing is created.
+When both an address version and a header are present, the address wins. It's the more specific of the two, and the checks at the end of this lesson show that.
 
-Which should you choose? A path version is easy to see in logs and in a browser's address bar. A header keeps the URL stable, so links and caches see one address. Many APIs use the path. This chapter teaches both so you can read either.
-
-The complete files for this step are in the Complete files lesson after this one.
+A header that changes the answer needs one more thing. A cache, such as a shared proxy, stores answers by address. If it keeps a version 1 answer for `/loan-quotes/{id}`, it could hand that answer to a caller who asked for version 2. The `Vary` header prevents that. It names the request header the answer depends on, so a cache keeps a separate copy for each value of that header.
 
 @csharp
-The check is one method, and each route calls it before its own work:
+The middleware reads the header when the address has no version, and it answers with a `Vary` header:
 
 ```csharp
-private IActionResult? VersionProblem()
-{
-    string header = Request.Headers["Api-Version"].ToString();
-    if (header == "" || SupportedVersions.Contains(header))
-    {
-        return null;
-    }
-    return Rejected(400, null, new List<string> { "Api-Version must be 1." });
-}
+var header = context.Request.Headers["API-Version"].ToString();
+context.Items["ApiVersion"] = header is "1" or "2" ? header : "1";
+context.Response.Headers["Vary"] = "API-Version";
 ```
 
-* An empty header means the caller didn't send one, so the server uses version 1.
-* A route stops early when the method returns an error answer.
+* A header that isn't `1` or `2` falls back to version 1, for now.
+* `Vary` is set before the request continues, so every answer carries it.
 
 @python
-The check runs first in each route:
+The middleware reads the header when the address has no version, and it adds a `Vary` header to the answer:
 
 ```python
-def version_problem(request: Request):
-    header = request.headers.get("api-version")
-    if header is not None and header not in SUPPORTED_VERSIONS:
-        return rejected(400, None, ["Api-Version must be 1."])
-    return None
+header = request.headers.get("api-version")
+version = header if header in ("1", "2") else "1"
+response.headers["Vary"] = "API-Version"
 ```
 
-* `request.headers.get` returns `None` when the caller didn't send the header.
-* Each route starts with `problem = version_problem(request)` and returns it when it isn't `None`.
+* A header that isn't `1` or `2` falls back to version 1, for now.
+* `Vary` is added to the answer after the route has run, so every answer carries it.
 
 @javascript
-The same check, written as a function that sends the answer itself:
+The middleware reads the header when the address has no version, and it adds a `Vary` header to the answer:
 
 ```javascript
-function badVersion(req, res) {
-  const header = req.get("Api-Version");
-  if (header !== undefined && !SUPPORTED_VERSIONS.includes(header)) {
-    rejected(res, 400, null, ["Api-Version must be 1."]);
-    return true;
-  }
-  return false;
-}
+const header = req.get("API-Version");
+res.locals.apiVersion = header === "1" || header === "2" ? header : "1";
+res.set("Vary", "API-Version");
 ```
 
-* `req.get` returns `undefined` when the header is missing.
-* Each route starts with `if (badVersion(req, res)) return;`.
+* A header that isn't `1` or `2` falls back to version 1, for now.
+* `res.set` adds the header before the route runs, so every answer carries it.
 
-Send `GET /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7` with the header `Api-Version: 1`. The answer is the seed quote. Then send the same request with `Api-Version: 3`. The answer is `400 Bad Request`, with the message `Api-Version must be 1.`
+~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. Read the seed quote with the header and no version in the address. The answer is `HTTP/1.1 200 OK`, and its headers include `Vary: API-Version`:
+
+```pwsh
+curl.exe -i http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7 -H "API-Version: 2"
+```
+
+Now put a version in the address and send the header too. The answer is still `HTTP/1.1 200 OK`. The address decides, so the header has no effect:
+
+```pwsh
+curl.exe -i http://localhost:5000/v1/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7 -H "API-Version: 2"
+```
+
+## Check it automatically
+
+The check file has sixty-one tests. Three are new.
+
+* The fifty-ninth checks that a header picks version two for a quote read.
+* The sixtieth checks that the answer says it depends on the header with `Vary: API-Version`.
+* The sixty-first checks that a version in the address wins over the header.
+
+The other fifty-eight are the checks from A Version in the URL and the chapters before it. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 61`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `61 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 61`.
+
 ~~~

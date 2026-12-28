@@ -2,65 +2,117 @@
 
 ~~~paths
 @all
-Version 2 renames `MonthlyPayment` to `Payment`. Renaming a field breaks any caller that reads the old name. So the rename goes into a new version, and version 1 keeps the old name for the callers that still use it.
+Some changes can't be made safely in place. Renaming a field is one of them. A caller that reads `MonthlyPayment` finds nothing when the field is gone, and it breaks without warning. The rule for a breaking change is that old callers keep the old shape, and the new shape goes behind a new version.
 
-The server picks the version for each request. A path version wins. Otherwise the header decides, and a request with no header gets version 1. The helper below does that choice in one place, so every route uses the same rule.
+Version 2 renames `MonthlyPayment` to `PaymentAmount`. Version 1 keeps `MonthlyPayment`, so its answers are the same as before the rename. Callers that want the new name move to the version two door when they're ready.
 
-Two details keep the caches honest. The ETag doesn't change between versions, but the bodies do, so the read answer sends `Vary: Api-Version`. That tells a cache the answer depends on the header. A retried create with a key also takes the version into its fingerprint, so a key used with a different version is refused as a different request.
+The two versions show one quote in two shapes. A cache, or a client that holds a copy, could mix them up. So each version gets its own ETag for the same quote. A caller that sends a version one ETag to the version two door gets a full answer, not a `304 Not Modified` that would keep its copy of the old shape.
 
-The complete files for this step are in the Complete files lesson after this one.
+The sort names don't change in this lesson. Sorting by `MonthlyPayment` still works in both versions, because sorting isn't part of the shape of an answer. `fields` does follow the shape, so it uses the names of the version it's asked through.
 
 @csharp
-The answer is built for the version asked for:
+The quote's values are built for the version the request asked for:
 
 ```csharp
-if (version == "2")
-{
-    return new
-    {
-        RequestId = requestId,
-        Success = true,
-        Errors = new List<string>(),
-        quote.Id,
-        quote.Amount,
-        quote.AnnualRate,
-        quote.TermMonths,
-        Payment = quote.MonthlyPayment,
-        quote.Status,
-        TotalPaid = totalPaid,
-    };
-}
+[version == "2" ? "PaymentAmount" : "MonthlyPayment"] = quote.MonthlyPayment,
 ```
 
-* The version 2 answer uses the new name. Version 1 keeps `MonthlyPayment`.
+* The stored quote still has one field, `MonthlyPayment`. Only the answer changes its name.
+* `ApiVersion` reads the version the middleware saved for this request.
 
 @python
-The rename happens in one function, on a copy:
+The view renames the field for version two, and the ETag gets a prefix for that version:
 
 ```python
-def for_version(quote: dict, version: str) -> dict:
-    if version != "2" or "MonthlyPayment" not in quote:
-        return quote
-    renamed = dict(quote)
-    renamed["Payment"] = renamed.pop("MonthlyPayment")
-    return renamed
+if version == "2":
+    shown["PaymentAmount"] = shown.pop("MonthlyPayment")
 ```
 
-* `renamed.pop` removes the old name and returns its value, which is stored under the new name.
-* Each route with a quote in its answer passes the quote through `for_version`.
+```python
+if version != "1":
+    text = f"v{version}|" + text
+```
+
+* `shown` is a copy, so the stored quote keeps `MonthlyPayment`.
+* Version 1 has no prefix, so its tags are the same as before this lesson.
 
 @javascript
-The same rename in JavaScript, using destructuring:
+The view renames the field for version two, and the ETag gets a prefix for that version:
 
 ```javascript
-function forVersion(quote, version) {
-  if (version !== "2" || !("MonthlyPayment" in quote)) return quote;
-  const { MonthlyPayment, ...rest } = quote;
-  return { ...rest, Payment: MonthlyPayment };
+if (version === "2") {
+  shown.PaymentAmount = shown.MonthlyPayment;
+  delete shown.MonthlyPayment;
 }
 ```
 
-* `...rest` copies the other fields, so only the one name changes.
+```javascript
+if (version !== "1") text = `v${version}|${text}`;
+```
 
-Send `GET /v2/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7`. The answer has `Payment` with the value `860.66`, and no `MonthlyPayment`. Then send `GET /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7`. That answer still has `MonthlyPayment`.
+* `shown` is a copy, so the stored quote keeps `MonthlyPayment`.
+* Version 1 has no prefix, so its tags are the same as before this lesson.
+
+~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. Read the seed quote through the version one door. The answer has `MonthlyPayment`:
+
+```pwsh
+curl.exe -s http://localhost:5000/v1/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
+```
+
+Read it through the version two door. The answer has `PaymentAmount` instead:
+
+```pwsh
+curl.exe -s http://localhost:5000/v2/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
+```
+
+Send the version one ETag to the version two door. The answer is `HTTP/1.1 200 OK` with the whole quote, not `304 Not Modified`, because the two versions have different tags:
+
+```pwsh
+curl.exe -i http://localhost:5000/v2/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7 -H 'If-None-Match: "2a1eaf35788b6d36"'
+```
+
+## Check it automatically
+
+The check file has sixty-eight tests. Four are new.
+
+* The sixty-fifth checks that version two names the payment `PaymentAmount`.
+* The sixty-sixth checks that version one keeps the name `MonthlyPayment`.
+* The sixty-seventh checks that `fields` on version two uses its own names, and that the old name is refused.
+* The sixty-eighth checks that the two versions give one quote different ETags.
+
+The other sixty-four are the checks from An Additive Change and the chapters before it. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 68`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `68 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 68`.
+
 ~~~

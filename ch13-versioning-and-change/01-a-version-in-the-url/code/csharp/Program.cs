@@ -11,5 +11,22 @@ builder.Services.AddControllers().AddJsonOptions(options =>
 });
 
 var app = builder.Build();
+// The version middleware runs before routing. It takes the version out of the URL, such as /v1/loan-quotes, and keeps it for the controllers.
+app.Use(async (context, next) =>
+{
+    var match = System.Text.RegularExpressions.Regex.Match(context.Request.Path.Value ?? "", @"^/v(\d+)(?=/|$)");
+    if (match.Success)
+    {
+        string rest = context.Request.Path.Value![match.Length..];
+        context.Request.Path = rest.Length == 0 ? "/" : rest;
+        context.Items["ApiVersion"] = match.Groups[1].Value;
+    }
+    else
+    {
+        context.Items["ApiVersion"] = "1";
+    }
+    await next();
+});
+app.UseRouting();
 app.MapControllers();
 app.Run();

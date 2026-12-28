@@ -1,8 +1,8 @@
 {
   "title": "An Additive Change",
   "runtime": "none",
-  "minutes": 12,
-  "objective": "Add a new field to the quote answers, and see that callers that don't read it are unaffected.",
+  "minutes": 15,
+  "objective": "Add a field that older callers can ignore, and test that the old fields are still there.",
   "prerequisites": [
     "A Version in a Header"
   ],

@@ -1,8 +1,8 @@
 {
   "title": "A Version in a Header",
   "runtime": "none",
-  "minutes": 12,
-  "objective": "Read an Api-Version header, answer the default when it is missing, and refuse a version the server doesn't have.",
+  "minutes": 15,
+  "objective": "Pick a version with an API-Version header, and tell caches the answer depends on that header.",
   "prerequisites": [
     "A Version in the URL"
   ],
@@ -16,7 +16,7 @@
       "method": "GET",
       "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7",
       "headers": {
-        "Api-Version": "1"
+        "API-Version": "2"
       }
     }
   }

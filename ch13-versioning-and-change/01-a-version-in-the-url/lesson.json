@@ -1,10 +1,10 @@
 {
   "title": "A Version in the URL",
   "runtime": "none",
-  "minutes": 12,
-  "objective": "Put a version in the path of the list, create and read routes, and keep the unversioned paths working.",
+  "minutes": 15,
+  "objective": "Reach the same quotes through a /v1 address and a /v2 address, with the version taken out of the path.",
   "prerequisites": [
-    "Retrying an Accept"
+    "Summary: Retries and Idempotency"
   ],
   "server": {
     "entry": {

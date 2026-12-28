@@ -2,7 +2,7 @@
   "title": "An Unknown Version",
   "runtime": "none",
   "minutes": 15,
-  "objective": "Refuse a version the server doesn't have, refuse a URL and header that disagree, and answer 404 for a path with no route.",
+  "objective": "Refuse a version the server does not have, with an answer that names the versions that exist.",
   "prerequisites": [
     "A Breaking Change Behind a New Version"
   ],
@@ -14,10 +14,7 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/v2/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7",
-      "headers": {
-        "Api-Version": "1"
-      }
+      "path": "/v1/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
     }
   }
 }

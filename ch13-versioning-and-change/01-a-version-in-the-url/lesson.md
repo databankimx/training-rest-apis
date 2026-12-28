@@ -2,46 +2,100 @@
 
 ~~~paths
 @all
-A version in the URL puts the version in the path. So `/v1/loan-quotes` and `/v2/loan-quotes` are different addresses, and a caller chooses its version by the address it calls.
+Every API reaches a point where a field has to change. A caller that depends on the old name breaks, and the caller's owner may not hear about it until something fails. A version gives the two groups separate doors. Callers that need the old shape use one address, and callers that want the new shape use another.
 
-This step adds `/v1/` to the three routes a caller needs first: the list, create, and read one quote. The unversioned paths still work, so the earlier lessons still run. A real API would retire them with a date, and the summary covers that.
+The version goes in the address, as in `/v1/loan-quotes` and `/v2/loan-quotes`. Both addresses lead to the same store, so a quote made through one can be read through the other. Only the shape of an answer can differ between versions, and the lessons ahead change that shape. This lesson adds the two doors and nothing else.
 
-Each request in this chapter is a GET or a POST to the quote API. The lesson's request reads the seed quote through the new path, so the quote's `Id` is the same as in the earlier chapters: `7c9e6679-7425-40de-944b-e07fc1f90ae7`.
-
-The complete files for this step are in the Complete files lesson after this one.
+The version is taken out of the address before the routes run. The routes don't need to know about versions to serve both doors, and the version stays on the request for the lessons that need it.
 
 @csharp
-The list route answers on both paths. Each `HttpGet` attribute adds one route for the same method:
+The middleware reads the version from the start of the path and removes it:
 
 ```csharp
-[HttpGet("v1/loan-quotes")]
-[HttpGet("loan-quotes")]
-public IActionResult ListQuotes()
+var match = Regex.Match(context.Request.Path.Value ?? "", @"^/v(\d+)(?=/|$)");
+context.Request.Path = rest.Length == 0 ? "/" : rest;
 ```
 
-* The method body doesn't change, so both paths give the same answer.
-* The create and read routes get the same extra line.
+* The pattern matches `/v` followed by digits, and only at the start of the path.
+* The middleware runs before routing, so the controllers see `/loan-quotes` and never the version.
 
 @python
-The list route answers on both paths. Two decorators on one function add two routes:
+The middleware does the same job for FastAPI:
 
 ```python
-@app.get("/v1/loan-quotes")
-@app.get("/loan-quotes")
-def list_quotes(request: Request):
+match = re.match(r"^/v(\d+)(?=/|$)", path)
+if match:
+    request.scope["path"] = path[match.end():] or "/"
 ```
 
-* The function is the same, so both paths give the same answer.
-* The create and read routes get the same extra line.
+* `re.match` only looks at the start of the path, so a version can't appear in the middle of an address.
+* The version is saved on the request state, where the routes can read it later.
 
 @javascript
-Express takes a list of paths for one handler:
+The middleware does the same job for Express:
 
 ```javascript
-app.get(["/loan-quotes", "/v1/loan-quotes"], (req, res) => {
+const match = /^\/v(\d+)(?=\/|$)/.exec(req.url);
+req.url = req.url.slice(match[0].length) || "/";
 ```
 
-* The handler doesn't change. The create and read routes use the same list form.
+* The pattern only matches at the start of the address, so a version can't appear in the middle.
+* The version is saved on `res.locals`, where the routes can read it later.
 
-Send `GET /v1/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7`. The answer is the seed quote, the same as `GET /loan-quotes/...` gives. Then send `GET /v1/loan-quotes/00000000-0000-4000-8000-0000000000ff`. The answer is `404 Not Found`, because no quote has that Id.
+~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. Read the seed quote through the version one door and the version two door. Both answers are `HTTP/1.1 200 OK` and have the same body:
+
+```pwsh
+curl.exe -i http://localhost:5000/v1/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
+curl.exe -i http://localhost:5000/v2/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7
+```
+
+Create a quote through the version two door. The answer is `HTTP/1.1 201 Created`, with a `Location` header that names the quote:
+
+```pwsh
+curl.exe -i -X POST http://localhost:5000/v2/loan-quotes -H "Content-Type: application/json" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}'
+```
+
+## Check it automatically
+
+The check file has fifty-eight tests. Three are new.
+
+* The fifty-sixth checks that the version one list answers with an array of quotes.
+* The fifty-seventh checks that a quote made under version two is read under version one.
+* The fifty-eighth checks that both doors give the same quote.
+
+The other fifty-five are the checks from Retrying an Accept and the chapters before it. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 58`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `58 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 58`.
+
 ~~~
