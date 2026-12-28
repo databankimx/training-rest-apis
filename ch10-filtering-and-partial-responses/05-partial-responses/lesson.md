@@ -2,49 +2,87 @@
 
 ~~~paths
 @all
-A caller often needs two fields from each quote, not all six. `fields=Id,Amount` returns only those fields for each quote, which makes the answer smaller and says exactly what the caller asked for.
+A quote has six fields, and the list sends all six for every quote. A screen that only shows amounts still receives the rates, the term, the payment, and the status. For a page of quotes, that's data nobody reads.
 
-`Id` is always included, even when the caller leaves it out. Without it, a caller that asks for `fields=Amount` couldn't tell which quote each amount belongs to.
+`fields` names the fields a caller wants on each quote in the list. `fields=Amount,Status` answers each quote with its `Amount` and `Status`, and nothing else. The names are separated by commas, and each one is spelled exactly as the quote spells it.
 
-Field names are checked against a list. An unknown name answers `400 Bad Request`, with a message for each one, the same as an unknown query name.
+`Id` is always included. A quote without its Id can't be fetched, changed, or accepted, so the server adds `Id` even when the caller leaves it out. Asking for `fields=Status` still gives each quote its `Id`.
 
-Shaping happens last, after filtering, sorting and paging, so the rest of the answer, such as `TotalCount` and `Next`, is unchanged.
+A name the server doesn't know answers `400 Bad Request`, and the message names it, the same way an unknown query name does. A `fields` value with no names at all answers `400 Bad Request` too.
 
-The complete files for this step are in the Complete files lesson after this one.
+`fields` shapes the list only. The single-quote route still answers with every field. Sorting, filtering, and paging work the same whatever `fields` asks for, and `Next` keeps `fields`, as it keeps every other query value.
+
+The complete files for this lesson are in the Complete files lesson after this one.
+
+@all
+## Try it
+
+Start the server from the runner for this lesson. If a server was already running from an earlier lesson, stop it first, so the server that answers is running this lesson's code.
+
+Ask for the accepted quotes with only their amounts. The first quote shows two names, `Id` and `Amount`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?Status=Accepted&fields=Amount" | ConvertFrom-Json).Quotes[0].PSObject.Properties.Name
+```
+
+Now ask for the same quotes without `fields`. The first quote shows all six of its fields:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?Status=Accepted&pageSize=1" | ConvertFrom-Json).Quotes[0].PSObject.Properties.Name
+```
+
+A name the server doesn't know is refused. The first line is `HTTP/1.1 400 Bad Request`, and the `Errors` list says `Nickname is not a field a quote has.`:
+
+```pwsh
+curl.exe -i "http://localhost:5000/loan-quotes?fields=Nickname"
+```
+
+Last, `Next` keeps the `fields` value. It reads `/loan-quotes?fields=Amount&page=2&pageSize=2`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?fields=Amount&pageSize=2" | ConvertFrom-Json).Next
+```
+
+## Check it automatically
+
+The check file has twenty-eight tests. Six are new.
+
+* The twenty-third checks that `fields` keeps only the named fields, plus `Id`.
+* The twenty-fourth checks that `Id` appears even when the caller doesn't ask for it.
+* The twenty-fifth checks that a list without `fields` shows all six fields.
+* The twenty-sixth checks that `Next` keeps `fields`.
+* The twenty-seventh checks that an unknown field name answers `400 Bad Request`.
+* The twenty-eighth checks that an empty `fields` value answers `400 Bad Request`.
+
+The other twenty-two are the checks from Combining Filters. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
 
 @csharp
-Each quote becomes a dictionary with only the requested fields. `Id` goes first:
+Run the check from the solution folder in a second PowerShell 7 window:
 
-```csharp
-var names = new List<string> { "Id" };
-names.AddRange(requested.Where(name => name != "Id"));
-return quotes.Select(quote => (object)names.ToDictionary(name => name, name => FieldValue(quote, name))).ToList();
+```pwsh
+dotnet test ReferenceServer.Tests
 ```
 
-* `Id` is always the first name, and a second `Id` in the request is ignored.
-* `FieldValue` picks the value for each name, so the field list is in one place.
+Expect a line that starts with `Passed!` and says `Passed: 28`.
 
 @python
-Each quote becomes a dictionary with only the requested fields. `Id` goes first:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```python
-names = ["Id"] + [name for name in requested if name != "Id"]
-return [{name: quote[name] for name in names} for quote in quotes]
+```pwsh
+python -m pytest tests\test.py -v
 ```
 
-* `Id` is always the first name, and a second `Id` in the request is ignored.
-* A dictionary holds only the named fields, so nothing else is sent.
+Expect a line that says `28 passed`.
 
 @javascript
-Each quote becomes an object with only the requested fields. `Id` goes first:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```javascript
-const names = ["Id", ...requested.filter((name) => name !== "Id")];
-return quotes.map((quote) => Object.fromEntries(names.map((name) => [name, quote[name]])));
+```pwsh
+node --test tests/test.js
 ```
 
-* `Id` is always the first name, and a second `Id` in the request is ignored.
-* `Object.fromEntries` builds an object from only the named fields.
+Expect a line that says `# pass 28`.
 
-Send `GET /loan-quotes?Status=Accepted&fields=Amount`. You should see four quotes, and each one has only `Id` and `Amount`. Then send `GET /loan-quotes?fields=Color`, and you get `400 Bad Request`.
 ~~~
+
+---

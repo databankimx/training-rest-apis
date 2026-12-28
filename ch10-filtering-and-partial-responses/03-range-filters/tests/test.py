@@ -1,61 +1,157 @@
-# Automatic check for this step. The server must already be running on port 5000.
+# Automatic checks for the loan quote stage. The server must already be running on port 5000.
 import json
 import urllib.error
 import urllib.request
 
 BASE = "http://localhost:5000"
-SEED = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+CURSOR_START = "00000000-0000-0000-0000-000000000000"
 
 
-def ID(n):
-    return f"00000000-0000-4000-8000-{n:012d}"
-
-
-def get(path):
-    try:
-        with urllib.request.urlopen(f"{BASE}{path}", timeout=5) as response:
-            return response.status, json.loads(response.read().decode("utf-8")), response.headers
-    except urllib.error.HTTPError as error:
-        return error.code, json.loads(error.read().decode("utf-8")), error.headers
-
-
-def post(path, body):
-    data = json.dumps(body).encode("utf-8")
-    request = urllib.request.Request(f"{BASE}{path}", data=data, headers={"Content-Type": "application/json"}, method="POST")
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(f"{BASE}{path}", data=data, headers={"Content-Type": "application/json"}, method=method)
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            return response.status
+            status, text = response.status, response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
-        return error.code
+        status, text = error.code, error.read().decode("utf-8")
+    return status, (json.loads(text) if text else None)
 
 
-def ids(answer):
-    return [quote["Id"] for quote in answer["Quotes"]]
+def create_quote(amount=10000):
+    status, answer = call("POST", "/loan-quotes", {"RequestId": "123ABC", "Amount": amount, "AnnualRate": 0.06, "TermMonths": 12})
+    assert status == 201
+    return answer["Id"]
 
 
-def test_a_minimum_amount_keeps_quotes_at_or_above_it():
-    status, answer, _ = get("/loan-quotes?minAmount=60000")
+def all_quotes():
+    """Walk the whole list with the cursor, so the check doesn't depend on how many quotes exist."""
+    quotes = []
+    path = f"/loan-quotes?after={CURSOR_START}&pageSize=100"
+    while path:
+        _, answer = call("GET", path)
+        quotes += answer["Quotes"]
+        path = answer["Next"]
+    return quotes
+
+
+def test_the_list_answers_with_an_array_of_quotes():
+    status, answer = call("GET", "/loan-quotes")
     assert status == 200
-    assert ids(answer) == [ID(23), ID(24)]
+    assert isinstance(answer["Quotes"], list)
 
 
-def test_a_maximum_amount_keeps_quotes_at_or_below_it():
-    status, answer, _ = get("/loan-quotes?maxAmount=7500")
-    assert ids(answer) == [ID(1), ID(2)]
+def test_the_list_holds_the_accepted_quotes():
+    accepted = [quote for quote in all_quotes() if quote["Status"] == "Accepted"]
+    assert len(accepted) >= 5
 
 
-def test_a_minimum_and_maximum_together_keep_the_quotes_between_them():
-    status, answer, _ = get("/loan-quotes?minAmount=20000&maxAmount=30000")
-    assert ids(answer) == [ID(n) for n in range(7, 12)]
+def test_an_accepted_quote_shows_accepted_in_the_list():
+    quote_id = create_quote()
+    status, _ = call("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 200
+    listed = next(quote for quote in all_quotes() if quote["Id"] == quote_id)
+    assert listed["Status"] == "Accepted"
+
+
+def test_a_second_accept_answers_409():
+    quote_id = create_quote()
+    assert call("POST", f"/loan-quotes/{quote_id}/acceptance")[0] == 200
+    status, _ = call("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 409
+
+
+STATUS_MESSAGE = "Status must be Open or Accepted."
+TERM_MESSAGE = "TermMonths must be a whole number."
+
+
+def create_quote_with_term(term):
+    status, answer = call("POST", "/loan-quotes", {"Amount": 10000, "AnnualRate": 0.06, "TermMonths": term})
+    assert status == 201
+    return answer["Id"]
+
+
+def test_status_accepted_keeps_only_accepted_quotes():
+    status, answer = call("GET", "/loan-quotes?Status=Accepted&pageSize=100")
+    assert status == 200
+    assert len(answer["Quotes"]) >= 5
+    assert all(quote["Status"] == "Accepted" for quote in answer["Quotes"])
+
+
+def test_status_open_keeps_only_open_quotes():
+    _, answer = call("GET", "/loan-quotes?Status=Open&pageSize=100")
+    assert len(answer["Quotes"]) >= 1
+    assert all(quote["Status"] == "Open" for quote in answer["Quotes"])
+
+
+def test_term_filter_keeps_quotes_with_that_term():
+    quote_id = create_quote_with_term(37)
+    _, answer = call("GET", "/loan-quotes?TermMonths=37&pageSize=100")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+    assert all(quote["TermMonths"] == 37 for quote in answer["Quotes"])
+
+
+def test_an_unknown_query_name_answers_400():
+    status, answer = call("GET", "/loan-quotes?Color=red")
+    assert status == 400
+    assert answer["Errors"] == ["Color is not a query name the list takes."]
+
+
+def test_an_unknown_status_answers_400():
+    status, answer = call("GET", "/loan-quotes?Status=Closed")
+    assert status == 400
+    assert answer["Errors"] == [STATUS_MESSAGE]
+
+
+def test_a_term_that_is_not_a_number_answers_400():
+    status, answer = call("GET", "/loan-quotes?TermMonths=abc")
+    assert status == 400
+    assert answer["Errors"] == [TERM_MESSAGE]
+
+
+AMOUNT_MIN_MESSAGE = "AmountMin must be a number."
+AMOUNT_MAX_MESSAGE = "AmountMax must be a number."
+RANGE_MESSAGE = "AmountMin can't be more than AmountMax."
+
+
+def create_quote_with_amount(amount):
+    status, answer = call("POST", "/loan-quotes", {"Amount": amount, "AnnualRate": 0.06, "TermMonths": 12})
+    assert status == 201
+    return answer["Id"]
+
+
+def test_a_range_keeps_quotes_between_the_two_amounts():
+    quote_id = create_quote_with_amount(77777)
+    _, answer = call("GET", "/loan-quotes?AmountMin=77000&AmountMax=78000&pageSize=100")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+    assert all(77000 <= quote["Amount"] <= 78000 for quote in answer["Quotes"])
+
+
+def test_the_range_includes_both_ends():
+    quote_id = create_quote_with_amount(77778)
+    _, answer = call("GET", "/loan-quotes?AmountMin=77778&AmountMax=77778&pageSize=100")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+
+
+def test_amount_min_alone_keeps_quotes_at_or_above_it():
+    _, answer = call("GET", "/loan-quotes?AmountMin=290000&pageSize=100")
+    assert len(answer["Quotes"]) >= 1
+    assert all(quote["Amount"] >= 290000 for quote in answer["Quotes"])
+
+
+def test_amount_max_alone_keeps_quotes_at_or_below_it():
+    _, answer = call("GET", "/loan-quotes?AmountMax=6000&pageSize=100")
+    assert len(answer["Quotes"]) >= 1
+    assert all(quote["Amount"] <= 6000 for quote in answer["Quotes"])
 
 
 def test_a_minimum_above_the_maximum_answers_400():
-    status, answer, _ = get("/loan-quotes?minAmount=60000&maxAmount=5000")
+    status, answer = call("GET", "/loan-quotes?AmountMin=250000&AmountMax=100000")
     assert status == 400
-    assert answer["Errors"] == ["minAmount can't be more than maxAmount."]
+    assert answer["Errors"] == [RANGE_MESSAGE]
 
 
-def test_a_range_value_that_is_not_a_number_answers_400():
-    status, answer, _ = get("/loan-quotes?minAmount=abc")
+def test_an_amount_that_is_not_a_number_answers_400():
+    status, answer = call("GET", "/loan-quotes?AmountMin=abc")
     assert status == 400
-    assert answer["Errors"] == ["minAmount must be a number."]
+    assert answer["Errors"] == [AMOUNT_MIN_MESSAGE]

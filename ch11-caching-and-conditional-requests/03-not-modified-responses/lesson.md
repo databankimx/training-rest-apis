@@ -2,58 +2,109 @@
 
 ~~~paths
 @all
-A client that has a copy can send the ETag it holds in an `If-None-Match` header. If the ETag still matches the quote, the server has nothing new to send. It answers `304 Not Modified` with no body, and the client keeps the copy it already has.
+A client that already has a copy can ask a smaller question. It sends the ETag of its copy in an `If-None-Match` header, and the server checks whether that ETag still matches the quote.
 
-If the ETag doesn't match, the quote has changed, so the server sends the quote in full with `200 OK`.
+If it matches, the quote hasn't changed. The server has nothing new to send, so it answers `304 Not Modified` with no body. The client keeps the copy it already has.
 
-A 304 is the answer the cache exists for. The client makes a short request, the server makes a quick check, and no quote crosses the wire.
+If it doesn't match, the quote has changed. The server sends the whole quote with `200 OK`, along with the new ETag.
 
-The complete files for this step are in the Complete files lesson after this one.
+A 304 is the answer that makes caching worth the trouble. The client sends a short request, the server does a quick comparison, and no quote crosses the network.
+
+The complete files for this lesson are in the Complete files lesson after this one.
 
 @csharp
-The quote route compares the caller's ETag with the current one:
+The quote route compares the client's ETag with the current one:
 
 ```csharp
 string tag = QuoteEtag(quote);
-Response.Headers["Cache-Control"] = "max-age=60";
-Response.Headers["ETag"] = tag;
 if (Request.Headers["If-None-Match"].ToString() == tag)
 {
     return StatusCode(304);
 }
 ```
 
-* `Request.Headers["If-None-Match"]` reads the header the client sent. When there's no header, the value is empty, the match fails, and the full quote is sent.
+* `Request.Headers["If-None-Match"]` reads the header the client sent. When there's no header, the value is empty, the match fails, and the whole quote is sent.
 * `StatusCode(304)` has no body, so the client gets only the status and the headers.
 
 @python
-The quote route makes the same comparison, and takes the `Request` as a parameter so it can read the headers:
+The quote route makes the same comparison:
 
 ```python
 tag = quote_etag(quote)
-headers = {"Cache-Control": "max-age=60", "ETag": tag}
 if request.headers.get("if-none-match") == tag:
     return Response(status_code=304, headers=headers)
-return JSONResponse(envelope(None, **quote), headers=headers)
 ```
 
-* `request.headers.get` returns `None` when the header is missing, so that never matches a tag.
+* `request.headers.get` returns `None` when the header is missing, and `None` never equals a tag.
 * `Response(status_code=304)` has no content, so the client receives no body.
 
 @javascript
 The quote route makes the same comparison:
 
 ```javascript
-const tag = quoteEtag(quote);
-res.set({ "Cache-Control": "max-age=60", ETag: tag });
 if (req.get("If-None-Match") === tag) return res.status(304).end();
-res.json(answer(null, quote));
 ```
 
 * `req.get` reads a request header, whatever its capital letters.
-* `res.status(304).end()` sends the status with no body.
+* `res.status(304).end()` sends the status and the headers, and nothing else.
 
-This lesson's request sends `If-None-Match` with the seed quote's ETag. The dialog shows the header under the request title, and the answer is `304 Not Modified` with no body.
-
-The automatic check covers the other two cases. A different ETag gets the full quote, and so does an ETag from before the quote changed. Step 5 shows what changing the quote looks like in practice.
 ~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. If a server was already running from an earlier lesson, stop it first, so the server that answers is running this lesson's code.
+
+First send the seed quote's ETag back to the server. The server has nothing new, so it answers `HTTP/1.1 304 Not Modified`, with no body after the headers:
+
+```pwsh
+curl.exe -i -H 'If-None-Match: "2a1eaf35788b6d36"' "http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+```
+
+Now send an ETag that doesn't match. The server sends the whole quote with `200 OK`:
+
+```pwsh
+curl.exe -i -H 'If-None-Match: "0000000000000000"' "http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+```
+
+## Check it automatically
+
+The check file has thirty-six tests. Three are new.
+
+* The thirty-fourth checks that a matching ETag gets `304` with no body.
+* The thirty-fifth checks that an old ETag, sent after the quote changed, gets the whole quote.
+* The thirty-sixth checks that a request with no `If-None-Match` gets the whole quote.
+
+The other thirty-three are the checks from An ETag for Each Quote. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 36`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `36 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 36`.
+
+~~~
+
+---

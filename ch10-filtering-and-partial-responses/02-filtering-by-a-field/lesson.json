@@ -1,8 +1,8 @@
 {
   "title": "Filtering by a Field",
   "runtime": "none",
-  "minutes": 15,
-  "objective": "Filter the list by status and term, and see that an unknown query name answers 400.",
+  "minutes": 20,
+  "objective": "Filter the list by Status and TermMonths, and see that an unknown query name or a bad value answers 400.",
   "prerequisites": [
     "The List with Accepted Quotes"
   ],

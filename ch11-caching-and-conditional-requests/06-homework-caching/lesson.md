@@ -1,27 +1,41 @@
 # Homework: Caching and Conditional Requests
 
-Each item is a design question, and there's no automatic check for it. Write your answer first, then open the spoiler.
+This homework has no automatic check. Write your answer first, then open the spoiler.
 
-## Item 1: Same ETag, different quote
+## Item 1: The unchanged quote
 
-A server builds its ETag from the quote's Id alone. Give one scenario where a client ends up with the wrong quote.
+A client read the seed quote and kept its ETag, `"2a1eaf35788b6d36"`. It asks again with `If-None-Match` set to that ETag, and the quote hasn't changed. What status and body does it get, and what does it do with the copy it already has?
 
 ~~~spoiler
-A quote changes, but its Id doesn't, so the ETag stays the same. The client's copy is out of date, and a `304` tells it the copy is current. The client keeps the old terms. The ETag has to cover every field a client could see change.
+It gets `304 Not Modified` with no body. The ETag still matches, so the server has nothing new to send.
+
+The client keeps its copy and uses it. The headers in the 304 can also refresh how long the copy stays good.
 ~~~
 
-## Item 2: The stale read
+## Item 2: Missing quote, stale tag
 
-Quotes are cached with `max-age=60`. A client reads a quote at 12:00:00 and sees it `Open`. At 12:00:30 another client accepts it. At 12:00:45 the first client decides to accept it too. What happens, and why is that safe?
+A client sends an accept with an `If-Match` header to a quote whose Id doesn't exist. Which check decides the answer, and why can't the server check the ETag first?
 
 ~~~spoiler
-The first client's cache still says the quote is open, so it sends the accept with the old ETag in `If-Match`. The server compares that ETag with the current one, finds they differ, and answers `412 Precondition Failed`. The client then reads the quote again. The cache can be wrong for up to 60 seconds, and `If-Match` stops a stale read from becoming a bad write.
+The 404 decides it. The server needs the quote before it can work out the quote's ETag to compare with the header. With no quote, there's nothing to compare, so the server answers `404 Not Found`.
+
+This is the first check in the order: the quote must exist, then its ETag must match, then it must not already be accepted.
 ~~~
 
-## Item 3: Why not always 304?
+## Item 3: Why no-cache on an accept
 
-Someone suggests the server skip the ETag check and answer `304` to every `GET`, so clients never download anything twice. Give one reason that's wrong.
+An accept changes a quote. Give one reason the accept answer should say `Cache-Control: no-cache`, instead of letting a client keep a copy of it for 60 seconds.
 
 ~~~spoiler
-A `304` says the client's copy is current. Sending it without checking tells the client that a stale copy is current, and the client goes on using it. The server has to compare the tags before it claims the copy is current.
+A copy of the accept answer could make a client show the quote as accepted, or act on it again, after the server has already changed its mind or the quote has changed since. `no-cache` tells the client to check with the server before it uses the answer again. It doesn't stop the client from storing the copy. It stops the client from using a stored copy without asking.
+~~~
+
+## Item 4: A list ETag for a quote off the page
+
+A client reads page 1 of the list with `pageSize=5`. Someone adds a new quote on page 9. The page the client holds is the same, but the list's ETag changes, and the client gets the whole page again. Is that a problem? Could the server use a cheaper ETag that doesn't change?
+
+~~~spoiler
+It isn't a serious problem. The page did come back in full, so the client does more work than it needed to. The cost is one extra answer.
+
+A cheaper ETag would have to know which quotes appear on which page, and it would have to change exactly when one of those quotes changed. That's easy to get wrong. A fingerprint of the whole answer is simple and always correct, because it changes whenever the client would see something different. The trade-off is that the server sometimes sends a page that didn't change for that client.
 ~~~

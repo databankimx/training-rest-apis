@@ -2,50 +2,79 @@
 
 ~~~paths
 @all
-Filters combine with AND. `Status=Open&TermMonths=12&minAmount=20000` keeps only the quotes that match all three. Each filter only removes quotes, so adding one never brings a quote back.
+Filters rarely come alone. A caller might want the open quotes, sorted from largest to smallest, one screen at a time. Each filter, sort, and page size is a query value, and the server applies them together.
 
-The order of the work matters. The server filters first, then sorts, then pages. If it paged first, a page could hold quotes that the filter would have removed, and the page would come back short or empty while other matching quotes sat on the next page. `TotalCount` is the count after filtering, so the caller's page count matches the list it asked for.
+A quote has to match every filter the caller sends. `Status=Accepted&TermMonths=12` keeps the accepted quotes whose term is 12 months, and nothing else.
 
-This step also fixes the link from the last step. The `Next` link now keeps every other query value the caller sent, and it sets `page` last. Page 2 of a filtered list stays filtered.
+The server works in a fixed order. It keeps the quotes that match the filters, then sorts them, then cuts out one page. So `TotalCount` counts the matching quotes, not the whole store, and every page holds only matches. A page is never short because a non-matching quote was cut from it.
 
-The complete files for this step are in the Complete files lesson after this one.
+`Next` keeps the filters, the same way it keeps the sort. A caller follows `Next` and gets the next page of the same filtered, sorted list, without sending the filters again. A cursor keeps them too, because the cursor only picks where the list continues.
+
+The complete files for this lesson are in the Complete files lesson after this one.
+
+@all
+## Try it
+
+Start the server from the runner for this lesson. If a server was already running from an earlier lesson, stop it first, so the server that answers is running this lesson's code.
+
+Ask for the accepted quotes, two at a time. The total counts the matches, not the whole store, so the answer is `5`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?Status=Accepted&pageSize=2" | ConvertFrom-Json).TotalCount
+```
+
+The `Next` address keeps the filter. It's `/loan-quotes?Status=Accepted&page=2&pageSize=2`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?Status=Accepted&pageSize=2" | ConvertFrom-Json).Next
+```
+
+Now combine the filter with a sort. This asks for the open quotes, largest amount first, and shows the first one. Its amount is `250000`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?Status=Open&sort=-Amount&pageSize=3" | ConvertFrom-Json).Quotes | Select-Object -First 1 Amount
+```
+
+## Check it automatically
+
+The check file has twenty-two tests. Six are new.
+
+* The seventeenth checks that `Next` keeps the filter.
+* The eighteenth checks that following `Next` with a filter visits only matching quotes, each one once.
+* The nineteenth checks that a page holds only matching quotes.
+* The twentieth checks that a filter, a sort, and paging work together, and that `Next` keeps all of them.
+* The twenty-first checks that a cursor keeps the filter.
+* The twenty-second checks that every filter has to match.
+
+The other sixteen are the checks from Range Filters. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
 
 @csharp
-The next page's address is built from the query the caller sent:
+Run the check from the solution folder in a second PowerShell 7 window:
 
-```csharp
-var parts = Request.Query.Where(pair => pair.Key != "page").Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value.ToString())}").ToList();
-parts.Add($"page={page}");
-return "/loan-quotes?" + string.Join("&", parts);
+```pwsh
+dotnet test ReferenceServer.Tests
 ```
 
-* Every query value except `page` is copied across, so the filters survive.
-* `page` is added last, with the next page number.
+Expect a line that starts with `Passed!` and says `Passed: 22`.
 
 @python
-The next page's address is built from the query the caller sent:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```python
-pairs = [(name, value) for name, value in query.multi_items() if name != "page"]
-pairs.append(("page", str(page)))
-return "/loan-quotes?" + urlencode(pairs)
+```pwsh
+python -m pytest tests\test.py -v
 ```
 
-* Every query value except `page` is copied across, so the filters survive.
-* `page` is added last, with the next page number.
+Expect a line that says `22 passed`.
 
 @javascript
-The next page's address is built from the query the caller sent:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```javascript
-for (const [name, value] of Object.entries(query)) {
-  if (name !== "page") params.set(name, String(value));
-}
-params.set("page", String(page));
+```pwsh
+node --test tests/test.js
 ```
 
-* Every query value except `page` is copied across, so the filters survive.
-* `page` is set last, with the next page number.
+Expect a line that says `# pass 22`.
 
-Send `GET /loan-quotes?Status=Open&page=2&pageSize=10`. `TotalCount` is 21, and `Next` is `/loan-quotes?Status=Open&pageSize=10&page=3`. Then send that `Next` address, and you get the last open quote, with no `Next`.
 ~~~
+
+---

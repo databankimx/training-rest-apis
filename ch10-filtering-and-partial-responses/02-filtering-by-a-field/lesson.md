@@ -2,78 +2,89 @@
 
 ~~~paths
 @all
-A filter is a query value that keeps only the quotes matching it. `Status=Accepted` keeps the accepted quotes, and `TermMonths=12` keeps the quotes with a 12-month term. A filter that matches nothing answers `200 OK` with an empty `Quotes` list. An empty result is a valid answer, not a mistake.
+The list shows the accepted quotes among the rest, but it still returns all of them. A caller that wants only the accepted quotes should be able to ask for them and get only those back.
 
-Only the names the server knows are allowed. Any other query name answers `400 Bad Request`, with a message for each one. Without that check, a typo like `Color=red` would be ignored, and the caller would get back every quote and never know why.
+A filter is a query value that keeps only the quotes that match. This lesson adds two. `Status` keeps the quotes whose status is `Open` or `Accepted`. `TermMonths` keeps the quotes whose term is exactly the number given. A caller can send both, and a quote has to match both to appear.
 
-The check runs against a list of names, so the names that are allowed are in one place.
+The server checks every query name against the names the list takes. A name it doesn't know, such as `Color`, answers `400 Bad Request` and names the problem. A typo can't quietly return every quote, because the server refuses it.
 
-> **Common mistake: a page link that drops the filter.** This step's `Next` link is built from the page and page size only. Page 2 of a filtered list would come back unfiltered. Step 4 fixes that, and it's worth remembering when you read this code.
+A value the server can't use also answers `400 Bad Request`. `Status` must be `Open` or `Accepted`, with the capital letter, and `TermMonths` must be a whole number.
 
-The complete files for this step are in the Complete files lesson after this one.
+Filters run before sorting and paging. So `TotalCount` counts only the quotes that match, and each page holds only matching quotes. The next lesson, Range Filters, covers filters that keep a span of amounts. The lesson after that, Combining Filters, shows how filters work together with sorting and paging.
+
+The complete files for this lesson are in the Complete files lesson after this one.
+
+@all
+## Try it
+
+Start the server from the runner for this lesson. If a server was already running from an earlier lesson, stop it first, so the server that answers is running this lesson's code.
+
+Count the accepted quotes. The answer is `5`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?Status=Accepted&pageSize=100" | ConvertFrom-Json).Quotes.Count
+```
+
+Count the open quotes. The answer is `20`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?Status=Open&pageSize=100" | ConvertFrom-Json).Quotes.Count
+```
+
+Filter by term. The seed file has 2 quotes with a 12-month term, so the answer is `2`:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?TermMonths=12&pageSize=100" | ConvertFrom-Json).Quotes.Count
+```
+
+Send a name the list doesn't take:
+
+```pwsh
+curl.exe -i "http://localhost:5000/loan-quotes?Color=red"
+```
+
+The first line is `HTTP/1.1 400 Bad Request`, and the `Errors` list says `Color is not a query name the list takes.`
+
+## Check it automatically
+
+The check file has ten tests. Six are new.
+
+* The fifth checks that `Status=Accepted` keeps only accepted quotes.
+* The sixth checks that `Status=Open` keeps only open quotes.
+* The seventh checks that `TermMonths` keeps the quotes with that term.
+* The eighth checks that an unknown query name answers `400 Bad Request`.
+* The ninth checks that an unknown status answers `400 Bad Request`.
+* The tenth checks that a term that isn't a number answers `400 Bad Request`.
+
+The other four are the checks from The List with Accepted Quotes. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
 
 @csharp
-The allowed names are listed once:
+Run the check from the solution folder in a second PowerShell 7 window:
 
-```csharp
-private static readonly string[] AllowedQuery = { "page", "pageSize", "sort", "after", "Status", "TermMonths" };
+```pwsh
+dotnet test ReferenceServer.Tests
 ```
 
-The route checks each query name against that list:
-
-```csharp
-var unknown = Request.Query.Keys.Where(name => !AllowedQuery.Contains(name)).ToList();
-```
-
-Each filter keeps the matching quotes:
-
-```csharp
-var status = Param("Status");
-if (status is not null)
-{
-    result = result.Where(quote => quote.Status == status).ToList();
-}
-```
+Expect a line that starts with `Passed!` and says `Passed: 10`.
 
 @python
-The allowed names are listed once:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```python
-ALLOWED_QUERY = {"page", "pageSize", "sort", "after", "Status", "TermMonths"}
+```pwsh
+python -m pytest tests\test.py -v
 ```
 
-The route checks each query name against that list:
-
-```python
-unknown = [name for name in query.keys() if name not in ALLOWED_QUERY]
-```
-
-Each filter keeps the matching quotes:
-
-```python
-status = query.get("Status")
-if status is not None:
-    quotes = [quote for quote in quotes if quote["Status"] == status]
-```
+Expect a line that says `10 passed`.
 
 @javascript
-The allowed names are listed once:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```javascript
-const ALLOWED_QUERY = ["page", "pageSize", "sort", "after", "Status", "TermMonths"];
+```pwsh
+node --test tests/test.js
 ```
 
-The route checks each query name against that list:
+Expect a line that says `# pass 10`.
 
-```javascript
-const unknown = Object.keys(req.query).filter((name) => !ALLOWED_QUERY.includes(name));
-```
-
-Each filter keeps the matching quotes:
-
-```javascript
-if (query.Status !== undefined) result = result.filter((quote) => quote.Status === query.Status);
-```
-
-Send `GET /loan-quotes?Status=Accepted`. You should see quotes 5, 10, 15 and 20. Then send `GET /loan-quotes?Color=red`, and you get `400 Bad Request` with the message `Unknown query parameter: Color.`
 ~~~
+
+---

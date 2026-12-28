@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using LoanCalculator;
 using Microsoft.AspNetCore.Mvc;
@@ -10,21 +8,7 @@ namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
 // The loan quote endpoints. The quotes live in QuoteStore, so they last only as long as the server runs.
 public sealed class QuotesController : ApiControllerBase
 {
-    // The answer for a quote: the response base first, then the quote's own fields.
-    private static object Answer(string? requestId, Quote quote) => new
-    {
-        RequestId = requestId,
-        Success = true,
-        Errors = new List<string>(),
-        quote.Id,
-        quote.Amount,
-        quote.AnnualRate,
-        quote.TermMonths,
-        quote.MonthlyPayment,
-        quote.Status,
-    };
-
-    // Reads the body and its RequestId. When the body isn't usable, the error answer comes back instead.
+    // Reads the body and its optional RequestId. When the body isn't usable, the error answer comes back instead.
     private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
     {
         if (!Requests.IsJson(Request))
@@ -37,7 +21,7 @@ public sealed class QuotesController : ApiControllerBase
         {
             return (null, null, Rejected(400, null, errors));
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
             return (null, null, Rejected(400, null, errors));
@@ -71,156 +55,123 @@ public sealed class QuotesController : ApiControllerBase
         return errors;
     }
 
-    private static readonly string[] Sortable = { "Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment" };
-    private const string SortMessage = "sort must be Id, Amount, AnnualRate, TermMonths or MonthlyPayment, with a - in front to reverse the order.";
-    private const int DefaultPageSize = 10;
-    private const int MaxPageSize = 100;
-
-    // Reads a query value as text, or null when the caller didn't send it.
-    private string? Param(string name) => Request.Query.TryGetValue(name, out var value) ? value.ToString() : null;
-
-    // Reads a positive whole number. An empty value means the default.
-    private static (int Value, List<string> Errors) ParsePositive(string? text, string name, int fallback, int maximum = int.MaxValue)
+    // The answer for a quote: RequestId first, but only when the request sent one. Then the quote's own fields.
+    private static Dictionary<string, object?> Answer(string? requestId, Quote quote)
     {
-        if (string.IsNullOrEmpty(text))
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
         {
-            return (fallback, new List<string>());
+            answer["RequestId"] = requestId;
         }
-        if (!int.TryParse(text, out var value) || value < 1)
-        {
-            return (0, new List<string> { $"{name} must be a whole number of 1 or more." });
-        }
-        if (value > maximum)
-        {
-            return (0, new List<string> { $"{name} must be {maximum} or less." });
-        }
-        return (value, new List<string>());
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Id"] = quote.Id;
+        answer["Amount"] = quote.Amount;
+        answer["AnnualRate"] = quote.AnnualRate;
+        answer["TermMonths"] = quote.TermMonths;
+        answer["MonthlyPayment"] = quote.MonthlyPayment;
+        answer["Status"] = quote.Status;
+        return answer;
     }
 
-    // Returns the quotes in the order asked for, or null when the field isn't one we can sort by.
-    // Sorting by Id first means quotes with the same value keep their Id order.
-    private static List<Quote>? SortQuotes(IReadOnlyList<Quote> quotes, string? text)
+    // POST /loan-quotes checks the body and the terms, works out the payment, and stores the quote.
+        // POST /loan-quotes creates a quote and answers 201 Created.
+    [HttpPost("loan-quotes")]
+    public async Task<IActionResult> CreateQuote()
     {
-        if (string.IsNullOrEmpty(text))
+        // Read the body and the optional RequestId. ReadRequest sends the error answer itself when something is wrong.
+        var (body, requestId, error) = await ReadRequest();
+        if (error is not null)
         {
-            return quotes.ToList();
+            return error;
         }
-        bool descending = text.StartsWith('-');
-        string field = descending ? text[1..] : text;
-        if (!Sortable.Contains(field))
+        // Check that each term is present and is a number.
+        var errors = CheckTerms(body!.Value, allRequired: true);
+        if (errors.Count > 0)
         {
-            return null;
+            return Rejected(400, requestId, errors);
         }
-        var byId = quotes.OrderBy(quote => quote.Id, StringComparer.Ordinal);
-        Func<Quote, IComparable> key = field switch
+        // Turn the body into a LoanRequest, then check the rules for the terms.
+        LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
+        errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
+        if (errors.Count > 0)
         {
-            "Amount" => quote => quote.Amount,
-            "AnnualRate" => quote => quote.AnnualRate,
-            "TermMonths" => quote => quote.TermMonths,
-            "MonthlyPayment" => quote => quote.MonthlyPayment,
-            _ => quote => quote.Id,
-        };
-        return (descending ? byId.OrderByDescending(key) : byId.OrderBy(key)).ToList();
+            return Rejected(400, requestId, errors);
+        }
+        // Work out the payment, then store the new quote. Its status starts as Open.
+        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
+        // Point the Location header at the new quote, then answer 201 Created.
+        Response.Headers.Location = $"/loan-quotes/{quote.Id}";
+        return StatusCode(201, Answer(requestId, quote));
     }
 
-    private static readonly string[] AllowedQuery = { "page", "pageSize", "sort", "after", "fields", "Status", "TermMonths", "minAmount", "maxAmount", "minMonthlyPayment", "maxMonthlyPayment" };
+    // The fields a list can be sorted by. The names are the same as the quote's fields.
+    private static readonly string[] SortFields = { "Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment" };
+    private const string SortMessage = "sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -.";
+    private static readonly string[] ListQueryNames = { "sort", "page", "pageSize", "after", "Status", "TermMonths", "AmountMin", "AmountMax", "fields", "RequestId" };
+    private static readonly string[] QuoteFields = { "Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status" };
+    private const string FieldsBlankMessage = "fields must name at least one field.";
+    private const string StatusMessage = "Status must be Open or Accepted.";
+    private const string TermMessage = "TermMonths must be a whole number.";
+    private const string AmountMinMessage = "AmountMin must be a number.";
+    private const string AmountMaxMessage = "AmountMax must be a number.";
+    private const string RangeMessage = "AmountMin can't be more than AmountMax.";
 
-    // Keeps the quotes that match each filter. A filter with a value that breaks its rule adds an error.
-    private List<Quote> FilterQuotes(IReadOnlyList<Quote> quotes, List<string> errors)
+    // The fields to show for one quote. With no fields asked for (null), the whole quote shows.
+    private static object PickFields(Quote quote, List<string>? names)
     {
-        var result = quotes.ToList();
-        var status = Param("Status");
-        if (status is not null)
+        if (names is null)
         {
-            result = result.Where(quote => quote.Status == status).ToList();
+            return quote;
         }
-        var term = Param("TermMonths");
-        if (term is not null)
+        var shown = new Dictionary<string, object?>();
+        foreach (var fieldName in names)
         {
-            if (int.TryParse(term, out var months))
+            shown[fieldName] = fieldName switch
             {
-                result = result.Where(quote => quote.TermMonths == months).ToList();
-            }
-            else
+                "Id" => quote.Id,
+                "Amount" => quote.Amount,
+                "AnnualRate" => quote.AnnualRate,
+                "TermMonths" => quote.TermMonths,
+                "MonthlyPayment" => quote.MonthlyPayment,
+                _ => quote.Status,
+            };
+        }
+        return shown;
+    }
+
+    // Build the address of the next page. It keeps every query value the caller sent, except the paging values, which change.
+    private string NextAddress(params (string Name, string Value)[] changes)
+    {
+        var parts = new List<string>();
+        foreach (var pair in Request.Query)
+        {
+            if (pair.Key is "page" or "after" or "pageSize")
             {
-                errors.Add("TermMonths must be a whole number.");
+                continue;
             }
+            parts.Add($"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value.ToString())}");
         }
-        result = RangeFilter(result, quote => quote.Amount, Param("minAmount"), Param("maxAmount"), "minAmount", "maxAmount", errors);
-        result = RangeFilter(result, quote => quote.MonthlyPayment, Param("minMonthlyPayment"), Param("maxMonthlyPayment"), "minMonthlyPayment", "maxMonthlyPayment", errors);
-        return result;
-    }
-
-    private static List<Quote> RangeFilter(List<Quote> quotes, Func<Quote, decimal> value, string? lowText, string? highText, string lowName, string highName, List<string> errors)
-    {
-        decimal? low = ParseNumber(lowText, lowName, errors);
-        decimal? high = ParseNumber(highText, highName, errors);
-        if (low is not null && high is not null && low > high)
+        foreach (var (name, value) in changes)
         {
-            errors.Add($"{lowName} can't be more than {highName}.");
+            parts.Add($"{Uri.EscapeDataString(name)}={Uri.EscapeDataString(value)}");
         }
-        if (low is not null)
-        {
-            quotes = quotes.Where(quote => value(quote) >= low.Value).ToList();
-        }
-        if (high is not null)
-        {
-            quotes = quotes.Where(quote => value(quote) <= high.Value).ToList();
-        }
-        return quotes;
-    }
-
-    private static decimal? ParseNumber(string? text, string name, List<string> errors)
-    {
-        if (text is null)
-        {
-            return null;
-        }
-        if (decimal.TryParse(text, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var number))
-        {
-            return number;
-        }
-        errors.Add($"{name} must be a number.");
-        return null;
-    }
-
-    // The next page's address keeps every other query value the caller sent, and sets page last.
-    private string NextPageLink(int page)
-    {
-        var parts = Request.Query.Where(pair => pair.Key != "page").Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value.ToString())}").ToList();
-        parts.Add($"page={page}");
         return "/loan-quotes?" + string.Join("&", parts);
     }
+    private const string PageMessage = "page must be a whole number of 1 or more.";
+    private const string PageSizeMessage = "pageSize must be a whole number from 1 to 100.";
+    private const string AfterBlankMessage = "after must be the Id of a quote, not blank.";
+    private const string AfterPageMessage = "after can't be used with page. Send only the Next address to move through the list.";
+    private const string AfterSortMessage = "after works only in Id order. Leave out sort, or use sort=Id.";
 
-    private static readonly string[] Fields = { "Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status" };
-
-    // Each quote with only the requested fields. Id is always included.
-    private static List<object> ShapeQuotes(IEnumerable<Quote> quotes, List<string> requested)
+    // GET /loan-quotes lists the quotes. sort orders them, and ties keep the Id order.
+    // The list's own ETag is a fingerprint of the whole answer. A matching If-None-Match gets 304 with no body.
+    private IActionResult CachedAnswer(Dictionary<string, object?> payload)
     {
-        if (requested.Count == 0)
-        {
-            return quotes.Cast<object>().ToList();
-        }
-        var names = new List<string> { "Id" };
-        names.AddRange(requested.Where(name => name != "Id"));
-        return quotes.Select(quote => (object)names.ToDictionary(name => name, name => FieldValue(quote, name))).ToList();
-    }
-
-    private static object FieldValue(Quote quote, string name) => name switch
-    {
-        "Id" => quote.Id,
-        "Amount" => quote.Amount,
-        "AnnualRate" => quote.AnnualRate,
-        "TermMonths" => quote.TermMonths,
-        "MonthlyPayment" => quote.MonthlyPayment,
-        _ => quote.Status,
-    };
-
-    // The ETag is a fingerprint of the whole answer, so any change to the list changes it.
-    private IActionResult CachedAnswer(object payload)
-    {
-        string body = JsonSerializer.Serialize(payload);
-        string tag = "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body)))[..16].ToLowerInvariant() + "\"";
+        string text = System.Text.Json.JsonSerializer.Serialize(payload);
+        string hash = System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        string tag = "\"" + hash[..16].ToLowerInvariant() + "\"";
         Response.Headers["Cache-Control"] = "max-age=60";
         Response.Headers["ETag"] = tag;
         if (Request.Headers["If-None-Match"].ToString() == tag)
@@ -233,195 +184,325 @@ public sealed class QuotesController : ApiControllerBase
     [HttpGet("loan-quotes")]
     public IActionResult ListQuotes()
     {
-        Response.Headers["Cache-Control"] = "max-age=60";
-        var unknown = Request.Query.Keys.Where(name => !AllowedQuery.Contains(name)).ToList();
-        if (unknown.Count > 0)
+        // A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
         {
-            return Rejected(400, null, unknown.Select(name => $"Unknown query parameter: {name}.").ToList());
+            requestId = values.ToString();
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
         }
-        var errors = new List<string>();
-        var requested = (Param("fields") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
-        errors.AddRange(requested.Where(name => !Fields.Contains(name)).Select(name => $"fields has an unknown name: {name}."));
-        var (size, sizeErrors) = ParsePositive(Param("pageSize"), "pageSize", DefaultPageSize, MaxPageSize);
-        errors.AddRange(sizeErrors);
-        var filtered = FilterQuotes(QuoteStore.All(), errors);
-        var sorted = SortQuotes(filtered, Param("sort"));
-        if (sorted is null)
+        // sort names the field to order by. A leading - sorts descending. The default is Id.
+        string sortValue = Request.Query.TryGetValue("sort", out var sortValues) ? sortValues.ToString() : "Id";
+        bool descending = sortValue.StartsWith('-');
+        string field = descending ? sortValue[1..] : sortValue;
+        if (!SortFields.Contains(field))
         {
-            errors.Add(SortMessage);
+            return Rejected(400, requestId, new List<string> { SortMessage });
         }
-        if (errors.Count > 0)
+        // Order by Id first. OrderBy and OrderByDescending are stable, so ties keep the Id order.
+        // Each query name must be one the list takes. A name it doesn't know is refused, so a typo can't pass silently.
+        foreach (var name in Request.Query.Keys)
         {
-            return Rejected(400, null, errors);
+            if (!ListQueryNames.Contains(name))
+            {
+                return Rejected(400, requestId, new List<string> { $"{name} is not a query name the list takes." });
+            }
         }
-        var ordered = sorted!;
-        if (Request.Query.ContainsKey("after"))
+        // fields picks which fields each quote shows. Id always comes first, even when the caller leaves it out.
+        List<string>? wanted = null;
+        if (Request.Query.TryGetValue("fields", out var fieldsValues))
         {
+            string fieldsText = fieldsValues.ToString();
+            if (string.IsNullOrWhiteSpace(fieldsText))
+            {
+                return Rejected(400, requestId, new List<string> { FieldsBlankMessage });
+            }
+            wanted = new List<string> { "Id" };
+            foreach (var fieldName in fieldsText.Split(','))
+            {
+                if (!QuoteFields.Contains(fieldName))
+                {
+                    return Rejected(400, requestId, new List<string> { $"{fieldName} is not a field a quote has." });
+                }
+                if (!wanted.Contains(fieldName))
+                {
+                    wanted.Add(fieldName);
+                }
+            }
+        }
+        // Filters keep only the quotes that match. They run before sorting and paging, so TotalCount counts matches only.
+        IEnumerable<Quote> matching = QuoteStore.All();
+        if (Request.Query.TryGetValue("Status", out var statusValues))
+        {
+            string status = statusValues.ToString();
+            if (status != "Open" && status != "Accepted")
+            {
+                return Rejected(400, requestId, new List<string> { StatusMessage });
+            }
+            matching = matching.Where(q => q.Status == status);
+        }
+        if (Request.Query.TryGetValue("TermMonths", out var termValues))
+        {
+            if (!int.TryParse(termValues.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out int term))
+            {
+                return Rejected(400, requestId, new List<string> { TermMessage });
+            }
+            matching = matching.Where(q => q.TermMonths == term);
+        }
+        // AmountMin and AmountMax keep the quotes between two amounts, both included. Either one can be left out.
+        decimal? minimum = null;
+        decimal? maximum = null;
+        if (Request.Query.TryGetValue("AmountMin", out var minValues))
+        {
+            if (!decimal.TryParse(minValues.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal min))
+            {
+                return Rejected(400, requestId, new List<string> { AmountMinMessage });
+            }
+            minimum = min;
+        }
+        if (Request.Query.TryGetValue("AmountMax", out var maxValues))
+        {
+            if (!decimal.TryParse(maxValues.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal max))
+            {
+                return Rejected(400, requestId, new List<string> { AmountMaxMessage });
+            }
+            maximum = max;
+        }
+        if (minimum is not null && maximum is not null && minimum > maximum)
+        {
+            return Rejected(400, requestId, new List<string> { RangeMessage });
+        }
+        if (minimum is not null)
+        {
+            matching = matching.Where(q => q.Amount >= minimum.Value);
+        }
+        if (maximum is not null)
+        {
+            matching = matching.Where(q => q.Amount <= maximum.Value);
+        }
+        var byId = matching.OrderBy(q => q.Id, StringComparer.Ordinal);
+        IEnumerable<Quote> ordered = field switch
+        {
+            "Amount" => descending ? byId.OrderByDescending(q => q.Amount) : byId.OrderBy(q => q.Amount),
+            "AnnualRate" => descending ? byId.OrderByDescending(q => q.AnnualRate) : byId.OrderBy(q => q.AnnualRate),
+            "TermMonths" => descending ? byId.OrderByDescending(q => q.TermMonths) : byId.OrderBy(q => q.TermMonths),
+            "MonthlyPayment" => descending ? byId.OrderByDescending(q => q.MonthlyPayment) : byId.OrderBy(q => q.MonthlyPayment),
+            _ => descending ? byId.OrderByDescending(q => q.Id, StringComparer.Ordinal) : byId,
+        };
+        // The answer leaves RequestId out when the request didn't send one.
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
+        {
+            answer["RequestId"] = requestId;
+        }
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        // page picks which slice of the sorted list to answer, counting from 1. pageSize says how many quotes a slice holds.
+        string pageValue = Request.Query.TryGetValue("page", out var pageValues) ? pageValues.ToString() : "1";
+        string pageSizeValue = Request.Query.TryGetValue("pageSize", out var pageSizeValues) ? pageSizeValues.ToString() : "10";
+        if (!int.TryParse(pageValue, NumberStyles.None, CultureInfo.InvariantCulture, out int page) || page < 1)
+        {
+            return Rejected(400, requestId, new List<string> { PageMessage });
+        }
+        if (!int.TryParse(pageSizeValue, NumberStyles.None, CultureInfo.InvariantCulture, out int pageSize) || pageSize < 1 || pageSize > 100)
+        {
+            return Rejected(400, requestId, new List<string> { PageSizeMessage });
+        }
+        // Skip the quotes on the earlier pages, then take one page's worth. A page past the end is empty.
+        var all = ordered.ToList();
+        // after is a cursor: the Id of the last quote the caller saw. It works only in Id order, and it replaces page.
+        if (Request.Query.TryGetValue("after", out var afterValues))
+        {
+            string after = afterValues.ToString();
+            if (string.IsNullOrWhiteSpace(after))
+            {
+                return Rejected(400, requestId, new List<string> { AfterBlankMessage });
+            }
             if (Request.Query.ContainsKey("page"))
             {
-                return Rejected(400, null, new List<string> { "Send either page or after, not both." });
+                return Rejected(400, requestId, new List<string> { AfterPageMessage });
             }
-            string after = Param("after") ?? "";
-            int start = 0;
-            if (after.Length > 0)
+            if (Request.Query.ContainsKey("sort") && sortValue != "Id")
             {
-                int index = ordered.Select(quote => quote.Id).ToList().IndexOf(after);
-                if (index < 0)
-                {
-                    return Rejected(400, null, new List<string> { "after must be the Id of a quote on the list." });
-                }
-                start = index + 1;
+                return Rejected(400, requestId, new List<string> { AfterSortMessage });
             }
-            var found = ordered.Skip(start).Take(size).ToList();
-            string? nextCursor = start + size < ordered.Count && found.Count > 0 ? found[^1].Id : null;
-            return CachedAnswer(new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = ShapeQuotes(found, requested), PageSize = size, TotalCount = ordered.Count, NextCursor = nextCursor });
+            // Ids are compared as text, which keeps the same order as the Id sort above.
+            var remaining = all.Where(q => string.CompareOrdinal(q.Id, after) > 0).ToList();
+            var cursorItems = remaining.Take(pageSize).ToList();
+            string? cursorNext = null;
+            if (remaining.Count > pageSize)
+            {
+                cursorNext = NextAddress(("after", cursorItems[^1].Id), ("pageSize", pageSize.ToString()));
+            }
+            answer["Quotes"] = cursorItems.Select(q => PickFields(q, wanted)).ToList();
+            answer["Page"] = null;
+            answer["PageSize"] = pageSize;
+            answer["TotalCount"] = all.Count;
+            answer["Next"] = cursorNext;
+            return CachedAnswer(answer);
         }
-        var (pageNumber, pageErrors) = ParsePositive(Param("page"), "page", 1);
-        if (pageErrors.Count > 0)
+        long skip = (long)(page - 1) * pageSize;
+        var items = skip >= all.Count ? new List<Quote>() : all.Skip((int)skip).Take(pageSize).ToList();
+        // Next is the address of the page after this one, or null on the last page. It keeps the sort and the page size.
+        string? next = null;
+        if (skip + pageSize < all.Count)
         {
-            return Rejected(400, null, pageErrors);
+            next = NextAddress(("page", (page + 1).ToString()), ("pageSize", pageSize.ToString()));
         }
-        int lastPage = Math.Max(1, (ordered.Count + size - 1) / size);
-        string? next = pageNumber < lastPage ? NextPageLink(pageNumber + 1) : null;
-        if (next is not null)
-        {
-            Response.Headers.Append("Link", $"<{next}>; rel=\"next\"");
-        }
-        var items = ordered.Skip((pageNumber - 1) * size).Take(size).ToList();
-        return CachedAnswer(new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = ShapeQuotes(items, requested), Page = pageNumber, PageSize = size, TotalCount = ordered.Count, Next = next });
+        answer["Quotes"] = items.Select(q => PickFields(q, wanted)).ToList();
+        answer["Next"] = next;
+        answer["Page"] = page;
+        answer["PageSize"] = pageSize;
+        answer["TotalCount"] = all.Count;
+        return CachedAnswer(answer);
     }
 
-    [HttpPost("loan-quotes")]
-    public async Task<IActionResult> CreateQuote()
-    {
-        var (body, requestId, error) = await ReadRequest();
-        if (error is not null)
-        {
-            return error;
-        }
-        var errors = CheckTerms(body!.Value, allRequired: true);
-        if (errors.Count > 0)
-        {
-            return Rejected(400, requestId, errors);
-        }
-        LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
-        errors = Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths);
-        if (errors.Count > 0)
-        {
-            return Rejected(422, requestId, errors);
-        }
-        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
-        Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
-        Response.Headers.Location = $"/loan-quotes/{quote.Id}";
-        return StatusCode(201, Answer(requestId, quote));
-    }
-
-    // The ETag is a short fingerprint of the quote's fields, written the same way in every language.
+    // GET /loan-quotes/{id} answers with one quote. RequestId comes from the query string, as on the list route.
+        // GET /loan-quotes/{id} answers with one quote, or 404 when the store doesn't hold it.
+    // The ETag is a fingerprint of the quote's fields. It changes when any field changes.
     private static string QuoteEtag(Quote quote)
     {
-        string text = string.Join("|", quote.Id, quote.Amount.ToString("F2", CultureInfo.InvariantCulture), quote.AnnualRate.ToString("F4", CultureInfo.InvariantCulture), quote.TermMonths.ToString(CultureInfo.InvariantCulture), quote.MonthlyPayment.ToString("F2", CultureInfo.InvariantCulture), quote.Status);
-        return "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant() + "\"";
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        string text = string.Join("|", quote.Id, quote.Amount.ToString("F2", culture), quote.AnnualRate.ToString("F4", culture), quote.TermMonths.ToString(culture), quote.MonthlyPayment.ToString("F2", culture), quote.Status);
+        string hash = System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        return "\"" + hash[..16].ToLowerInvariant() + "\"";
     }
 
     [HttpGet("loan-quotes/{id}")]
     public IActionResult GetQuote(string id)
     {
+        // A GET has no body, so the RequestId comes from the query string. It's optional.
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            // If the caller sent a RequestId, it must be text that isn't blank.
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        // Look up the quote by its Id. A null result means the store doesn't hold it.
         Quote? quote = QuoteStore.Find(id);
         if (quote is null)
         {
-            return Rejected(404, null, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
-        string tag = QuoteEtag(quote);
+        // The header tells the client how long it may keep this copy. Then answer 200 OK with the quote.
         Response.Headers["Cache-Control"] = "max-age=60";
+        string tag = QuoteEtag(quote);
         Response.Headers["ETag"] = tag;
+        // If the client's copy has this ETag, nothing has changed. Answer 304 with no body.
         if (Request.Headers["If-None-Match"].ToString() == tag)
         {
             return StatusCode(304);
         }
-        return StatusCode(200, Answer(null, quote));
+        return StatusCode(200, Answer(requestId, quote));
     }
 
-    // Changes a quote's terms. A PUT must send all three terms, and a PATCH sends only the ones that change.
-    private async Task<IActionResult> ChangeQuote(string id, bool replacing)
+    // PUT /loan-quotes/{id} replaces the terms of an open quote. The payment is worked out again.
+        // PUT /loan-quotes/{id} replaces the terms of an open quote. The payment is worked out again.
+    [HttpPut("loan-quotes/{id}")]
+    public async Task<IActionResult> ChangeQuote(string id)
     {
+        // Read the body and the optional RequestId.
         var (body, requestId, error) = await ReadRequest();
         if (error is not null)
         {
             return error;
         }
-        Quote? quote = QuoteStore.Find(id);
-        if (quote is null)
+        // The quote must exist before it can be changed.
+        Quote? existing = QuoteStore.Find(id);
+        if (existing is null)
         {
-            return Rejected(404, requestId, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
-        if (quote.Status == "Accepted")
+        // An accepted quote can't be changed.
+        if (existing.Status == "Accepted")
         {
-            return Rejected(409, requestId, new List<string> { "The quote has been accepted, so its terms can't change." });
+            return Rejected(409, requestId, new List<string> { "An accepted quote can't be changed." });
         }
-        var errors = CheckTerms(body!.Value, replacing);
+        // A PUT replaces all three terms, so each one must be present and a number.
+        var errors = CheckTerms(body!.Value, allRequired: true);
         if (errors.Count > 0)
         {
             return Rejected(400, requestId, errors);
         }
-        decimal amount = body.Value.TryGetProperty("Amount", out var amountValue) ? amountValue.GetDecimal() : quote.Amount;
-        decimal annualRate = body.Value.TryGetProperty("AnnualRate", out var rateValue) ? rateValue.GetDecimal() : quote.AnnualRate;
-        int termMonths = body.Value.TryGetProperty("TermMonths", out var termValue) ? termValue.GetInt32() : quote.TermMonths;
-        errors = Validation.ValidateTerms(amount, annualRate, termMonths);
+        // Check the rules for the new terms.
+        LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
+        errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
         if (errors.Count > 0)
         {
-            return Rejected(422, requestId, errors);
+            return Rejected(400, requestId, errors);
         }
-        decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
-        Quote updated = QuoteStore.Replace(id, amount, annualRate, termMonths, payment)!;
-        return StatusCode(200, Answer(requestId, updated));
+        // Work out the payment for the new terms, and replace the quote. The status is kept.
+        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        Quote changed = QuoteStore.Replace(id, loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
+        // Answer 200 OK with the changed quote.
+        return StatusCode(200, Answer(requestId, changed));
     }
 
-    [HttpPut("loan-quotes/{id}")]
-    public Task<IActionResult> ReplaceQuote(string id) => ChangeQuote(id, replacing: true);
-
-    [HttpPatch("loan-quotes/{id}")]
-    public Task<IActionResult> ChangeQuoteFields(string id) => ChangeQuote(id, replacing: false);
-
+    // DELETE /loan-quotes/{id} removes a quote. A successful delete has no body, so RequestId comes back in a header.
+        // DELETE /loan-quotes/{id} removes a quote. A successful delete has no body, so RequestId comes back in a header.
     [HttpDelete("loan-quotes/{id}")]
     public IActionResult DeleteQuote(string id)
     {
+        // A DELETE has no body, so the RequestId comes from the query string. It's optional.
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            // If the caller sent a RequestId, it must be text that isn't blank.
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        // Remove the quote. Remove returns false when the store didn't hold it.
         if (!QuoteStore.Remove(id))
         {
-            return Rejected(404, null, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
-        return StatusCode(204);
+        // A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+        if (requestId is not null)
+        {
+            Response.Headers["RequestId"] = requestId;
+        }
+        // Answer 204 No Content.
+        return NoContent();
     }
 
+    // POST /loan-quotes/{id}/acceptance accepts an open quote. The body is optional, and it can carry RequestId.
+        // POST /loan-quotes/{id}/acceptance accepts an open quote. The body is optional, and it can carry RequestId.
     [HttpPost("loan-quotes/{id}/acceptance")]
     public async Task<IActionResult> AcceptQuote(string id)
     {
-        var (_, requestId, error) = await ReadRequest();
-        if (error is not null)
+        // Read the body only when the request has one. An empty request has no RequestId.
+        string? requestId = null;
+        if (Request.ContentLength is > 0)
         {
-            return error;
+            var (_, rid, error) = await ReadRequest();
+            if (error is not null)
+            {
+                return error;
+            }
+            requestId = rid;
         }
-        if (QuoteStore.Find(id) is null)
+        // The quote must exist.
+        Quote? quote = QuoteStore.Find(id);
+        if (quote is null)
         {
-            return Rejected(404, requestId, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
-        if (QuoteStore.AcceptedAt(id) is not null)
+        // A quote can only be accepted once.
+        if (quote.Status == "Accepted")
         {
-            return Rejected(409, requestId, new List<string> { "The quote has already been accepted." });
+            return Rejected(409, requestId, new List<string> { "This quote has already been accepted." });
         }
-        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-        QuoteStore.Accept(id, stamp);
-        Response.Headers.Location = $"/loan-quotes/{id}/acceptance";
-        return StatusCode(201, new { RequestId = requestId, Success = true, Errors = new List<string>(), QuoteId = id, AcceptedAt = stamp });
-    }
-
-    [HttpGet("loan-quotes/{id}/acceptance")]
-    public IActionResult GetAcceptance(string id)
-    {
-        string? stamp = QuoteStore.AcceptedAt(id);
-        if (stamp is null)
-        {
-            return Rejected(404, null, new List<string> { "No quote has been accepted with that Id." });
-        }
-        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), QuoteId = id, AcceptedAt = stamp });
+        // Accept the quote, and answer 200 OK with the accepted quote.
+        return StatusCode(200, Answer(requestId, QuoteStore.Accept(id)));
     }
 }

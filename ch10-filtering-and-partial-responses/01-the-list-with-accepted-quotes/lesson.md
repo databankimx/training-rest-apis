@@ -2,59 +2,78 @@
 
 ~~~paths
 @all
-Before the list can be filtered, it needs something to filter. This step changes the starting data, and the list route stays as it was in Chapter 9.
+The list from the last chapter lets a caller sort and page through every quote in the store. It doesn't let the caller ask for only the quotes it cares about. A caller who wants the accepted quotes has to read every row and keep the ones whose `Status` is `Accepted`.
 
-Four of the generated quotes start as `Accepted`: quotes 5, 10, 15 and 20. Each one also has an acceptance on file, so a second accept on it answers `409 Conflict`, just as it would for a quote accepted through the API.
+This chapter starts the store with some accepted quotes, so there's something to filter. The seed file in this chapter marks every fifth quote as accepted, which makes five of the 25. The quotes you create in these lessons stay open until you accept them.
 
-The Chapter 7 quote is still `Open`, and it stays at the end of the list.
+The list already shows each quote's `Status`, so a caller can tell the accepted quotes apart. An accepted quote can't be accepted again. A second accept answers `409 Conflict`, as it did in the chapter on storing resources, and the quote keeps its status.
 
-The complete files for this step are in the Complete files lesson after this one.
+The complete files for this lesson are in the Complete files lesson after this one.
+
+@all
+## Try it
+
+Start the server from the runner for this lesson. If a server was already running from an earlier lesson, stop it first, so the server that answers is running this lesson's code.
+
+Count the accepted quotes in the list. The list holds 25 quotes, so one page of 100 holds all of them:
+
+```pwsh
+(curl.exe -s "http://localhost:5000/loan-quotes?pageSize=100" | ConvertFrom-Json).Quotes | Where-Object { $_.Status -eq "Accepted" } | Measure-Object | Select-Object -ExpandProperty Count
+```
+
+The answer is `5`. Next, accept one of the open quotes. This command finds the first open quote and accepts it:
+
+```pwsh
+$open = ((curl.exe -s "http://localhost:5000/loan-quotes?pageSize=100" | ConvertFrom-Json).Quotes | Where-Object { $_.Status -eq "Open" } | Select-Object -First 1).Id
+curl.exe -i -X POST "http://localhost:5000/loan-quotes/$open/acceptance"
+```
+
+The first line is `HTTP/1.1 200 OK`, and the body shows the quote with `Status` set to `Accepted`. Send the same accept again:
+
+```pwsh
+curl.exe -i -X POST "http://localhost:5000/loan-quotes/$open/acceptance"
+```
+
+The first line is `HTTP/1.1 409 Conflict`.
+
+## Check it automatically
+
+The check file has four tests.
+
+* The first checks that the list answers `200 OK` with a `Quotes` array.
+* The second checks that the list holds at least five accepted quotes.
+* The third checks that accepting a quote changes its `Status` to `Accepted` in the list.
+* The fourth checks that a second accept of the same quote answers `409 Conflict`.
+
+The checks add quotes when they need them, and they read the whole list through `Next`, so they don't depend on how many quotes the server starts with.
 
 @csharp
-The store records the accepted quotes with their status, and their acceptances are set up at the same time:
+Run the check from the solution folder in a second PowerShell 7 window:
 
-```csharp
-new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000005", new Quote("00000000-0000-4000-8000-000000000005", 15000m, 0.05m, 60, 283.07m, "Accepted")),
-...
-private static readonly ConcurrentDictionary<string, string> acceptances = new(new[]
-{
-    new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000005", "2026-11-30T15:00:00Z"),
-    ...
-});
+```pwsh
+dotnet test ReferenceServer.Tests
 ```
 
-* The `"Accepted"` at the end of each quote row is the status the list will filter on.
-* The acceptances dictionary holds the time each quote was accepted, so the server knows the quote can't be accepted again.
+Expect a line that starts with `Passed!` and says `Passed: 4`.
 
 @python
-The store sets the status and the acceptance records:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```python
-"00000000-0000-4000-8000-000000000005": {"Id": "00000000-0000-4000-8000-000000000005", ..., "Status": "Accepted"},
-...
-_acceptances: dict[str, str] = {
-    "00000000-0000-4000-8000-000000000005": "2026-11-30T15:00:00Z",
-    ...
-}
+```pwsh
+python -m pytest tests\test.py -v
 ```
 
-* The status is `Accepted` on each of the four quotes.
-* The acceptances dictionary holds the time each one was accepted.
+Expect a line that says `4 passed`.
 
 @javascript
-The store sets the status and the acceptance records:
+With the server running, run the check from the project folder in a second PowerShell 7 window:
 
-```javascript
-["00000000-0000-4000-8000-000000000005", { Id: "00000000-0000-4000-8000-000000000005", ..., Status: "Accepted" }],
-...
-const acceptances = new Map([
-  ["00000000-0000-4000-8000-000000000005", "2026-11-30T15:00:00Z"],
-  ...
-]);
+```pwsh
+node --test tests/test.js
 ```
 
-* The status is `Accepted` on each of the four quotes.
-* The map holds the time each one was accepted.
+Expect a line that says `# pass 4`.
 
-Send `GET /loan-quotes?pageSize=100`. You should see 25 quotes, and four of them are `Accepted`. Then restart the server, so the seed is back, and send a second accept for quote 5 to check that it answers `409 Conflict`.
 ~~~
+
+---

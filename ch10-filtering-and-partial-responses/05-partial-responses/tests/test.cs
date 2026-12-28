@@ -1,81 +1,326 @@
-// Automatic check for this step. The server must already be running on port 5000.
-using System.Linq;
-using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 
-namespace LoanCalculator.Ch10.Tests;
+namespace LoanCalculator.Ch07.Tests;
 
 [TestFixture]
-public class FilterTests
+public class QuoteTests
 {
     private static readonly HttpClient Client = new() { BaseAddress = new Uri("http://localhost:5000") };
-    private const string Seed = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    private const string CursorStart = "00000000-0000-0000-0000-000000000000";
 
-    private static string Id(int n) => $"00000000-0000-4000-8000-{n:D12}";
-
-    private static async Task<(int Status, JsonElement Answer, HttpResponseHeaders Headers)> Get(string path)
+    private static async Task<(int Status, string? Location, JsonElement Body)> Send(HttpMethod method, string path, string? json = null)
     {
-        var response = await Client.GetAsync(path);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return ((int)response.StatusCode, document.RootElement.Clone(), response.Headers);
+        var request = new HttpRequestMessage(method, path);
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+        var response = await Client.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        JsonElement body = text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+        return ((int)response.StatusCode, response.Headers.Location?.ToString(), body);
     }
 
-    private static async Task<int> Post(string path, string json)
+    private static async Task<string> CreateQuote()
     {
-        var response = await Client.PostAsync(path, new StringContent(json, Encoding.UTF8, "application/json"));
-        return (int)response.StatusCode;
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
     }
 
-    private static List<string> Ids(JsonElement answer) =>
-        answer.GetProperty("Quotes").EnumerateArray().Select(quote => quote.GetProperty("Id").GetString()!).ToList();
-
-    private static List<string> Errors(JsonElement answer) =>
-        answer.GetProperty("Errors").EnumerateArray().Select(error => error.GetString()!).ToList();
-
-    private static List<string> Keys(JsonElement quote) =>
-        quote.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal).ToList();
-
+    // Walk the whole list with the cursor, so the check doesn't depend on how many quotes exist.
+    private static async Task<List<JsonElement>> AllQuotes()
+    {
+        var quotes = new List<JsonElement>();
+        string? path = $"/loan-quotes?after={CursorStart}&pageSize=100";
+        while (path is not null)
+        {
+            var (_, _, body) = await Send(HttpMethod.Get, path);
+            quotes.AddRange(body.GetProperty("Quotes").EnumerateArray());
+            path = body.GetProperty("Next").ValueKind == JsonValueKind.Null ? null : body.GetProperty("Next").GetString();
+        }
+        return quotes;
+    }
 
     [Test]
-    public async Task Without_fields_every_field_comes_back()
+    public async Task The_list_answers_with_an_array_of_quotes()
     {
-        var (_, answer, _) = await Get("/loan-quotes");
-        var first = answer.GetProperty("Quotes")[0];
-        Assert.That(Keys(first), Is.EqualTo(new List<string> { "AnnualRate", "Amount", "Id", "MonthlyPayment", "Status", "TermMonths" }.OrderBy(name => name, StringComparer.Ordinal).ToList()));
-    }
-
-    [Test]
-    public async Task Fields_keep_only_the_named_fields_and_always_the_id()
-    {
-        var (status, answer, _) = await Get("/loan-quotes?fields=Amount,Status");
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
         Assert.That(status, Is.EqualTo(200));
-        Assert.That(Keys(answer.GetProperty("Quotes")[0]), Is.EqualTo(new List<string> { "Amount", "Id", "Status" }));
+        Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
     }
 
     [Test]
-    public async Task A_fields_list_with_only_status_still_has_the_id()
+    public async Task The_list_holds_the_accepted_quotes()
     {
-        var (_, answer, _) = await Get("/loan-quotes?fields=Status");
-        Assert.That(Keys(answer.GetProperty("Quotes")[0]), Is.EqualTo(new List<string> { "Id", "Status" }));
+        var accepted = (await AllQuotes()).Count(q => q.GetProperty("Status").GetString() == "Accepted");
+        Assert.That(accepted, Is.GreaterThanOrEqualTo(5));
     }
 
     [Test]
-    public async Task Fields_works_with_a_filter()
+    public async Task An_accepted_quote_shows_Accepted_in_the_list()
     {
-        var (_, answer, _) = await Get("/loan-quotes?Status=Accepted&fields=Amount");
-        var quotes = answer.GetProperty("Quotes").EnumerateArray().ToList();
-        Assert.That(quotes, Has.Count.EqualTo(4));
-        Assert.That(quotes.All(quote => Keys(quote).SequenceEqual(new List<string> { "Amount", "Id" })), Is.True);
+        string id = await CreateQuote();
+        var (acceptStatus, _, _) = await Send(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        Assert.That(acceptStatus, Is.EqualTo(200));
+        var listed = (await AllQuotes()).First(q => q.GetProperty("Id").GetString() == id);
+        Assert.That(listed.GetProperty("Status").GetString(), Is.EqualTo("Accepted"));
     }
 
     [Test]
-    public async Task An_unknown_field_name_answers_400()
+    public async Task A_second_accept_answers_409()
     {
-        var (status, answer, _) = await Get("/loan-quotes?fields=Color");
+        string id = await CreateQuote();
+        var (first, _, _) = await Send(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        Assert.That(first, Is.EqualTo(200));
+        var (second, _, _) = await Send(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        Assert.That(second, Is.EqualTo(409));
+    }
+
+    private const string StatusMessage = "Status must be Open or Accepted.";
+    private const string TermMessage = "TermMonths must be a whole number.";
+
+    private static async Task<string> CreateQuoteWithTerm(int term)
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", $$"""{"Amount":10000,"AnnualRate":0.06,"TermMonths":{{term}}}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
+    }
+
+    [Test]
+    public async Task Status_accepted_keeps_only_accepted_quotes()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Accepted&pageSize=100");
+        Assert.That(status, Is.EqualTo(200));
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.GreaterThanOrEqualTo(5));
+        Assert.That(quotes.All(q => q.GetProperty("Status").GetString() == "Accepted"), Is.True);
+    }
+
+    [Test]
+    public async Task Status_open_keeps_only_open_quotes()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Open&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(quotes.All(q => q.GetProperty("Status").GetString() == "Open"), Is.True);
+    }
+
+    [Test]
+    public async Task Term_filter_keeps_quotes_with_that_term()
+    {
+        string id = await CreateQuoteWithTerm(37);
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?TermMonths=37&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes.Select(q => q.GetProperty("Id").GetString()), Does.Contain(id));
+        Assert.That(quotes.All(q => q.GetProperty("TermMonths").GetInt32() == 37), Is.True);
+    }
+
+    [Test]
+    public async Task An_unknown_query_name_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Color=red");
         Assert.That(status, Is.EqualTo(400));
-        Assert.That(Errors(answer), Is.EqualTo(new List<string> { "fields has an unknown name: Color." }));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { "Color is not a query name the list takes." }));
+    }
+
+    [Test]
+    public async Task An_unknown_status_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Closed");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { StatusMessage }));
+    }
+
+    [Test]
+    public async Task A_term_that_is_not_a_number_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?TermMonths=abc");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { TermMessage }));
+    }
+
+    private const string AmountMinMessage = "AmountMin must be a number.";
+    private const string RangeMessage = "AmountMin can't be more than AmountMax.";
+
+    private static async Task<string> CreateQuoteWithAmount(string amount)
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", $$"""{"Amount":{{amount}},"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
+    }
+
+    [Test]
+    public async Task A_range_keeps_quotes_between_the_two_amounts()
+    {
+        string id = await CreateQuoteWithAmount("77777");
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=77000&AmountMax=78000&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes.Select(q => q.GetProperty("Id").GetString()), Does.Contain(id));
+        Assert.That(quotes.All(q => q.GetProperty("Amount").GetDecimal() is >= 77000m and <= 78000m), Is.True);
+    }
+
+    [Test]
+    public async Task The_range_includes_both_ends()
+    {
+        string id = await CreateQuoteWithAmount("77778");
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=77778&AmountMax=77778&pageSize=100");
+        Assert.That(body.GetProperty("Quotes").EnumerateArray().Select(q => q.GetProperty("Id").GetString()), Does.Contain(id));
+    }
+
+    [Test]
+    public async Task AmountMin_alone_keeps_quotes_at_or_above_it()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=290000&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(quotes.All(q => q.GetProperty("Amount").GetDecimal() >= 290000m), Is.True);
+    }
+
+    [Test]
+    public async Task AmountMax_alone_keeps_quotes_at_or_below_it()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMax=6000&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(quotes.All(q => q.GetProperty("Amount").GetDecimal() <= 6000m), Is.True);
+    }
+
+    [Test]
+    public async Task A_minimum_above_the_maximum_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=250000&AmountMax=100000");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { RangeMessage }));
+    }
+
+    [Test]
+    public async Task An_amount_that_is_not_a_number_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=abc");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { AmountMinMessage }));
+    }
+
+
+    // Follow Next from the first address until it ends, and return every quote seen and the TotalCount.
+    private static async Task<(List<JsonElement> Quotes, int Total)> WalkAll(string? path)
+    {
+        var quotes = new List<JsonElement>();
+        int total = -1;
+        while (path is not null)
+        {
+            var (_, _, body) = await Send(HttpMethod.Get, path);
+            if (total < 0)
+            {
+                total = body.GetProperty("TotalCount").GetInt32();
+            }
+            quotes.AddRange(body.GetProperty("Quotes").EnumerateArray());
+            path = body.GetProperty("Next").ValueKind == JsonValueKind.Null ? null : body.GetProperty("Next").GetString();
+        }
+        return (quotes, total);
+    }
+
+    [Test]
+    public async Task Next_keeps_the_filter()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Accepted&pageSize=2");
+        Assert.That(body.GetProperty("Next").GetString(), Is.EqualTo("/loan-quotes?Status=Accepted&page=2&pageSize=2"));
+    }
+
+    [Test]
+    public async Task Following_next_with_a_filter_visits_only_matches()
+    {
+        var (quotes, total) = await WalkAll("/loan-quotes?Status=Accepted&pageSize=2");
+        Assert.That(quotes.All(q => q.GetProperty("Status").GetString() == "Accepted"), Is.True);
+        Assert.That(quotes, Has.Count.EqualTo(total));
+        Assert.That(quotes.Select(q => q.GetProperty("Id").GetString()).Distinct().Count(), Is.EqualTo(total));
+    }
+
+    [Test]
+    public async Task A_page_holds_only_matching_quotes()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Open&pageSize=3");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.EqualTo(3));
+        Assert.That(quotes.All(q => q.GetProperty("Status").GetString() == "Open"), Is.True);
+    }
+
+    [Test]
+    public async Task Filter_sort_and_paging_work_together()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Open&sort=-Amount&pageSize=2");
+        var amounts = body.GetProperty("Quotes").EnumerateArray().Select(q => q.GetProperty("Amount").GetDecimal()).ToList();
+        Assert.That(amounts, Is.EqualTo(amounts.OrderByDescending(x => x).ToList()));
+        Assert.That(body.GetProperty("Next").GetString(), Is.EqualTo("/loan-quotes?Status=Open&sort=-Amount&page=2&pageSize=2"));
+    }
+
+    [Test]
+    public async Task A_cursor_keeps_the_filter()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, $"/loan-quotes?after={CursorStart}&Status=Accepted&pageSize=2");
+        Assert.That(body.GetProperty("Quotes").EnumerateArray().All(q => q.GetProperty("Status").GetString() == "Accepted"), Is.True);
+        Assert.That(body.GetProperty("Next").GetString()!.StartsWith("/loan-quotes?Status=Accepted&after="), Is.True);
+    }
+
+    [Test]
+    public async Task Every_filter_must_match()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Accepted&TermMonths=12&pageSize=100");
+        Assert.That(body.GetProperty("Quotes").EnumerateArray().All(q => q.GetProperty("Status").GetString() == "Accepted" && q.GetProperty("TermMonths").GetInt32() == 12), Is.True);
+    }
+
+    // The property names of one JSON object, sorted, so they can be compared.
+    private static List<string> PropertyNames(JsonElement element) =>
+        element.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+
+    [Test]
+    public async Task Fields_keeps_only_the_named_fields_and_id()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=Amount,Status&pageSize=5");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Is.Not.Empty);
+        Assert.That(quotes.All(q => PropertyNames(q).SequenceEqual(new[] { "Amount", "Id", "Status" })), Is.True);
+    }
+
+    [Test]
+    public async Task Fields_always_includes_id()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=Status&pageSize=5");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes.All(q => PropertyNames(q).SequenceEqual(new[] { "Id", "Status" })), Is.True);
+    }
+
+    [Test]
+    public async Task Without_fields_every_field_shows()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?pageSize=5");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes.All(q => PropertyNames(q).SequenceEqual(new[] { "Amount", "AnnualRate", "Id", "MonthlyPayment", "Status", "TermMonths" })), Is.True);
+    }
+
+    [Test]
+    public async Task Next_keeps_the_fields()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=Amount&pageSize=2");
+        Assert.That(body.GetProperty("Next").GetString(), Is.EqualTo("/loan-quotes?fields=Amount&page=2&pageSize=2"));
+    }
+
+    [Test]
+    public async Task An_unknown_field_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=Nickname");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { "Nickname is not a field a quote has." }));
+    }
+
+    [Test]
+    public async Task A_blank_fields_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { "fields must name at least one field." }));
     }
 }

@@ -2,7 +2,7 @@
   "title": "Combining Filters",
   "runtime": "none",
   "minutes": 20,
-  "objective": "Combine filters, see why filtering comes before paging, and keep the filters on the next page.",
+  "objective": "Combine filters with sorting and paging, and see that Next and the cursor keep every filter the caller sent.",
   "prerequisites": [
     "Range Filters"
   ],
@@ -14,7 +14,7 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/loan-quotes?Status=Open&page=2&pageSize=10"
+      "path": "/loan-quotes?Status=Open&sort=-Amount&pageSize=3"
     }
   }
 }

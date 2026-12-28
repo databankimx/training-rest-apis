@@ -1,50 +1,152 @@
-// Automatic check for this step. The server must already be running on port 5000.
+// Automatic checks for the loan quote stage. The server must already be running on port 5000.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const BASE = "http://localhost:5000";
-const SEED = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const CURSOR_START = "00000000-0000-0000-0000-000000000000";
 
-async function get(path) {
-  const response = await fetch(`${BASE}${path}`);
-  return { status: response.status, answer: await response.json(), headers: response.headers };
+async function call(method, path, body) {
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, answer: text ? JSON.parse(text) : null };
 }
 
-async function post(path, body) {
-  const response = await fetch(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  return response.status;
+async function createQuote(amount = 10000) {
+  const { status, answer } = await call("POST", "/loan-quotes", { RequestId: "123ABC", Amount: amount, AnnualRate: 0.06, TermMonths: 12 });
+  assert.equal(status, 201);
+  return answer.Id;
 }
 
-const ids = (answer) => answer.Quotes.map((quote) => quote.Id);
-const keys = (quote) => Object.keys(quote).sort();
+// Walk the whole list with the cursor, so the check doesn't depend on how many quotes exist.
+async function allQuotes() {
+  const quotes = [];
+  let path = `/loan-quotes?after=${CURSOR_START}&pageSize=100`;
+  while (path) {
+    const { answer } = await call("GET", path);
+    quotes.push(...answer.Quotes);
+    path = answer.Next;
+  }
+  return quotes;
+}
 
-
-test("a minimum amount keeps quotes at or above it", async () => {
-  const { status, answer } = await get("/loan-quotes?minAmount=60000");
+test("list answers with an array of quotes", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes");
   assert.equal(status, 200);
-  assert.deepEqual(ids(answer), [ID(23), ID(24)]);
+  assert.ok(Array.isArray(answer.Quotes));
 });
 
-test("a maximum amount keeps quotes at or below it", async () => {
-  const { answer } = await get("/loan-quotes?maxAmount=7500");
-  assert.deepEqual(ids(answer), [ID(1), ID(2)]);
+test("the list holds the accepted quotes", async () => {
+  const accepted = (await allQuotes()).filter((quote) => quote.Status === "Accepted");
+  assert.ok(accepted.length >= 5);
 });
 
-test("a minimum and maximum together keep the quotes between them", async () => {
-  const { answer } = await get("/loan-quotes?minAmount=20000&maxAmount=30000");
-  assert.deepEqual(ids(answer), range(7, 11).map(ID));
+test("an accepted quote shows Accepted in the list", async () => {
+  const id = await createQuote();
+  assert.equal((await call("POST", `/loan-quotes/${id}/acceptance`)).status, 200);
+  const listed = (await allQuotes()).find((quote) => quote.Id === id);
+  assert.equal(listed.Status, "Accepted");
+});
+
+test("a second accept answers 409", async () => {
+  const id = await createQuote();
+  assert.equal((await call("POST", `/loan-quotes/${id}/acceptance`)).status, 200);
+  assert.equal((await call("POST", `/loan-quotes/${id}/acceptance`)).status, 409);
+});
+
+const STATUS_MESSAGE = "Status must be Open or Accepted.";
+const TERM_MESSAGE = "TermMonths must be a whole number.";
+
+async function createQuoteWithTerm(term) {
+  const { status, answer } = await call("POST", "/loan-quotes", { Amount: 10000, AnnualRate: 0.06, TermMonths: term });
+  assert.equal(status, 201);
+  return answer.Id;
+}
+
+test("status accepted keeps only accepted quotes", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?Status=Accepted&pageSize=100");
+  assert.equal(status, 200);
+  assert.ok(answer.Quotes.length >= 5);
+  assert.ok(answer.Quotes.every((quote) => quote.Status === "Accepted"));
+});
+
+test("status open keeps only open quotes", async () => {
+  const { answer } = await call("GET", "/loan-quotes?Status=Open&pageSize=100");
+  assert.ok(answer.Quotes.length >= 1);
+  assert.ok(answer.Quotes.every((quote) => quote.Status === "Open"));
+});
+
+test("term filter keeps quotes with that term", async () => {
+  const id = await createQuoteWithTerm(37);
+  const { answer } = await call("GET", "/loan-quotes?TermMonths=37&pageSize=100");
+  assert.ok(answer.Quotes.some((quote) => quote.Id === id));
+  assert.ok(answer.Quotes.every((quote) => quote.TermMonths === 37));
+});
+
+test("an unknown query name answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?Color=red");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, ["Color is not a query name the list takes."]);
+});
+
+test("an unknown status answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?Status=Closed");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, [STATUS_MESSAGE]);
+});
+
+test("a term that is not a number answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?TermMonths=abc");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, [TERM_MESSAGE]);
+});
+
+const AMOUNT_MIN_MESSAGE_T = "AmountMin must be a number.";
+const AMOUNT_MAX_MESSAGE_T = "AmountMax must be a number.";
+const RANGE_MESSAGE_T = "AmountMin can't be more than AmountMax.";
+
+async function createQuoteWithAmount(amount) {
+  const { status, answer } = await call("POST", "/loan-quotes", { Amount: amount, AnnualRate: 0.06, TermMonths: 12 });
+  assert.equal(status, 201);
+  return answer.Id;
+}
+
+test("a range keeps quotes between the two amounts", async () => {
+  const id = await createQuoteWithAmount(77777);
+  const { answer } = await call("GET", "/loan-quotes?AmountMin=77000&AmountMax=78000&pageSize=100");
+  assert.ok(answer.Quotes.some((quote) => quote.Id === id));
+  assert.ok(answer.Quotes.every((quote) => quote.Amount >= 77000 && quote.Amount <= 78000));
+});
+
+test("the range includes both ends", async () => {
+  const id = await createQuoteWithAmount(77778);
+  const { answer } = await call("GET", "/loan-quotes?AmountMin=77778&AmountMax=77778&pageSize=100");
+  assert.ok(answer.Quotes.some((quote) => quote.Id === id));
+});
+
+test("AmountMin alone keeps quotes at or above it", async () => {
+  const { answer } = await call("GET", "/loan-quotes?AmountMin=290000&pageSize=100");
+  assert.ok(answer.Quotes.length >= 1);
+  assert.ok(answer.Quotes.every((quote) => quote.Amount >= 290000));
+});
+
+test("AmountMax alone keeps quotes at or below it", async () => {
+  const { answer } = await call("GET", "/loan-quotes?AmountMax=6000&pageSize=100");
+  assert.ok(answer.Quotes.length >= 1);
+  assert.ok(answer.Quotes.every((quote) => quote.Amount <= 6000));
 });
 
 test("a minimum above the maximum answers 400", async () => {
-  const { status, answer } = await get("/loan-quotes?minAmount=60000&maxAmount=5000");
+  const { status, answer } = await call("GET", "/loan-quotes?AmountMin=250000&AmountMax=100000");
   assert.equal(status, 400);
-  assert.deepEqual(answer.Errors, ["minAmount can't be more than maxAmount."]);
+  assert.deepEqual(answer.Errors, [RANGE_MESSAGE_T]);
 });
 
-test("a range value that is not a number answers 400", async () => {
-  const { status, answer } = await get("/loan-quotes?minAmount=abc");
+test("an amount that is not a number answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?AmountMin=abc");
   assert.equal(status, 400);
-  assert.deepEqual(answer.Errors, ["minAmount must be a number."]);
+  assert.deepEqual(answer.Errors, [AMOUNT_MIN_MESSAGE_T]);
 });

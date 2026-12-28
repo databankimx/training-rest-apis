@@ -1,8 +1,8 @@
 {
   "title": "Summary: Caching and Conditional Requests",
   "runtime": "none",
-  "minutes": 10,
-  "objective": "Recall how Cache-Control, ETags, 304 and 412 work together, and the order of checks on an accept.",
+  "minutes": 15,
+  "objective": "Recall the cache headers, the ETag rules, and what a real server would change.",
   "prerequisites": [
     "Homework: Caching and Conditional Requests"
   ]

@@ -1,45 +1,61 @@
-# Automatic check for this step. The server must already be running on port 5000.
+# Automatic checks for the loan quote stage. The server must already be running on port 5000.
 import json
 import urllib.error
 import urllib.request
 
 BASE = "http://localhost:5000"
-SEED = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+CURSOR_START = "00000000-0000-0000-0000-000000000000"
 
 
-def ID(n):
-    return f"00000000-0000-4000-8000-{n:012d}"
-
-
-def get(path):
-    try:
-        with urllib.request.urlopen(f"{BASE}{path}", timeout=5) as response:
-            return response.status, json.loads(response.read().decode("utf-8")), response.headers
-    except urllib.error.HTTPError as error:
-        return error.code, json.loads(error.read().decode("utf-8")), error.headers
-
-
-def post(path, body):
-    data = json.dumps(body).encode("utf-8")
-    request = urllib.request.Request(f"{BASE}{path}", data=data, headers={"Content-Type": "application/json"}, method="POST")
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(f"{BASE}{path}", data=data, headers={"Content-Type": "application/json"}, method=method)
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            return response.status
+            status, text = response.status, response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
-        return error.code
+        status, text = error.code, error.read().decode("utf-8")
+    return status, (json.loads(text) if text else None)
 
 
-def ids(answer):
-    return [quote["Id"] for quote in answer["Quotes"]]
+def create_quote(amount=10000):
+    status, answer = call("POST", "/loan-quotes", {"RequestId": "123ABC", "Amount": amount, "AnnualRate": 0.06, "TermMonths": 12})
+    assert status == 201
+    return answer["Id"]
 
 
-def test_the_list_holds_all_the_quotes_and_four_are_accepted():
-    status, answer, _ = get("/loan-quotes?pageSize=100")
+def all_quotes():
+    """Walk the whole list with the cursor, so the check doesn't depend on how many quotes exist."""
+    quotes = []
+    path = f"/loan-quotes?after={CURSOR_START}&pageSize=100"
+    while path:
+        _, answer = call("GET", path)
+        quotes += answer["Quotes"]
+        path = answer["Next"]
+    return quotes
+
+
+def test_the_list_answers_with_an_array_of_quotes():
+    status, answer = call("GET", "/loan-quotes")
     assert status == 200
-    assert len(answer["Quotes"]) == 25
-    accepted = [quote["Id"] for quote in answer["Quotes"] if quote["Status"] == "Accepted"]
-    assert accepted == [ID(5), ID(10), ID(15), ID(20)]
+    assert isinstance(answer["Quotes"], list)
 
 
-def test_a_seeded_accepted_quote_answers_409_on_a_second_accept():
-    assert post(f"/loan-quotes/{ID(5)}/acceptance", {"RequestId": "x"}) == 409
+def test_the_list_holds_the_accepted_quotes():
+    accepted = [quote for quote in all_quotes() if quote["Status"] == "Accepted"]
+    assert len(accepted) >= 5
+
+
+def test_an_accepted_quote_shows_accepted_in_the_list():
+    quote_id = create_quote()
+    status, _ = call("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 200
+    listed = next(quote for quote in all_quotes() if quote["Id"] == quote_id)
+    assert listed["Status"] == "Accepted"
+
+
+def test_a_second_accept_answers_409():
+    quote_id = create_quote()
+    assert call("POST", f"/loan-quotes/{quote_id}/acceptance")[0] == 200
+    status, _ = call("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 409

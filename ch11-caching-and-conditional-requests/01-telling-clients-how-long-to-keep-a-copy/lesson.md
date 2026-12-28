@@ -2,51 +2,100 @@
 
 ~~~paths
 @all
-The simplest cache rule is one line in the answer: `Cache-Control: max-age=60`. It tells the client it may use its copy for up to 60 seconds without asking the server again.
+A client that reads the same quote every minute gets the whole quote every minute. Most of the time nothing has changed, so most of those answers repeat what the client already has.
 
-Sixty seconds is a choice, not a law. A quote's terms rarely change, so a short wait saves requests without letting a copy go stale for long. Each server sets the number in one place, so it's easy to find and change.
+The `Cache-Control` header is how the server says how long a copy stays good. `Cache-Control: max-age=60` means "you may keep this answer for 60 seconds, and you needn't ask again until then."
 
-Nothing about the data changes in this step. The answers hold the same quotes as before. Only the headers are new.
+Sixty seconds is a choice, not a rule. A quote's terms rarely change, so a short wait saves requests without leaving a copy stale for long. Each server keeps the number in one place, so it's easy to find and change.
 
-The complete files for this step are in the Complete files lesson after this one.
+Nothing about the quotes changes in this lesson. The answers hold the same data as before. Only the headers are new.
+
+The complete files for this lesson are in the Complete files lesson after this one.
 
 @csharp
-The quote route sets the header before it returns the quote:
+The quote route and the list route each set the header before they answer:
 
 ```csharp
 Response.Headers["Cache-Control"] = "max-age=60";
-return StatusCode(200, Answer(null, quote));
 ```
 
-* `Response.Headers` holds the headers the server sends with the answer.
-* The list route sets the same header at the top of its method, so every list answer carries it.
+* `Response.Headers` holds the headers the server sends with an answer.
+* The header is set at the top of the list route, so every answer from that route carries it.
 
 @python
-The quote route passes the header to the answer:
+The quote route passes the header to its answer. The list route passes the same header in both of its answers:
 
 ```python
-return JSONResponse(envelope(None, **quote), headers={"Cache-Control": "max-age=60"})
+CACHE_HEADERS = {"Cache-Control": "max-age=60"}
+return JSONResponse(envelope(request_id, **quote), headers=CACHE_HEADERS)
 ```
 
-* `headers` is a dictionary of response headers.
-* The list route builds its headers the same way, and adds `Link` only when there's a next page:
-
-```python
-headers = {"Cache-Control": "max-age=60"}
-if next_link:
-    headers["Link"] = f'<{next_link}>; rel="next"'
-```
+* `headers` is a dictionary of extra headers for the answer.
+* The dictionary is defined once, near the top of the file, so the number is in one place.
 
 @javascript
-The quote route sets the header before it sends the quote:
+Both routes set the header before they answer:
 
 ```javascript
-res.set("Cache-Control", "max-age=60");
-res.json(answer(null, quote));
+const CACHE_HEADERS = { "Cache-Control": "max-age=60" };
+res.set(CACHE_HEADERS);
 ```
 
-* `res.set` adds a header to the answer.
-* The list route sets the header first, so every answer from that route carries it.
+* `res.set` adds headers to the answer.
+* The constant sits near the top of the file, so the number is in one place.
 
-Send `GET /loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7`. The dialog shows `cache-control: max-age=60` under the status line. The body is the same quote as before.
 ~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. If a server was already running from an earlier lesson, stop it first, so the server that answers is running this lesson's code.
+
+Ask for one quote, and show the headers as well as the body. Look for a `Cache-Control` line that says `max-age=60`. Some servers print the header name in lowercase, so the letters may differ:
+
+```pwsh
+curl.exe -i "http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+```
+
+The body is the same quote as before. Only the headers are new.
+
+## Check it automatically
+
+The check file has thirty tests. Two are new.
+
+* The twenty-ninth checks that a quote answer says `max-age=60`.
+* The thirtieth checks that a list answer says `max-age=60`.
+
+The other twenty-eight are the checks from Partial Responses. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 30`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `30 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 30`.
+
+~~~
+
+---

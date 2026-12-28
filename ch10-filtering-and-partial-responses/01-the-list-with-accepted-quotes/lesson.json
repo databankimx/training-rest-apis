@@ -1,8 +1,8 @@
 {
   "title": "The List with Accepted Quotes",
   "runtime": "none",
-  "minutes": 10,
-  "objective": "See the four accepted quotes in the list, and check that a second accept on one answers 409.",
+  "minutes": 15,
+  "objective": "See the accepted quotes in the list, see how a quote's Status shows in it, and check that a second accept on one answers 409.",
   "prerequisites": [
     "Summary: Paging"
   ],
@@ -14,7 +14,7 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/loan-quotes?pageSize=100"
+      "path": "/loan-quotes?pageSize=10"
     }
   }
 }

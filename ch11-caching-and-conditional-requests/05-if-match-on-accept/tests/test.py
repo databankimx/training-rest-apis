@@ -1,73 +1,363 @@
-# Automatic check for this step. The server must already be running on port 5000.
+# Automatic checks for the loan quote stage. The server must already be running on port 5000.
 import json
+import re
 import urllib.error
 import urllib.request
 
 BASE = "http://localhost:5000"
-SEED = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+CURSOR_START = "00000000-0000-0000-0000-000000000000"
 
 
-def send(method, path, body=None, headers=None):
+def call(method, path, body=None):
     data = None if body is None else json.dumps(body).encode("utf-8")
-    all_headers = {"Content-Type": "application/json"} if body is not None else {}
-    all_headers.update(headers or {})
-    request = urllib.request.Request(f"{BASE}{path}", data=data, headers=all_headers, method=method)
+    request = urllib.request.Request(f"{BASE}{path}", data=data, headers={"Content-Type": "application/json"}, method=method)
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            text = response.read().decode("utf-8")
-            return response.status, (json.loads(text) if text else None), response.headers
+            status, text = response.status, response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
-        text = error.read().decode("utf-8")
-        return error.code, (json.loads(text) if text else None), error.headers
+        status, text = error.code, error.read().decode("utf-8")
+    return status, (json.loads(text) if text else None)
 
 
-def make_quote():
-    status, answer, _ = send("POST", "/loan-quotes", {"RequestId": "test", "Amount": 5000, "AnnualRate": 0.04, "TermMonths": 12})
+def create_quote(amount=10000):
+    status, answer = call("POST", "/loan-quotes", {"RequestId": "123ABC", "Amount": amount, "AnnualRate": 0.06, "TermMonths": 12})
     assert status == 201
     return answer["Id"]
 
 
-def accept(quote_id, if_match=None):
-    headers = {"If-Match": if_match} if if_match is not None else None
-    return send("POST", f"/loan-quotes/{quote_id}/acceptance", {"RequestId": "accept"}, headers)
+def all_quotes():
+    """Walk the whole list with the cursor, so the check doesn't depend on how many quotes exist."""
+    quotes = []
+    path = f"/loan-quotes?after={CURSOR_START}&pageSize=100"
+    while path:
+        _, answer = call("GET", path)
+        quotes += answer["Quotes"]
+        path = answer["Next"]
+    return quotes
 
 
-def etag_of(path):
-    status, answer, headers = send("GET", path)
-    return headers["ETag"]
+def test_the_list_answers_with_an_array_of_quotes():
+    status, answer = call("GET", "/loan-quotes")
+    assert status == 200
+    assert isinstance(answer["Quotes"], list)
 
 
-def test_accept_with_the_current_etag_works():
-    quote_id = make_quote()
-    status, _, _ = accept(quote_id, etag_of(f"/loan-quotes/{quote_id}"))
-    assert status == 201
+def test_the_list_holds_the_accepted_quotes():
+    accepted = [quote for quote in all_quotes() if quote["Status"] == "Accepted"]
+    assert len(accepted) >= 5
 
 
-def test_accept_with_a_stale_etag_gets_412_and_the_quote_stays_accepted():
-    quote_id = make_quote()
-    tag = etag_of(f"/loan-quotes/{quote_id}")
-    accept(quote_id)
-    status, answer, _ = accept(quote_id, tag)
-    assert status == 412
-    assert answer["Errors"] == ["The quote has changed since you last read it."]
+def test_an_accepted_quote_shows_accepted_in_the_list():
+    quote_id = create_quote()
+    status, _ = call("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 200
+    listed = next(quote for quote in all_quotes() if quote["Id"] == quote_id)
+    assert listed["Status"] == "Accepted"
 
 
-def test_accept_with_a_wrong_etag_leaves_an_open_quote_open():
-    quote_id = make_quote()
-    status, _, _ = accept(quote_id, '"not-this-one"')
-    assert status == 412
-    _, answer, _ = send("GET", f"/loan-quotes/{quote_id}")
-    assert answer["Status"] == "Open"
-
-
-def test_accept_without_if_match_still_works():
-    quote_id = make_quote()
-    status, _, _ = accept(quote_id)
-    assert status == 201
-
-
-def test_a_second_accept_without_if_match_is_409():
-    quote_id = make_quote()
-    accept(quote_id)
-    status, _, _ = accept(quote_id)
+def test_a_second_accept_answers_409():
+    quote_id = create_quote()
+    assert call("POST", f"/loan-quotes/{quote_id}/acceptance")[0] == 200
+    status, _ = call("POST", f"/loan-quotes/{quote_id}/acceptance")
     assert status == 409
+
+
+STATUS_MESSAGE = "Status must be Open or Accepted."
+TERM_MESSAGE = "TermMonths must be a whole number."
+
+
+def create_quote_with_term(term):
+    status, answer = call("POST", "/loan-quotes", {"Amount": 10000, "AnnualRate": 0.06, "TermMonths": term})
+    assert status == 201
+    return answer["Id"]
+
+
+def test_status_accepted_keeps_only_accepted_quotes():
+    status, answer = call("GET", "/loan-quotes?Status=Accepted&pageSize=100")
+    assert status == 200
+    assert len(answer["Quotes"]) >= 5
+    assert all(quote["Status"] == "Accepted" for quote in answer["Quotes"])
+
+
+def test_status_open_keeps_only_open_quotes():
+    _, answer = call("GET", "/loan-quotes?Status=Open&pageSize=100")
+    assert len(answer["Quotes"]) >= 1
+    assert all(quote["Status"] == "Open" for quote in answer["Quotes"])
+
+
+def test_term_filter_keeps_quotes_with_that_term():
+    quote_id = create_quote_with_term(37)
+    _, answer = call("GET", "/loan-quotes?TermMonths=37&pageSize=100")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+    assert all(quote["TermMonths"] == 37 for quote in answer["Quotes"])
+
+
+def test_an_unknown_query_name_answers_400():
+    status, answer = call("GET", "/loan-quotes?Color=red")
+    assert status == 400
+    assert answer["Errors"] == ["Color is not a query name the list takes."]
+
+
+def test_an_unknown_status_answers_400():
+    status, answer = call("GET", "/loan-quotes?Status=Closed")
+    assert status == 400
+    assert answer["Errors"] == [STATUS_MESSAGE]
+
+
+def test_a_term_that_is_not_a_number_answers_400():
+    status, answer = call("GET", "/loan-quotes?TermMonths=abc")
+    assert status == 400
+    assert answer["Errors"] == [TERM_MESSAGE]
+
+
+AMOUNT_MIN_MESSAGE = "AmountMin must be a number."
+AMOUNT_MAX_MESSAGE = "AmountMax must be a number."
+RANGE_MESSAGE = "AmountMin can't be more than AmountMax."
+
+
+def create_quote_with_amount(amount):
+    status, answer = call("POST", "/loan-quotes", {"Amount": amount, "AnnualRate": 0.06, "TermMonths": 12})
+    assert status == 201
+    return answer["Id"]
+
+
+def test_a_range_keeps_quotes_between_the_two_amounts():
+    quote_id = create_quote_with_amount(77777)
+    _, answer = call("GET", "/loan-quotes?AmountMin=77000&AmountMax=78000&pageSize=100")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+    assert all(77000 <= quote["Amount"] <= 78000 for quote in answer["Quotes"])
+
+
+def test_the_range_includes_both_ends():
+    quote_id = create_quote_with_amount(77778)
+    _, answer = call("GET", "/loan-quotes?AmountMin=77778&AmountMax=77778&pageSize=100")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+
+
+def test_amount_min_alone_keeps_quotes_at_or_above_it():
+    _, answer = call("GET", "/loan-quotes?AmountMin=290000&pageSize=100")
+    assert len(answer["Quotes"]) >= 1
+    assert all(quote["Amount"] >= 290000 for quote in answer["Quotes"])
+
+
+def test_amount_max_alone_keeps_quotes_at_or_below_it():
+    _, answer = call("GET", "/loan-quotes?AmountMax=6000&pageSize=100")
+    assert len(answer["Quotes"]) >= 1
+    assert all(quote["Amount"] <= 6000 for quote in answer["Quotes"])
+
+
+def test_a_minimum_above_the_maximum_answers_400():
+    status, answer = call("GET", "/loan-quotes?AmountMin=250000&AmountMax=100000")
+    assert status == 400
+    assert answer["Errors"] == [RANGE_MESSAGE]
+
+
+def test_an_amount_that_is_not_a_number_answers_400():
+    status, answer = call("GET", "/loan-quotes?AmountMin=abc")
+    assert status == 400
+    assert answer["Errors"] == [AMOUNT_MIN_MESSAGE]
+
+
+def walk_all(path):
+    """Follow Next from the first address until it ends, and return every quote seen and the TotalCount."""
+    quotes, total = [], None
+    while path:
+        _, answer = call("GET", path)
+        if total is None:
+            total = answer["TotalCount"]
+        quotes += answer["Quotes"]
+        path = answer["Next"]
+    return quotes, total
+
+
+def test_next_keeps_the_filter():
+    _, answer = call("GET", "/loan-quotes?Status=Accepted&pageSize=2")
+    assert answer["Next"] == "/loan-quotes?Status=Accepted&page=2&pageSize=2"
+
+
+def test_following_next_with_a_filter_visits_only_matches():
+    quotes, total = walk_all("/loan-quotes?Status=Accepted&pageSize=2")
+    assert all(quote["Status"] == "Accepted" for quote in quotes)
+    assert len(quotes) == total
+    assert len({quote["Id"] for quote in quotes}) == total
+
+
+def test_a_page_holds_only_matching_quotes():
+    _, answer = call("GET", "/loan-quotes?Status=Open&pageSize=3")
+    assert len(answer["Quotes"]) == 3
+    assert all(quote["Status"] == "Open" for quote in answer["Quotes"])
+
+
+def test_filter_sort_and_paging_work_together():
+    _, answer = call("GET", "/loan-quotes?Status=Open&sort=-Amount&pageSize=2")
+    amounts = [quote["Amount"] for quote in answer["Quotes"]]
+    assert all(quote["Status"] == "Open" for quote in answer["Quotes"])
+    assert amounts == sorted(amounts, reverse=True)
+    assert answer["Next"] == "/loan-quotes?Status=Open&sort=-Amount&page=2&pageSize=2"
+
+
+def test_a_cursor_keeps_the_filter():
+    _, answer = call("GET", f"/loan-quotes?after={CURSOR_START}&Status=Accepted&pageSize=2")
+    assert all(quote["Status"] == "Accepted" for quote in answer["Quotes"])
+    assert answer["Next"].startswith("/loan-quotes?Status=Accepted&after=")
+
+
+def test_every_filter_must_match():
+    _, answer = call("GET", "/loan-quotes?Status=Accepted&TermMonths=12&pageSize=100")
+    assert all(quote["Status"] == "Accepted" and quote["TermMonths"] == 12 for quote in answer["Quotes"])
+
+
+def test_fields_keeps_only_the_named_fields_and_id():
+    _, answer = call("GET", "/loan-quotes?fields=Amount,Status&pageSize=5")
+    assert answer["Quotes"]
+    assert all(set(quote) == {"Id", "Amount", "Status"} for quote in answer["Quotes"])
+
+
+def test_fields_always_includes_id():
+    _, answer = call("GET", "/loan-quotes?fields=Status&pageSize=5")
+    assert all(set(quote) == {"Id", "Status"} for quote in answer["Quotes"])
+
+
+def test_without_fields_every_field_shows():
+    _, answer = call("GET", "/loan-quotes?pageSize=5")
+    assert all(set(quote) == {"Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status"} for quote in answer["Quotes"])
+
+
+def test_next_keeps_the_fields():
+    _, answer = call("GET", "/loan-quotes?fields=Amount&pageSize=2")
+    assert answer["Next"] == "/loan-quotes?fields=Amount&page=2&pageSize=2"
+
+
+def test_an_unknown_field_answers_400():
+    status, answer = call("GET", "/loan-quotes?fields=Nickname")
+    assert status == 400
+    assert answer["Errors"] == ["Nickname is not a field a quote has."]
+
+
+def test_a_blank_fields_answers_400():
+    status, answer = call("GET", "/loan-quotes?fields=")
+    assert status == 400
+    assert answer["Errors"] == ["fields must name at least one field."]
+
+
+def raw(method, path, headers=None):
+    """Send one request and return (status, headers, body text). Error statuses don't raise."""
+    request = urllib.request.Request(f"{BASE}{path}", headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.headers, response.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, error.read().decode("utf-8")
+
+
+def make_quote(amount=10000):
+    """Create an open quote and return its Id, so a test doesn't depend on the seed data."""
+    _, answer = call("POST", "/loan-quotes", {"Amount": amount, "AnnualRate": 0.06, "TermMonths": 12})
+    return answer["Id"]
+
+
+def test_a_quote_answer_says_how_long_to_keep_it():
+    status, headers, _ = raw("GET", f"/loan-quotes/{make_quote()}")
+    assert status == 200
+    assert headers["Cache-Control"] == "max-age=60"
+
+
+def test_a_list_answer_says_how_long_to_keep_it():
+    status, headers, _ = raw("GET", "/loan-quotes?pageSize=5")
+    assert status == 200
+    assert headers["Cache-Control"] == "max-age=60"
+
+
+def test_a_quote_has_an_etag_in_quotation_marks():
+    status, headers, _ = raw("GET", f"/loan-quotes/{make_quote()}")
+    assert status == 200
+    assert re.fullmatch(r'"[0-9a-f]{16}"', headers["ETag"])
+
+
+def test_the_same_quote_gives_the_same_etag_twice():
+    quote_id = make_quote()
+    _, first, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    _, second, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    assert first["ETag"] == second["ETag"]
+
+
+def test_an_etag_changes_when_the_quote_changes():
+    quote_id = make_quote()
+    _, before, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    call("PUT", f"/loan-quotes/{quote_id}", {"Amount": 20000, "AnnualRate": 0.06, "TermMonths": 12})
+    _, after, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    assert before["ETag"] != after["ETag"]
+
+
+def test_a_matching_etag_gets_304_with_no_body():
+    quote_id = make_quote()
+    _, headers, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    status, _, body = raw("GET", f"/loan-quotes/{quote_id}", {"If-None-Match": headers["ETag"]})
+    assert status == 304
+    assert body == ""
+
+
+def test_an_old_etag_after_a_change_gets_the_whole_quote():
+    quote_id = make_quote()
+    _, before, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    call("PUT", f"/loan-quotes/{quote_id}", {"Amount": 20000, "AnnualRate": 0.06, "TermMonths": 12})
+    status, _, body = raw("GET", f"/loan-quotes/{quote_id}", {"If-None-Match": before["ETag"]})
+    assert status == 200
+    assert json.loads(body)["Id"] == quote_id
+
+
+def test_no_if_none_match_gets_the_whole_quote():
+    quote_id = make_quote()
+    status, _, body = raw("GET", f"/loan-quotes/{quote_id}")
+    assert status == 200
+    assert json.loads(body)["Id"] == quote_id
+
+
+def test_a_list_has_an_etag_of_its_own():
+    status, headers, _ = raw("GET", "/loan-quotes?pageSize=5")
+    assert status == 200
+    assert re.fullmatch(r'"[0-9a-f]{16}"', headers["ETag"])
+
+
+def test_a_matching_list_etag_gets_304_with_no_body():
+    _, headers, _ = raw("GET", "/loan-quotes?pageSize=5")
+    status, _, body = raw("GET", "/loan-quotes?pageSize=5", {"If-None-Match": headers["ETag"]})
+    assert status == 304
+    assert body == ""
+
+
+def test_a_list_etag_changes_when_the_list_changes():
+    _, before, _ = raw("GET", "/loan-quotes?pageSize=5")
+    make_quote()
+    _, after, _ = raw("GET", "/loan-quotes?pageSize=5")
+    assert before["ETag"] != after["ETag"]
+
+
+def test_an_accept_with_the_current_etag_succeeds():
+    quote_id = make_quote()
+    _, headers, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    status, _, _ = raw("POST", f"/loan-quotes/{quote_id}/acceptance", {"If-Match": headers["ETag"]})
+    assert status == 200
+
+
+def test_a_stale_etag_gets_412_not_409():
+    quote_id = make_quote()
+    _, before, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    raw("POST", f"/loan-quotes/{quote_id}/acceptance")
+    status, _, body = raw("POST", f"/loan-quotes/{quote_id}/acceptance", {"If-Match": before["ETag"]})
+    assert status == 412
+    assert json.loads(body)["Errors"] == ["The quote has changed since you last read it."]
+
+
+def test_a_second_accept_without_an_etag_still_gets_409():
+    quote_id = make_quote()
+    raw("POST", f"/loan-quotes/{quote_id}/acceptance")
+    status, _, _ = raw("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 409
+
+
+def test_an_accept_answer_says_no_cache():
+    quote_id = make_quote()
+    status, headers, _ = raw("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 200
+    assert headers["Cache-Control"] == "no-cache"

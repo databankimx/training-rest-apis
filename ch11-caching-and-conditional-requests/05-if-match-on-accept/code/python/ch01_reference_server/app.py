@@ -4,11 +4,14 @@ Start it from your project folder with `python -m ch01_reference_server.app`.
 It listens on http://localhost:5000.
 """
 import hashlib
+import math
+from urllib.parse import urlencode
 import json
 from datetime import datetime, timezone
 
 import uvicorn
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
+from fastapi import Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from loancalculator.payment import monthly_payment
 from loancalculator.validation import validate_terms
@@ -16,6 +19,25 @@ from ch01_reference_server import store
 
 # Without this setting, GET /test/ would redirect to /test. With it, a missing value gets a 404.
 app = FastAPI(title="Loan Calculator", version="1.0", redirect_slashes=False)
+
+# How long a client may keep a copy of an answer. Each route passes this to its answer.
+CACHE_HEADERS = {"Cache-Control": "max-age=60"}
+
+
+def quote_etag(quote: dict) -> str:
+    """A fingerprint of the quote's fields. It changes when any field changes."""
+    text = "|".join([quote["Id"], f"{quote['Amount']:.2f}", f"{quote['AnnualRate']:.4f}", str(quote["TermMonths"]), f"{quote['MonthlyPayment']:.2f}", quote["Status"]])
+    return '"' + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] + '"'
+
+
+def cached_answer(request: Request, payload: dict) -> Response:
+    """Answer a list with an ETag of its own. A matching If-None-Match gets 304 with no body."""
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    tag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+    headers = {**CACHE_HEADERS, "ETag": tag}
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
 
 
 def is_json(request: Request) -> bool:
@@ -94,23 +116,48 @@ async def calculate_payment(request: Request):
         return rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
     errors = check_terms_present(body)
     if not errors:
         errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
         return rejected(400, request_id, errors)
     payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    return JSONResponse({**envelope(request_id), "MonthlyPayment": float(payment)})
 
 
 # The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
 
 def envelope(request_id, **data) -> dict:
-    """The response base comes first, then the answer's own data."""
-    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
+
+
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def read_query_request_id(request: Request, errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, with the same rule."""
+    if "RequestId" not in request.query_params:
+        return None
+    value = request.query_params["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
 
 
 def check_terms(body: dict, required: bool) -> list:
@@ -130,7 +177,7 @@ def check_terms(body: dict, required: bool) -> list:
 
 
 async def read_body(request: Request):
-    """Reads a JSON object with a RequestId. Returns (body, None), or (None, the error answer)."""
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
     if not is_json(request):
         return None, unsupported_type()
     try:
@@ -139,252 +186,263 @@ async def read_body(request: Request):
         return None, rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return None, rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return None, rejected(400, None, ["RequestId is required."])
     return body, None
 
 
-from urllib.parse import urlencode
-
-SORTABLE = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment"]
-SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths or MonthlyPayment, with a - in front to reverse the order."
-DEFAULT_PAGE_SIZE = 10
-MAX_PAGE_SIZE = 100
-
-ALLOWED_QUERY = {"page", "pageSize", "sort", "after", "fields", "Status", "TermMonths", "minAmount", "maxAmount", "minMonthlyPayment", "maxMonthlyPayment"}
-
-
-def parse_positive(text, name, default, maximum=None):
-    # Returns the number and any errors. An empty value means the default.
-    if text is None or text == "":
-        return default, []
-    if not text.isdigit() or int(text) < 1:
-        return None, [f"{name} must be a whole number of 1 or more."]
-    value = int(text)
-    if maximum is not None and value > maximum:
-        return None, [f"{name} must be {maximum} or less."]
-    return value, []
-
-
-def sort_quotes(quotes, text):
-    # Returns the quotes in the order asked for, or None when the field isn't one we can sort by.
-    # Sorting by Id first means quotes with the same value keep their Id order.
-    if not text:
-        return quotes
-    descending = text.startswith("-")
-    field = text[1:] if descending else text
-    if field not in SORTABLE:
-        return None
-    by_id = sorted(quotes, key=lambda quote: quote["Id"])
-    return sorted(by_id, key=lambda quote: quote[field], reverse=descending)
-
-
-def parse_number(text, name, errors):
-    try:
-        return float(text)
-    except ValueError:
-        errors.append(f"{name} must be a number.")
-        return None
-
-
-def range_filter(quotes, query, field, low_name, high_name, errors):
-    low = query.get(low_name)
-    high = query.get(high_name)
-    low_value = parse_number(low, low_name, errors) if low is not None else None
-    high_value = parse_number(high, high_name, errors) if high is not None else None
-    if low_value is not None and high_value is not None and low_value > high_value:
-        errors.append(f"{low_name} can't be more than {high_name}.")
-    if low_value is not None:
-        quotes = [quote for quote in quotes if quote[field] >= low_value]
-    if high_value is not None:
-        quotes = [quote for quote in quotes if quote[field] <= high_value]
-    return quotes
-
-
-def filter_quotes(quotes, query):
-    # Each filter keeps only the quotes that match it. A filter with a value that breaks its rule adds an error.
+@app.post("/loan-quotes")
+async def create_quote(request: Request):
+    # Read the body. This returns an error answer when the content type or the JSON is wrong.
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    # Check the optional RequestId. If it's present, it must be text that isn't blank.
     errors = []
-    status = query.get("Status")
-    if status is not None:
-        quotes = [quote for quote in quotes if quote["Status"] == status]
-    term = query.get("TermMonths")
-    if term is not None:
-        if term.isdigit():
-            quotes = [quote for quote in quotes if quote["TermMonths"] == int(term)]
-        else:
-            errors.append("TermMonths must be a whole number.")
-    quotes = range_filter(quotes, query, "Amount", "minAmount", "maxAmount", errors)
-    quotes = range_filter(quotes, query, "MonthlyPayment", "minMonthlyPayment", "maxMonthlyPayment", errors)
-    return quotes, errors
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Check that each term is present and is a number.
+    errors = check_terms(body, required=True)
+    # Check the rules for the terms. Skip them when a term is missing or isn't a number.
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    # Work out the payment, then store the new quote. Its status starts as Open.
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
+    # Answer 201 Created, and point the Location header at the new quote.
+    return JSONResponse(envelope(request_id, **quote), status_code=201, headers={"Location": f"/loan-quotes/{quote['Id']}"})
 
 
-def next_page_link(query, page):
-    # The next page keeps every other query value the caller sent, and sets page last.
-    pairs = [(name, value) for name, value in query.multi_items() if name != "page"]
-    pairs.append(("page", str(page)))
-    return "/loan-quotes?" + urlencode(pairs)
+SORT_FIELDS = ("Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment")
+SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -."
+LIST_QUERY_NAMES = ("sort", "page", "pageSize", "after", "Status", "TermMonths", "AmountMin", "AmountMax", "fields", "RequestId")
+QUOTE_FIELDS = ("Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status")
+FIELDS_BLANK_MESSAGE = "fields must name at least one field."
+AMOUNT_MIN_MESSAGE = "AmountMin must be a number."
+AMOUNT_MAX_MESSAGE = "AmountMax must be a number."
+RANGE_MESSAGE = "AmountMin can't be more than AmountMax."
 
 
-FIELDS = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status"]
+def parse_amount(text):
+    """Return the number the caller sent, or None when the text isn't a finite number."""
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+STATUS_MESSAGE = "Status must be Open or Accepted."
+TERM_MESSAGE = "TermMonths must be a whole number."
 
 
-def shape(quotes, requested):
-    # Each quote with only the requested fields. Id is always included.
-    if not requested:
-        return quotes
-    names = ["Id"] + [name for name in requested if name != "Id"]
-    return [{name: quote[name] for name in names} for quote in quotes]
+def next_address(request, **changes):
+    """Build the address of the next page. It keeps every query value the caller sent, except the paging values, which change."""
+    kept = [(name, value) for name, value in request.query_params.multi_items() if name not in ("page", "after", "pageSize")]
+    return "/loan-quotes?" + urlencode(kept + list(changes.items()))
+PAGE_MESSAGE = "page must be a whole number of 1 or more."
+PAGE_SIZE_MESSAGE = "pageSize must be a whole number from 1 to 100."
+AFTER_BLANK_MESSAGE = "after must be the Id of a quote, not blank."
+AFTER_PAGE_MESSAGE = "after can't be used with page. Send only the Next address to move through the list."
+AFTER_SORT_MESSAGE = "after works only in Id order. Leave out sort, or use sort=Id."
 
 
-def cached_answer(request: Request, payload: dict, extra_headers: dict | None = None) -> Response:
-    # The ETag is a fingerprint of the whole answer, so any change to the list changes it.
-    body = json.dumps(payload).encode("utf-8")
-    tag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
-    headers = {"Cache-Control": "max-age=60", "ETag": tag, **(extra_headers or {})}
-    if request.headers.get("if-none-match") == tag:
-        return Response(status_code=304, headers=headers)
-    return Response(content=body, media_type="application/json", headers=headers)
+def pick(quote: dict, names):
+    """The fields to show for one quote. With no fields asked for (None), the whole quote shows."""
+    if names is None:
+        return quote
+    return {name: quote[name] for name in names}
 
 
 @app.get("/loan-quotes")
 def list_quotes(request: Request):
-    query = request.query_params
-    unknown = [name for name in query.keys() if name not in ALLOWED_QUERY]
-    if unknown:
-        return rejected(400, None, [f"Unknown query parameter: {name}." for name in unknown])
-    page_size, size_errors = parse_positive(query.get("pageSize"), "pageSize", DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
-    quotes, filter_errors = filter_quotes(store.all_quotes(), query)
-    sorted_quotes = sort_quotes(quotes, query.get("sort"))
-    requested = [name for name in query.get("fields", "").split(",") if name]
-    field_errors = [f"fields has an unknown name: {name}." for name in requested if name not in FIELDS]
-    errors = size_errors + filter_errors + field_errors + ([] if sorted_quotes is not None else [SORT_MESSAGE])
+    # The RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
     if errors:
         return rejected(400, None, errors)
-    if "after" in query:
-        if "page" in query:
-            return rejected(400, None, ["Send either page or after, not both."])
-        after = query["after"]
-        start = 0
-        if after:
-            ids = [quote["Id"] for quote in sorted_quotes]
-            if after not in ids:
-                return rejected(400, None, ["after must be the Id of a quote on the list."])
-            start = ids.index(after) + 1
-        items = sorted_quotes[start:start + page_size]
-        next_cursor = items[-1]["Id"] if start + page_size < len(sorted_quotes) and items else None
-        return cached_answer(request, envelope(None, Quotes=shape(items, requested), PageSize=page_size, TotalCount=len(sorted_quotes), NextCursor=next_cursor))
-    page, page_errors = parse_positive(query.get("page"), "page", 1)
-    if page_errors:
-        return rejected(400, None, page_errors)
+    # sort names the field to order by. A leading - sorts descending. The default is Id.
+    sort_value = request.query_params.get("sort", "Id")
+    descending = sort_value.startswith("-")
+    field = sort_value[1:] if descending else sort_value
+    if field not in SORT_FIELDS:
+        return rejected(400, request_id, [SORT_MESSAGE])
+    # Order by Id first, so ties keep the Id order. Python's sort is stable, so the second sort keeps that order.
+    # Each query name must be one the list takes. A name it doesn't know is refused, so a typo can't pass silently.
+    for name in request.query_params.keys():
+        if name not in LIST_QUERY_NAMES:
+            return rejected(400, request_id, [f"{name} is not a query name the list takes."])
+    # fields picks which fields each quote shows. Id always comes first, even when the caller leaves it out.
+    wanted = None
+    if "fields" in request.query_params:
+        fields_text = request.query_params["fields"]
+        if fields_text.strip() == "":
+            return rejected(400, request_id, [FIELDS_BLANK_MESSAGE])
+        wanted = ["Id"]
+        for name in fields_text.split(","):
+            if name not in QUOTE_FIELDS:
+                return rejected(400, request_id, [f"{name} is not a field a quote has."])
+            if name not in wanted:
+                wanted.append(name)
+    # Filters keep only the quotes that match. They run before sorting and paging, so TotalCount counts matches only.
+    quotes = store.all_quotes()
+    if "Status" in request.query_params:
+        status = request.query_params["Status"]
+        if status not in ("Open", "Accepted"):
+            return rejected(400, request_id, [STATUS_MESSAGE])
+        quotes = [quote for quote in quotes if quote["Status"] == status]
+    if "TermMonths" in request.query_params:
+        term_text = request.query_params["TermMonths"]
+        if not term_text.isdigit():
+            return rejected(400, request_id, [TERM_MESSAGE])
+        quotes = [quote for quote in quotes if quote["TermMonths"] == int(term_text)]
+    # AmountMin and AmountMax keep the quotes between two amounts, both included. Either one can be left out.
+    minimum = maximum = None
+    if "AmountMin" in request.query_params:
+        minimum = parse_amount(request.query_params["AmountMin"])
+        if minimum is None:
+            return rejected(400, request_id, [AMOUNT_MIN_MESSAGE])
+    if "AmountMax" in request.query_params:
+        maximum = parse_amount(request.query_params["AmountMax"])
+        if maximum is None:
+            return rejected(400, request_id, [AMOUNT_MAX_MESSAGE])
+    if minimum is not None and maximum is not None and minimum > maximum:
+        return rejected(400, request_id, [RANGE_MESSAGE])
+    if minimum is not None:
+        quotes = [quote for quote in quotes if quote["Amount"] >= minimum]
+    if maximum is not None:
+        quotes = [quote for quote in quotes if quote["Amount"] <= maximum]
+    by_id = sorted(quotes, key=lambda quote: quote["Id"])
+    ordered = sorted(by_id, key=lambda quote: quote[field], reverse=descending)
+    # page picks which slice of the sorted list to answer, counting from 1. pageSize says how many quotes a slice holds.
+    page_text = request.query_params.get("page", "1")
+    page_size_text = request.query_params.get("pageSize", "10")
+    if not page_text.isdigit() or int(page_text) < 1:
+        return rejected(400, request_id, [PAGE_MESSAGE])
+    if not page_size_text.isdigit() or not 1 <= int(page_size_text) <= 100:
+        return rejected(400, request_id, [PAGE_SIZE_MESSAGE])
+    page = int(page_text)
+    page_size = int(page_size_text)
+    # after is a cursor: the Id of the last quote the caller saw. It works only in Id order, and it replaces page.
+    if "after" in request.query_params:
+        after = request.query_params.get("after", "")
+        if after.strip() == "":
+            return rejected(400, request_id, [AFTER_BLANK_MESSAGE])
+        if "page" in request.query_params:
+            return rejected(400, request_id, [AFTER_PAGE_MESSAGE])
+        if "sort" in request.query_params and sort_value != "Id":
+            return rejected(400, request_id, [AFTER_SORT_MESSAGE])
+        # Ids are compared as text, which keeps the same order as the Id sort above.
+        remaining = [quote for quote in by_id if quote["Id"] > after]
+        items = remaining[:page_size]
+        next_link = None
+        if len(remaining) > page_size:
+            next_link = next_address(request, after=items[-1]["Id"], pageSize=page_size)
+        return cached_answer(request, envelope(request_id, Quotes=[pick(quote, wanted) for quote in items], Page=None, PageSize=page_size, TotalCount=len(ordered), Next=next_link))
+    # Skip the quotes on the earlier pages, then take one page's worth. A page past the end is empty.
     start = (page - 1) * page_size
-    last_page = max(1, (len(sorted_quotes) + page_size - 1) // page_size)
-    next_link = next_page_link(query, page + 1) if page < last_page else None
-    headers = {"Link": f'<{next_link}>; rel="next"'} if next_link else {}
-    return cached_answer(
-        request,
-        envelope(None, Quotes=shape(sorted_quotes[start:start + page_size], requested), Page=page, PageSize=page_size, TotalCount=len(sorted_quotes), Next=next_link),
-        headers,
-    )
-@app.post("/loan-quotes")
-async def create_quote(request: Request):
-    body, error = await read_body(request)
-    if error is not None:
-        return error
-    request_id = body["RequestId"]
-    errors = check_terms(body, required=True)
-    if errors:
-        return rejected(400, request_id, errors)
-    errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
-    if errors:
-        return rejected(422, request_id, errors)
-    payment = float(monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"]))
-    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], payment)
-    return JSONResponse(envelope(request_id, **quote), status_code=201,
-                        headers={"Location": f"/loan-quotes/{quote['Id']}"})
-
-def quote_etag(quote: dict) -> str:
-    # The fields that make up the quote, written the same way in every language, so the ETag matches across the three servers.
-    text = "|".join([quote["Id"], f"{quote['Amount']:.2f}", f"{quote['AnnualRate']:.4f}", str(quote["TermMonths"]), f"{quote['MonthlyPayment']:.2f}", quote["Status"]])
-    return '"' + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] + '"'
+    items = ordered[start:start + page_size]
+    # Next is the address of the page after this one, or null when this is the last page. It keeps the sort and the page size.
+    next_link = None
+    if start + page_size < len(ordered):
+        next_link = next_address(request, page=page + 1, pageSize=page_size)
+    return cached_answer(request, envelope(request_id, Quotes=[pick(quote, wanted) for quote in items], Page=page, PageSize=page_size, TotalCount=len(ordered), Next=next_link))
 
 
 @app.get("/loan-quotes/{quote_id}")
 def get_quote(quote_id: str, request: Request):
+    # A GET has no body, so the RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Look up the quote by its Id. None means the store doesn't hold it.
     quote = store.find(quote_id)
     if quote is None:
-        return rejected(404, None, ["No quote has that Id."])
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # Answer 200 OK with the quote.
     tag = quote_etag(quote)
-    headers = {"Cache-Control": "max-age=60", "ETag": tag}
+    headers = {**CACHE_HEADERS, "ETag": tag}
+    # If the client's copy has this ETag, nothing has changed. Answer 304 with no body.
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers=headers)
-    return JSONResponse(envelope(None, **quote), headers=headers)
-
-async def change_quote(request: Request, quote_id: str, replacing: bool):
-    body, error = await read_body(request)
-    if error is not None:
-        return error
-    request_id = body["RequestId"]
-    quote = store.find(quote_id)
-    if quote is None:
-        return rejected(404, request_id, ["No quote has that Id."])
-    if quote["Status"] == "Accepted":
-        return rejected(409, request_id, ["The quote has been accepted, so its terms can't change."])
-    errors = check_terms(body, required=replacing)
-    if errors:
-        return rejected(400, request_id, errors)
-    amount = body.get("Amount", quote["Amount"])
-    annual_rate = body.get("AnnualRate", quote["AnnualRate"])
-    term_months = body.get("TermMonths", quote["TermMonths"])
-    errors = validate_terms(amount, annual_rate, term_months)
-    if errors:
-        return rejected(422, request_id, errors)
-    payment = float(monthly_payment(amount, annual_rate, term_months))
-    updated = store.replace(quote_id, amount, annual_rate, term_months, payment)
-    return JSONResponse(envelope(request_id, **updated))
+    return JSONResponse(envelope(request_id, **quote), headers=headers)
 
 
 @app.put("/loan-quotes/{quote_id}")
-async def replace_quote(quote_id: str, request: Request):
-    return await change_quote(request, quote_id, replacing=True)
-
-
-@app.patch("/loan-quotes/{quote_id}")
-async def change_quote_fields(quote_id: str, request: Request):
-    return await change_quote(request, quote_id, replacing=False)
-
-@app.delete("/loan-quotes/{quote_id}")
-def delete_quote(quote_id: str):
-    if not store.remove(quote_id):
-        return rejected(404, None, ["No quote has that Id."])
-    return Response(status_code=204)
-
-@app.post("/loan-quotes/{quote_id}/acceptance")
-async def accept_quote(quote_id: str, request: Request):
+async def change_quote(quote_id: str, request: Request):
+    # Read the body, as the create route does.
     body, error = await read_body(request)
     if error is not None:
         return error
-    request_id = body["RequestId"]
+    # Check the optional RequestId.
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # The quote must exist before it can be changed.
     quote = store.find(quote_id)
     if quote is None:
-        return rejected(404, request_id, ["No quote has that Id."])
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # An accepted quote can't be changed.
+    if quote["Status"] == "Accepted":
+        return rejected(409, request_id, ["An accepted quote can't be changed."])
+    # A PUT replaces all three terms, so each one must be present and a number.
+    errors = check_terms(body, required=True)
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    # Work out the payment for the new terms, and replace the quote. The status is kept.
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    changed = store.replace(quote_id, body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
+    # Answer 200 OK with the changed quote.
+    return JSONResponse(envelope(request_id, **changed))
+
+
+@app.delete("/loan-quotes/{quote_id}")
+def delete_quote(quote_id: str, request: Request):
+    # A DELETE has no body, so the RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Remove the quote. remove returns False when the store didn't hold it.
+    if not store.remove(quote_id):
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+    headers = {} if request_id is None else {"RequestId": request_id}
+    # Answer 204 No Content.
+    return Response(status_code=204, headers=headers)
+
+
+@app.post("/loan-quotes/{quote_id}/acceptance")
+async def accept_quote(quote_id: str, request: Request):
+    # The body is optional. Read it only when the request sent one.
+    body = {}
+    if (await request.body()).strip():
+        body, error = await read_body(request)
+        if error is not None:
+            return error
+    # Check the optional RequestId.
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # The quote must exist.
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # If the client sent If-Match, it must hold the quote's current ETag. A changed quote answers 412 and accepts nothing.
     tag = request.headers.get("if-match")
     if tag is not None and tag != quote_etag(quote):
         return rejected(412, request_id, ["The quote has changed since you last read it."])
-    if store.accepted_at(quote_id) is not None:
-        return rejected(409, request_id, ["The quote has already been accepted."])
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    store.accept(quote_id, stamp)
-    return JSONResponse(envelope(request_id, QuoteId=quote_id, AcceptedAt=stamp), status_code=201,
-                        headers={"Location": f"/loan-quotes/{quote_id}/acceptance"})
-
-
-@app.get("/loan-quotes/{quote_id}/acceptance")
-def get_acceptance(quote_id: str):
-    stamp = store.accepted_at(quote_id)
-    if stamp is None:
-        return rejected(404, None, ["No quote has been accepted with that Id."])
-    return JSONResponse(envelope(None, QuoteId=quote_id, AcceptedAt=stamp))
+    # A quote can only be accepted once.
+    if quote["Status"] == "Accepted":
+        return rejected(409, request_id, ["This quote has already been accepted."])
+    # Accept the quote, and answer 200 OK with the accepted quote.
+    accepted = store.accept(quote_id)
+    # An accept changes the quote, so its answer must not be reused from a cache.
+    return JSONResponse(envelope(request_id, **accepted), headers={"Cache-Control": "no-cache"})
 
 
 if __name__ == "__main__":

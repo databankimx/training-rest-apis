@@ -1,8 +1,8 @@
 {
   "title": "Range Filters",
   "runtime": "none",
-  "minutes": 15,
-  "objective": "Keep the quotes between two amounts, and see that a minimum above the maximum answers 400.",
+  "minutes": 20,
+  "objective": "Keep the quotes between two amounts with AmountMin and AmountMax, and see that a minimum above the maximum answers 400.",
   "prerequisites": [
     "Filtering by a Field"
   ],
@@ -14,7 +14,7 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/loan-quotes?minAmount=20000&maxAmount=30000"
+      "path": "/loan-quotes?AmountMin=100000&AmountMax=200000"
     }
   }
 }

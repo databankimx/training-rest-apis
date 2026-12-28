@@ -1,34 +1,58 @@
-// Automatic check for this step. The server must already be running on port 5000.
+// Automatic checks for the loan quote stage. The server must already be running on port 5000.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const BASE = "http://localhost:5000";
-const SEED = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const CURSOR_START = "00000000-0000-0000-0000-000000000000";
 
-async function get(path) {
-  const response = await fetch(`${BASE}${path}`);
-  return { status: response.status, answer: await response.json(), headers: response.headers };
+async function call(method, path, body) {
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, answer: text ? JSON.parse(text) : null };
 }
 
-async function post(path, body) {
-  const response = await fetch(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  return response.status;
+async function createQuote(amount = 10000) {
+  const { status, answer } = await call("POST", "/loan-quotes", { RequestId: "123ABC", Amount: amount, AnnualRate: 0.06, TermMonths: 12 });
+  assert.equal(status, 201);
+  return answer.Id;
 }
 
-const ids = (answer) => answer.Quotes.map((quote) => quote.Id);
-const keys = (quote) => Object.keys(quote).sort();
+// Walk the whole list with the cursor, so the check doesn't depend on how many quotes exist.
+async function allQuotes() {
+  const quotes = [];
+  let path = `/loan-quotes?after=${CURSOR_START}&pageSize=100`;
+  while (path) {
+    const { answer } = await call("GET", path);
+    quotes.push(...answer.Quotes);
+    path = answer.Next;
+  }
+  return quotes;
+}
 
-
-test("the list holds all the quotes, and four are accepted", async () => {
-  const { status, answer } = await get("/loan-quotes?pageSize=100");
+test("list answers with an array of quotes", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes");
   assert.equal(status, 200);
-  assert.equal(answer.Quotes.length, 25);
-  const accepted = answer.Quotes.filter((quote) => quote.Status === "Accepted").map((quote) => quote.Id);
-  assert.deepEqual(accepted, [ID(5), ID(10), ID(15), ID(20)]);
+  assert.ok(Array.isArray(answer.Quotes));
 });
 
-test("a seeded accepted quote answers 409 on a second accept", async () => {
-  assert.equal(await post(`/loan-quotes/${ID(5)}/acceptance`, { RequestId: "x" }), 409);
+test("the list holds the accepted quotes", async () => {
+  const accepted = (await allQuotes()).filter((quote) => quote.Status === "Accepted");
+  assert.ok(accepted.length >= 5);
+});
+
+test("an accepted quote shows Accepted in the list", async () => {
+  const id = await createQuote();
+  assert.equal((await call("POST", `/loan-quotes/${id}/acceptance`)).status, 200);
+  const listed = (await allQuotes()).find((quote) => quote.Id === id);
+  assert.equal(listed.Status, "Accepted");
+});
+
+test("a second accept answers 409", async () => {
+  const id = await createQuote();
+  assert.equal((await call("POST", `/loan-quotes/${id}/acceptance`)).status, 200);
+  assert.equal((await call("POST", `/loan-quotes/${id}/acceptance`)).status, 409);
 });
