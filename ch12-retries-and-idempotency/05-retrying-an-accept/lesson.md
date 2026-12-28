@@ -2,63 +2,110 @@
 
 ~~~paths
 @all
-An accept has the same problem as a create. The client sends the accept, the server accepts the quote, and the response is lost. The client retries and gets `409 Conflict`, "already accepted." The client can't tell whether its first accept worked, and a `409` is an answer that looks like a failure.
+An accept is a `POST` too, so it has the same problem as a create. The client sends the accept, and the answer is lost on the way back. The client doesn't know whether the quote was accepted, so it sends the accept again.
 
-With a key, the retry gets the original `201 Created` back, with the same `AcceptedAt` time. The replay check runs before every other check on the accept. The quote has changed since the first accept, so its ETag has changed too. If the replay ran after the `If-Match` check, a perfectly good retry would fail with `412 Precondition Failed`. Running it first means the retry gets the answer the first request got.
+Without a key, the retry gets `409 Conflict`, because the first accept already changed the quote. The client reads that as a failure, but the accept worked. A key fixes this. The first accept saves its `200 OK` under the key, and a retry with the same key gets that saved answer back.
 
-A key reused on a different quote is refused with `422`, using the same fingerprint check as creates. The fingerprint for an accept is the quote's `Id`.
+The replay check runs before the other checks on an accept. By the time a retry arrives, the quote has changed, so its ETag is different and it is already accepted. If the replay ran after those checks, the retry would fail for reasons that came from its own first attempt. Running the replay first means a retry always gets the original answer.
 
-The complete files for this step are in the Complete files lesson after this one.
+The saved accept is tied to its quote as well as to its key. The server saves each accept under the quote's `Id` and the key together. The same key sent with a different quote isn't a replay, so it doesn't return the wrong quote.
 
 @csharp
-The accept route checks the key before it looks at the quote:
+The accept route looks for a saved answer before it looks up the quote:
 
 ```csharp
-string key = Request.Headers["Idempotency-Key"].ToString();
-string fingerprint = "accept:" + id;
-if (key != "" && Idempotency.TryGetValue(key, out var saved))
+if (SavedAnswers.TryGetValue(AcceptKey(id, key), out var saved))
 {
-    if (saved.Fingerprint != fingerprint)
-    {
-        return Rejected(422, requestId, new List<string> { "This Idempotency-Key was used with a different request." });
-    }
-    Response.Headers.Location = saved.Location;
-    return StatusCode(saved.Status, saved.Answer);
+    Response.Headers["Cache-Control"] = "no-cache";
+    return StatusCode(saved.Status, saved.Body);
 }
 ```
 
-* The fingerprint is `accept:` plus the quote's `Id`, so a key from a create can't be used on an accept.
-* The check comes before the 404, the 412 and the 409 checks, for the reason in the lesson above.
+* `AcceptKey` joins the quote's `Id` and the key into one name, so the saved answer belongs to that quote only.
+* The replay sends `Cache-Control: no-cache` too, the same as the first answer.
 
 @python
-The accept route checks for a saved answer before the quote lookup:
+The accept route checks for a saved answer before it looks up the quote:
 
 ```python
-key = request.headers.get("idempotency-key")
-fingerprint = f"accept:{quote_id}"
-if key is not None:
-    saved = replay_answer(key, fingerprint)
-    if saved is not None:
-        return saved
-quote = store.find(quote_id)
+saved = SAVED_ANSWERS.get(accept_key(quote_id, key))
+if saved is not None:
+    return JSONResponse(saved["Body"], status_code=saved["Status"], headers=saved["Headers"])
 ```
 
-* The accept route saves its answer the same way the create route does, under the same key table.
+* `accept_key` joins the quote's `Id` and the key into one name, so the saved answer belongs to that quote only.
+* The saved headers include `Cache-Control: no-cache`, so the replay has it too.
 
 @javascript
-The accept route makes the same check first:
+The accept route checks for a saved answer before it looks up the quote:
 
 ```javascript
-const key = req.get("Idempotency-Key");
-const fingerprint = `accept:${quoteId}`;
-if (key !== undefined && idempotency.has(key)) {
-  const replay = idempotency.get(key);
-  if (replay.fingerprint !== fingerprint) return rejected(res, 422, requestId, ["This Idempotency-Key was used with a different request."]);
-  return res.status(replay.status).set(replay.headers).json(replay.answer);
-}
+const saved = SAVED_ANSWERS.get(acceptKey(req.params.id, key));
+if (saved) return res.status(saved.status).set(saved.headers).json(saved.body);
 ```
 
-* The replay is sent with the status it was first given, so a retry gets `201`.
+* `acceptKey` joins the quote's `Id` and the key into one name, so the saved answer belongs to that quote only.
+* The saved headers include `Cache-Control: no-cache`, so the replay has it too.
 
-Send an accept for the seed quote with the headers `Idempotency-Key: lesson-accept-1` and `If-Match: "2a1eaf35788b6d36"`. The first answer is `201 Created`. Send it again with the same headers. The second answer is also `201 Created`, with the same `AcceptedAt`, and not `412`. To start from the seed data again, stop the server and start the lesson again.
+~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. Accept the seed quote with the key `demo-accept-1`. The answer is `HTTP/1.1 200 OK`, and its headers include `Cache-Control: no-cache`:
+
+```pwsh
+curl.exe -i -X POST "http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance" -H "Idempotency-Key: demo-accept-1"
+```
+
+Send the same accept with the same key again. The quote is already accepted, but the answer is `HTTP/1.1 200 OK` with the same body as before:
+
+```pwsh
+curl.exe -i -X POST "http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance" -H "Idempotency-Key: demo-accept-1"
+```
+
+Last, send an accept with no key. The answer is `HTTP/1.1 409 Conflict`, because nothing ties this request to the first accept:
+
+```pwsh
+curl.exe -i -X POST "http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7/acceptance"
+```
+
+## Check it automatically
+
+The check file has fifty-five tests. Three are new.
+
+* The fifty-third checks that a retry of an accept gets the original `200`, with the same body and `Cache-Control: no-cache`.
+* The fifty-fourth checks that a plain accept after a keyed accept still answers `409`, while the keyed retry answers `200`.
+* The fifty-fifth checks that a retry with a stale ETag still gets the original `200`.
+
+The other fifty-two are the checks from Too Many Requests, with Retry-After and the chapter before it. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 55`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `55 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 55`.
+
 ~~~

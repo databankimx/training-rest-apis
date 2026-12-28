@@ -2,63 +2,115 @@
 
 ~~~paths
 @all
-A key is a promise that two requests are the same request. Without a check, a key could be reused for something else. A client that accidentally sends a different amount with the same key would get back the old quote, and it would believe its new request succeeded.
+A key ties one saved answer to one request. Suppose a client sends a create with the key `demo-2` and an amount of 10000, then reuses `demo-2` for a create with an amount of 20000. The second request is a different request, so replaying the first answer would be wrong. The client would believe it created the 20000 quote, when the server would really answer with the 10000 quote.
 
-The server stores a fingerprint with each saved answer. The fingerprint is the parts of the body that matter for the create: the amount, the rate and the term. A reused key with a different fingerprint is refused with `422 Unprocessable Entity`. That's the same status the server uses for any well-formed request with a bad value, because the request is well formed but can't be done as sent.
+The server refuses that case with `422 Unprocessable Entity`. The request is well formed, but it can't be carried out, because the key already belongs to another request. Nothing is created and nothing is replayed.
 
-Same key, same body still replays, so a genuine retry keeps working.
+The server decides whether two requests are the same by comparing the amount, the rate, and the term. It doesn't compare the raw text of the body, because the same numbers can be written in different ways, such as `10000` and `10000.00`.
 
-The complete files for this step are in the Complete files lesson after this one.
+The original request still works after the 422. A client that sends the first body again with the same key gets the first answer back.
 
 @csharp
-The stored answer now includes its fingerprint, and the create route compares it before it replays:
+The create route builds a fingerprint from the validated values, then compares it with the one saved for the key:
 
 ```csharp
-string fingerprint = string.Join("|", loan.Amount, loan.AnnualRate, loan.TermMonths);
-if (key != "" && Idempotency.TryGetValue(key, out var saved))
+string fingerprint = $"{loan.Amount:F2}|{loan.AnnualRate:F4}|{loan.TermMonths}";
+
+if (saved.Fingerprint != fingerprint)
 {
-    if (saved.Fingerprint != fingerprint)
-    {
-        return Rejected(422, requestId, new List<string> { "This Idempotency-Key was used with a different request." });
-    }
-    Response.Headers.Location = saved.Location;
-    return StatusCode(saved.Status, saved.Answer);
+    return Rejected(422, requestId, new List<string> { "This Idempotency-Key was already used for a different request." });
 }
 ```
 
-* The fingerprint is built from the loan's parsed values, so the spacing and key order in the JSON don't change it.
-* The `Rejected` helper from Chapter 6 sends the error shape with status 422.
+* The fingerprint is saved next to the answer when the quote is created.
+* `F2` writes the amount with two decimal places, so `10000` and `10000.00` match.
 
 @python
-The fingerprint is part of the saved record, and `replay_answer` checks it:
+The create route builds the same kind of fingerprint:
 
 ```python
-def replay_answer(key: str, fingerprint: str):
-    saved = IDEMPOTENCY.get(key)
-    if saved is None:
-        return None
-    if saved["fingerprint"] != fingerprint:
-        return rejected(422, None, ["This Idempotency-Key was used with a different request."])
-    return JSONResponse(saved["answer"], status_code=saved["status"], headers=saved["headers"])
+fingerprint = f"{float(body['Amount']):.2f}|{float(body['AnnualRate']):.4f}|{int(body['TermMonths'])}"
+
+if saved["Fingerprint"] != fingerprint:
+    return rejected(422, request_id, ["This Idempotency-Key was already used for a different request."])
 ```
 
-* The create route builds the fingerprint from the body and passes it in.
-* `json.dumps` turns the three values into the same text each time, so a replay matches.
+* The fingerprint is saved next to the answer when the quote is created.
+* `:.2f` writes the amount with two decimal places, so `10000` and `10000.00` match.
 
 @javascript
-The check runs before a replay is sent:
+The create route builds the same kind of fingerprint:
 
 ```javascript
-const fingerprint = JSON.stringify([body.Amount, body.AnnualRate, body.TermMonths]);
-if (key !== undefined && idempotency.has(key)) {
-  const replay = idempotency.get(key);
-  if (replay.fingerprint !== fingerprint) return rejected(res, 422, requestId, ["This Idempotency-Key was used with a different request."]);
-  return res.status(replay.status).set(replay.headers).json(replay.answer);
-}
+const fingerprint = [Number(body.Amount).toFixed(2), Number(body.AnnualRate).toFixed(4), Number(body.TermMonths)].join("|");
+
+if (saved && saved.fingerprint !== fingerprint) return rejected(res, 422, requestId, ["This Idempotency-Key was already used for a different request."]);
 ```
 
-* `JSON.stringify` on an array gives the same text for the same three values.
-* `rejected` sends the error shape with the status it's given.
+* The fingerprint is saved next to the answer when the quote is created.
+* `toFixed(2)` writes the amount with two decimal places, so `10000` and `10000.00` match.
 
-Send the request above with `Idempotency-Key: lesson-key-1`. Then change `Amount` to `20000` in the editor, and send it again with the same header. The answer is `422 Unprocessable Entity`, and the message says the key was used with a different request.
+~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. If the server has run checks from earlier lessons, restart it, so the count starts at 25.
+
+Send a create with the key `demo-2`. The answer is `HTTP/1.1 201 Created`:
+
+```pwsh
+curl.exe -i -X POST http://localhost:5000/loan-quotes -H "Content-Type: application/json" -H "Idempotency-Key: demo-2" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}'
+```
+
+Now reuse the key for a different amount. The answer is `HTTP/1.1 422 Unprocessable Entity`, and the body says the key was used for a different request:
+
+```pwsh
+curl.exe -i -X POST http://localhost:5000/loan-quotes -H "Content-Type: application/json" -H "Idempotency-Key: demo-2" -d '{"Amount":20000,"AnnualRate":0.06,"TermMonths":12}'
+```
+
+Count the quotes. The 422 created nothing, so `TotalCount` is `26`:
+
+```pwsh
+curl.exe -s "http://localhost:5000/loan-quotes?pageSize=1"
+```
+
+## Check it automatically
+
+The check file has forty-nine tests. Three are new.
+
+* The forty-seventh checks that a reused key with a different body answers `422`.
+* The forty-eighth checks that the `422` creates no quote.
+* The forty-ninth checks that the original request still replays after the `422`.
+
+The other forty-six are the checks from An Idempotency Key on Create and the chapter before it. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 49`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `49 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 49`.
+
 ~~~

@@ -2,7 +2,7 @@
   "title": "A Reused Key with a Different Body",
   "runtime": "none",
   "minutes": 15,
-  "objective": "Refuse a reused key whose body differs from the first request, and keep same-body retries working.",
+  "objective": "Refuse a reused key that comes with a different request, answer 422, and create nothing.",
   "prerequisites": [
     "An Idempotency Key on Create"
   ],
@@ -16,13 +16,12 @@
       "method": "POST",
       "path": "/loan-quotes",
       "body": {
-        "RequestId": "lesson-1",
         "Amount": 10000,
         "AnnualRate": 0.06,
         "TermMonths": 12
       },
       "headers": {
-        "Idempotency-Key": "lesson-key-1"
+        "Idempotency-Key": "demo-2"
       }
     }
   }

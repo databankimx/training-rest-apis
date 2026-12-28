@@ -2,23 +2,1051 @@
 
 ~~~paths
 @all
-Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier step. The diagram under each language shows where each file goes.
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier lesson.
 
 @csharp
-Where the files go (paths are relative to your project folder):
+### `ReferenceServer.Tests\QuoteTests.cs`
 
-```text
-├── Controllers/
-│   ├── ApiControllerBase.cs   <- copy this file
-│   ├── CalculatorController.cs   <- copy this file
-│   ├── CoreController.cs   <- copy this file
-│   └── QuotesController.cs   <- copy this file
-├── Program.cs   <- copy this file
-├── QuoteStore.cs   <- copy this file
-└── Requests.cs   <- copy this file
+```csharp
+using System.Text;
+using System.Text.Json;
+using NUnit.Framework;
+
+namespace LoanCalculator.Ch07.Tests;
+
+[TestFixture]
+public class QuoteTests
+{
+    private static readonly HttpClient Client = new() { BaseAddress = new Uri("http://localhost:5000") };
+    private const string CursorStart = "00000000-0000-0000-0000-000000000000";
+
+    private static async Task<(int Status, string? Location, JsonElement Body)> Send(HttpMethod method, string path, string? json = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.TryAddWithoutValidation("X-Client-Id", Guid.NewGuid().ToString());
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+        var response = await Client.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        JsonElement body = text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+        return ((int)response.StatusCode, response.Headers.Location?.ToString(), body);
+    }
+
+    private static async Task<string> CreateQuote()
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
+    }
+
+    // Walk the whole list with the cursor, so the check doesn't depend on how many quotes exist.
+    private static async Task<List<JsonElement>> AllQuotes()
+    {
+        var quotes = new List<JsonElement>();
+        string? path = $"/loan-quotes?after={CursorStart}&pageSize=100";
+        while (path is not null)
+        {
+            var (_, _, body) = await Send(HttpMethod.Get, path);
+            quotes.AddRange(body.GetProperty("Quotes").EnumerateArray());
+            path = body.GetProperty("Next").ValueKind == JsonValueKind.Null ? null : body.GetProperty("Next").GetString();
+        }
+        return quotes;
+    }
+
+    [Test]
+    public async Task The_list_answers_with_an_array_of_quotes()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
+    }
+
+    [Test]
+    public async Task The_list_holds_the_accepted_quotes()
+    {
+        var accepted = (await AllQuotes()).Count(q => q.GetProperty("Status").GetString() == "Accepted");
+        Assert.That(accepted, Is.GreaterThanOrEqualTo(5));
+    }
+
+    [Test]
+    public async Task An_accepted_quote_shows_Accepted_in_the_list()
+    {
+        string id = await CreateQuote();
+        var (acceptStatus, _, _) = await Send(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        Assert.That(acceptStatus, Is.EqualTo(200));
+        var listed = (await AllQuotes()).First(q => q.GetProperty("Id").GetString() == id);
+        Assert.That(listed.GetProperty("Status").GetString(), Is.EqualTo("Accepted"));
+    }
+
+    [Test]
+    public async Task A_second_accept_answers_409()
+    {
+        string id = await CreateQuote();
+        var (first, _, _) = await Send(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        Assert.That(first, Is.EqualTo(200));
+        var (second, _, _) = await Send(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        Assert.That(second, Is.EqualTo(409));
+    }
+
+    private const string StatusMessage = "Status must be Open or Accepted.";
+    private const string TermMessage = "TermMonths must be a whole number.";
+
+    private static async Task<string> CreateQuoteWithTerm(int term)
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", $$"""{"Amount":10000,"AnnualRate":0.06,"TermMonths":{{term}}}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
+    }
+
+    [Test]
+    public async Task Status_accepted_keeps_only_accepted_quotes()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Accepted&pageSize=100");
+        Assert.That(status, Is.EqualTo(200));
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.GreaterThanOrEqualTo(5));
+        Assert.That(quotes.All(q => q.GetProperty("Status").GetString() == "Accepted"), Is.True);
+    }
+
+    [Test]
+    public async Task Status_open_keeps_only_open_quotes()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Open&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(quotes.All(q => q.GetProperty("Status").GetString() == "Open"), Is.True);
+    }
+
+    [Test]
+    public async Task Term_filter_keeps_quotes_with_that_term()
+    {
+        string id = await CreateQuoteWithTerm(37);
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?TermMonths=37&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes.Select(q => q.GetProperty("Id").GetString()), Does.Contain(id));
+        Assert.That(quotes.All(q => q.GetProperty("TermMonths").GetInt32() == 37), Is.True);
+    }
+
+    [Test]
+    public async Task An_unknown_query_name_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Color=red");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { "Color is not a query name the list takes." }));
+    }
+
+    [Test]
+    public async Task An_unknown_status_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Closed");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { StatusMessage }));
+    }
+
+    [Test]
+    public async Task A_term_that_is_not_a_number_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?TermMonths=abc");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { TermMessage }));
+    }
+
+    private const string AmountMinMessage = "AmountMin must be a number.";
+    private const string RangeMessage = "AmountMin can't be more than AmountMax.";
+
+    private static async Task<string> CreateQuoteWithAmount(string amount)
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", $$"""{"Amount":{{amount}},"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
+    }
+
+    [Test]
+    public async Task A_range_keeps_quotes_between_the_two_amounts()
+    {
+        string id = await CreateQuoteWithAmount("77777");
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=77000&AmountMax=78000&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes.Select(q => q.GetProperty("Id").GetString()), Does.Contain(id));
+        Assert.That(quotes.All(q => q.GetProperty("Amount").GetDecimal() is >= 77000m and <= 78000m), Is.True);
+    }
+
+    [Test]
+    public async Task The_range_includes_both_ends()
+    {
+        string id = await CreateQuoteWithAmount("77778");
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=77778&AmountMax=77778&pageSize=100");
+        Assert.That(body.GetProperty("Quotes").EnumerateArray().Select(q => q.GetProperty("Id").GetString()), Does.Contain(id));
+    }
+
+    [Test]
+    public async Task AmountMin_alone_keeps_quotes_at_or_above_it()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=290000&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(quotes.All(q => q.GetProperty("Amount").GetDecimal() >= 290000m), Is.True);
+    }
+
+    [Test]
+    public async Task AmountMax_alone_keeps_quotes_at_or_below_it()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMax=6000&pageSize=100");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(quotes.All(q => q.GetProperty("Amount").GetDecimal() <= 6000m), Is.True);
+    }
+
+    [Test]
+    public async Task A_minimum_above_the_maximum_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=250000&AmountMax=100000");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { RangeMessage }));
+    }
+
+    [Test]
+    public async Task An_amount_that_is_not_a_number_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?AmountMin=abc");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { AmountMinMessage }));
+    }
+
+
+    // Follow Next from the first address until it ends, and return every quote seen and the TotalCount.
+    private static async Task<(List<JsonElement> Quotes, int Total)> WalkAll(string? path)
+    {
+        var quotes = new List<JsonElement>();
+        int total = -1;
+        while (path is not null)
+        {
+            var (_, _, body) = await Send(HttpMethod.Get, path);
+            if (total < 0)
+            {
+                total = body.GetProperty("TotalCount").GetInt32();
+            }
+            quotes.AddRange(body.GetProperty("Quotes").EnumerateArray());
+            path = body.GetProperty("Next").ValueKind == JsonValueKind.Null ? null : body.GetProperty("Next").GetString();
+        }
+        return (quotes, total);
+    }
+
+    [Test]
+    public async Task Next_keeps_the_filter()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Accepted&pageSize=2");
+        Assert.That(body.GetProperty("Next").GetString(), Is.EqualTo("/loan-quotes?Status=Accepted&page=2&pageSize=2"));
+    }
+
+    [Test]
+    public async Task Following_next_with_a_filter_visits_only_matches()
+    {
+        var (quotes, total) = await WalkAll("/loan-quotes?Status=Accepted&pageSize=2");
+        Assert.That(quotes.All(q => q.GetProperty("Status").GetString() == "Accepted"), Is.True);
+        Assert.That(quotes, Has.Count.EqualTo(total));
+        Assert.That(quotes.Select(q => q.GetProperty("Id").GetString()).Distinct().Count(), Is.EqualTo(total));
+    }
+
+    [Test]
+    public async Task A_page_holds_only_matching_quotes()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Open&pageSize=3");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Has.Count.EqualTo(3));
+        Assert.That(quotes.All(q => q.GetProperty("Status").GetString() == "Open"), Is.True);
+    }
+
+    [Test]
+    public async Task Filter_sort_and_paging_work_together()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Open&sort=-Amount&pageSize=2");
+        var amounts = body.GetProperty("Quotes").EnumerateArray().Select(q => q.GetProperty("Amount").GetDecimal()).ToList();
+        Assert.That(amounts, Is.EqualTo(amounts.OrderByDescending(x => x).ToList()));
+        Assert.That(body.GetProperty("Next").GetString(), Is.EqualTo("/loan-quotes?Status=Open&sort=-Amount&page=2&pageSize=2"));
+    }
+
+    [Test]
+    public async Task A_cursor_keeps_the_filter()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, $"/loan-quotes?after={CursorStart}&Status=Accepted&pageSize=2");
+        Assert.That(body.GetProperty("Quotes").EnumerateArray().All(q => q.GetProperty("Status").GetString() == "Accepted"), Is.True);
+        Assert.That(body.GetProperty("Next").GetString()!.StartsWith("/loan-quotes?Status=Accepted&after="), Is.True);
+    }
+
+    [Test]
+    public async Task Every_filter_must_match()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?Status=Accepted&TermMonths=12&pageSize=100");
+        Assert.That(body.GetProperty("Quotes").EnumerateArray().All(q => q.GetProperty("Status").GetString() == "Accepted" && q.GetProperty("TermMonths").GetInt32() == 12), Is.True);
+    }
+
+    // The property names of one JSON object, sorted, so they can be compared.
+    private static List<string> PropertyNames(JsonElement element) =>
+        element.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+
+    [Test]
+    public async Task Fields_keeps_only_the_named_fields_and_id()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=Amount,Status&pageSize=5");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes, Is.Not.Empty);
+        Assert.That(quotes.All(q => PropertyNames(q).SequenceEqual(new[] { "Amount", "Id", "Status" })), Is.True);
+    }
+
+    [Test]
+    public async Task Fields_always_includes_id()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=Status&pageSize=5");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes.All(q => PropertyNames(q).SequenceEqual(new[] { "Id", "Status" })), Is.True);
+    }
+
+    [Test]
+    public async Task Without_fields_every_field_shows()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?pageSize=5");
+        var quotes = body.GetProperty("Quotes").EnumerateArray().ToList();
+        Assert.That(quotes.All(q => PropertyNames(q).SequenceEqual(new[] { "Amount", "AnnualRate", "Id", "MonthlyPayment", "Status", "TermMonths" })), Is.True);
+    }
+
+    [Test]
+    public async Task Next_keeps_the_fields()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=Amount&pageSize=2");
+        Assert.That(body.GetProperty("Next").GetString(), Is.EqualTo("/loan-quotes?fields=Amount&page=2&pageSize=2"));
+    }
+
+    [Test]
+    public async Task An_unknown_field_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=Nickname");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { "Nickname is not a field a quote has." }));
+    }
+
+    [Test]
+    public async Task A_blank_fields_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?fields=");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { "fields must name at least one field." }));
+    }
+
+    // Send one request, and return the status, every response header, and the body text.
+    private static async Task<(int Status, Dictionary<string, string> Headers, string Text)> SendRaw(HttpMethod method, string path, Dictionary<string, string>? sendHeaders = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.TryAddWithoutValidation("X-Client-Id", Guid.NewGuid().ToString());
+        if (sendHeaders is not null)
+        {
+            foreach (var pair in sendHeaders)
+            {
+                request.Headers.Remove(pair.Key);
+                request.Headers.TryAddWithoutValidation(pair.Key, pair.Value);
+            }
+        }
+        var response = await Client.SendAsync(request);
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in response.Headers.Concat(response.Content.Headers))
+        {
+            headers[pair.Key] = string.Join(",", pair.Value);
+        }
+        string text = await response.Content.ReadAsStringAsync();
+        return ((int)response.StatusCode, headers, text);
+    }
+
+    // Create an open quote and return its Id, so a test doesn't depend on the seed data.
+    private static async Task<string> MakeQuote(string amount = "10000")
+    {
+        var (_, _, body) = await Send(HttpMethod.Post, "/loan-quotes", $"{{\"Amount\":{amount},\"AnnualRate\":0.06,\"TermMonths\":12}}");
+        return body.GetProperty("Id").GetString()!;
+    }
+
+    [Test]
+    public async Task A_quote_answer_says_how_long_to_keep_it()
+    {
+        var (status, headers, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{await MakeQuote()}");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(headers["Cache-Control"], Is.EqualTo("max-age=60"));
+    }
+
+    [Test]
+    public async Task A_list_answer_says_how_long_to_keep_it()
+    {
+        var (status, headers, _) = await SendRaw(HttpMethod.Get, "/loan-quotes?pageSize=5");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(headers["Cache-Control"], Is.EqualTo("max-age=60"));
+    }
+
+    [Test]
+    public async Task A_quote_has_an_etag_in_quotation_marks()
+    {
+        var (status, headers, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{await MakeQuote()}");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(headers["ETag"], Does.Match("^\"[0-9a-f]{16}\"$"));
+    }
+
+    [Test]
+    public async Task The_same_quote_gives_the_same_etag_twice()
+    {
+        string id = await MakeQuote();
+        var (_, first, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        var (_, second, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        Assert.That(second["ETag"], Is.EqualTo(first["ETag"]));
+    }
+
+    [Test]
+    public async Task An_etag_changes_when_the_quote_changes()
+    {
+        string id = await MakeQuote();
+        var (_, before, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        await Send(HttpMethod.Put, $"/loan-quotes/{id}", "{\"Amount\":20000,\"AnnualRate\":0.06,\"TermMonths\":12}");
+        var (_, after, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        Assert.That(after["ETag"], Is.Not.EqualTo(before["ETag"]));
+    }
+
+    [Test]
+    public async Task A_matching_etag_gets_304_with_no_body()
+    {
+        string id = await MakeQuote();
+        var (_, first, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        var (status, _, text) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}", new Dictionary<string, string> { ["If-None-Match"] = first["ETag"] });
+        Assert.That(status, Is.EqualTo(304));
+        Assert.That(text, Is.EqualTo(""));
+    }
+
+    [Test]
+    public async Task An_old_etag_after_a_change_gets_the_whole_quote()
+    {
+        string id = await MakeQuote();
+        var (_, before, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        await Send(HttpMethod.Put, $"/loan-quotes/{id}", "{\"Amount\":20000,\"AnnualRate\":0.06,\"TermMonths\":12}");
+        var (status, _, text) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}", new Dictionary<string, string> { ["If-None-Match"] = before["ETag"] });
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(JsonDocument.Parse(text).RootElement.GetProperty("Id").GetString(), Is.EqualTo(id));
+    }
+
+    [Test]
+    public async Task No_if_none_match_gets_the_whole_quote()
+    {
+        string id = await MakeQuote();
+        var (status, _, text) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(JsonDocument.Parse(text).RootElement.GetProperty("Id").GetString(), Is.EqualTo(id));
+    }
+
+    [Test]
+    public async Task A_list_has_an_etag_of_its_own()
+    {
+        var (status, headers, _) = await SendRaw(HttpMethod.Get, "/loan-quotes?pageSize=5");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(headers["ETag"], Does.Match("^\"[0-9a-f]{16}\"$"));
+    }
+
+    [Test]
+    public async Task A_matching_list_etag_gets_304_with_no_body()
+    {
+        var (_, first, _) = await SendRaw(HttpMethod.Get, "/loan-quotes?pageSize=5");
+        var (status, _, text) = await SendRaw(HttpMethod.Get, "/loan-quotes?pageSize=5", new Dictionary<string, string> { ["If-None-Match"] = first["ETag"] });
+        Assert.That(status, Is.EqualTo(304));
+        Assert.That(text, Is.EqualTo(""));
+    }
+
+    [Test]
+    public async Task A_list_etag_changes_when_the_list_changes()
+    {
+        var (_, before, _) = await SendRaw(HttpMethod.Get, "/loan-quotes?pageSize=5");
+        await MakeQuote();
+        var (_, after, _) = await SendRaw(HttpMethod.Get, "/loan-quotes?pageSize=5");
+        Assert.That(after["ETag"], Is.Not.EqualTo(before["ETag"]));
+    }
+
+    [Test]
+    public async Task An_accept_with_the_current_etag_succeeds()
+    {
+        string id = await MakeQuote();
+        var (_, before, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        var (status, _, _) = await SendRaw(HttpMethod.Post, $"/loan-quotes/{id}/acceptance", new Dictionary<string, string> { ["If-Match"] = before["ETag"] });
+        Assert.That(status, Is.EqualTo(200));
+    }
+
+    [Test]
+    public async Task A_stale_etag_gets_412_not_409()
+    {
+        string id = await MakeQuote();
+        var (_, before, _) = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        await SendRaw(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        var (status, _, text) = await SendRaw(HttpMethod.Post, $"/loan-quotes/{id}/acceptance", new Dictionary<string, string> { ["If-Match"] = before["ETag"] });
+        Assert.That(status, Is.EqualTo(412));
+        Assert.That(JsonDocument.Parse(text).RootElement.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { "The quote has changed since you last read it." }));
+    }
+
+    [Test]
+    public async Task A_second_accept_without_an_etag_still_gets_409()
+    {
+        string id = await MakeQuote();
+        await SendRaw(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        var (status, _, _) = await SendRaw(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        Assert.That(status, Is.EqualTo(409));
+    }
+
+    [Test]
+    public async Task An_accept_answer_says_no_cache()
+    {
+        string id = await MakeQuote();
+        var (status, headers, _) = await SendRaw(HttpMethod.Post, $"/loan-quotes/{id}/acceptance");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(headers["Cache-Control"], Is.EqualTo("no-cache"));
+    }
+
+    private const string QuoteJson = "{\"Amount\":10000,\"AnnualRate\":0.06,\"TermMonths\":12}";
+
+    // Send one request with a JSON body, and return the status, every response header, and the body text.
+    private static async Task<(int Status, Dictionary<string, string> Headers, string Text)> SendJson(HttpMethod method, string path, string json, Dictionary<string, string>? sendHeaders = null)
+    {
+        var request = new HttpRequestMessage(method, path) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        request.Headers.TryAddWithoutValidation("X-Client-Id", Guid.NewGuid().ToString());
+        if (sendHeaders is not null)
+        {
+            foreach (var pair in sendHeaders)
+            {
+                request.Headers.Remove(pair.Key);
+                request.Headers.TryAddWithoutValidation(pair.Key, pair.Value);
+            }
+        }
+        var response = await Client.SendAsync(request);
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in response.Headers.Concat(response.Content.Headers))
+        {
+            headers[pair.Key] = string.Join(",", pair.Value);
+        }
+        return ((int)response.StatusCode, headers, await response.Content.ReadAsStringAsync());
+    }
+
+    private static async Task<int> CountQuotes()
+    {
+        var (_, _, body) = await Send(HttpMethod.Get, "/loan-quotes?pageSize=1");
+        return body.GetProperty("TotalCount").GetInt32();
+    }
+
+    [Test]
+    public async Task A_retry_with_the_same_key_creates_one_quote()
+    {
+        int before = await CountQuotes();
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        var first = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers);
+        var second = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers);
+        string firstId = JsonDocument.Parse(first.Text).RootElement.GetProperty("Id").GetString()!;
+        string secondId = JsonDocument.Parse(second.Text).RootElement.GetProperty("Id").GetString()!;
+        Assert.That(secondId, Is.EqualTo(firstId));
+        Assert.That(await CountQuotes(), Is.EqualTo(before + 1));
+    }
+
+    [Test]
+    public async Task A_retry_gets_the_same_status_and_location()
+    {
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        var first = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers);
+        var second = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers);
+        Assert.That(first.Status, Is.EqualTo(201));
+        Assert.That(second.Status, Is.EqualTo(201));
+        Assert.That(second.Headers["Location"], Is.EqualTo(first.Headers["Location"]));
+    }
+
+    [Test]
+    public async Task Posts_without_a_key_each_create_a_quote()
+    {
+        int before = await CountQuotes();
+        var first = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson);
+        var second = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson);
+        string firstId = JsonDocument.Parse(first.Text).RootElement.GetProperty("Id").GetString()!;
+        string secondId = JsonDocument.Parse(second.Text).RootElement.GetProperty("Id").GetString()!;
+        Assert.That(secondId, Is.Not.EqualTo(firstId));
+        Assert.That(await CountQuotes(), Is.EqualTo(before + 2));
+    }
+
+
+    private const string DifferentJson = "{\"Amount\":20000,\"AnnualRate\":0.06,\"TermMonths\":12}";
+
+    [Test]
+    public async Task A_reused_key_with_a_different_body_answers_422()
+    {
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        var first = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers);
+        var second = await SendJson(HttpMethod.Post, "/loan-quotes", DifferentJson, headers);
+        Assert.That(first.Status, Is.EqualTo(201));
+        Assert.That(second.Status, Is.EqualTo(422));
+    }
+
+    [Test]
+    public async Task The_422_creates_no_quote()
+    {
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers);
+        int before = await CountQuotes();
+        await SendJson(HttpMethod.Post, "/loan-quotes", DifferentJson, headers);
+        Assert.That(await CountQuotes(), Is.EqualTo(before));
+    }
+
+    [Test]
+    public async Task The_original_request_still_replays_after_a_422()
+    {
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        var first = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers);
+        await SendJson(HttpMethod.Post, "/loan-quotes", DifferentJson, headers);
+        var again = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers);
+        Assert.That(again.Status, Is.EqualTo(201));
+        string firstId = JsonDocument.Parse(first.Text).RootElement.GetProperty("Id").GetString()!;
+        string againId = JsonDocument.Parse(again.Text).RootElement.GetProperty("Id").GetString()!;
+        Assert.That(againId, Is.EqualTo(firstId));
+    }
+
+
+    [Test]
+    public async Task The_limit_answers_429_with_Retry_After()
+    {
+        var headers = new Dictionary<string, string> { ["X-Client-Id"] = Guid.NewGuid().ToString() };
+        var results = new List<(int Status, Dictionary<string, string> Headers, string Text)>();
+        for (int i = 0; i < 21; i++)
+        {
+            results.Add(await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers));
+        }
+        var last = results[20];
+        Assert.That(last.Status, Is.EqualTo(429));
+        Assert.That(int.Parse(last.Headers["Retry-After"]), Is.GreaterThanOrEqualTo(1));
+    }
+
+    [Test]
+    public async Task Another_client_is_not_held_back_by_the_first()
+    {
+        var headers = new Dictionary<string, string> { ["X-Client-Id"] = Guid.NewGuid().ToString() };
+        for (int i = 0; i < 21; i++)
+        {
+            await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, headers);
+        }
+        var other = new Dictionary<string, string> { ["X-Client-Id"] = Guid.NewGuid().ToString() };
+        var result = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, other);
+        Assert.That(result.Status, Is.EqualTo(201));
+    }
+
+    [Test]
+    public async Task A_replayed_create_does_not_use_up_the_limit()
+    {
+        var client = new Dictionary<string, string> { ["X-Client-Id"] = Guid.NewGuid().ToString() };
+        var keyed = new Dictionary<string, string>(client) { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        var first = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, keyed);
+        for (int i = 0; i < 19; i++)
+        {
+            await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, client);
+        }
+        var again = await SendJson(HttpMethod.Post, "/loan-quotes", QuoteJson, keyed);
+        Assert.That(again.Status, Is.EqualTo(201));
+        string firstId = JsonDocument.Parse(first.Text).RootElement.GetProperty("Id").GetString()!;
+        string againId = JsonDocument.Parse(again.Text).RootElement.GetProperty("Id").GetString()!;
+        Assert.That(againId, Is.EqualTo(firstId));
+    }
+
+
+    [Test]
+    public async Task A_retry_of_an_accept_gets_the_original_200()
+    {
+        string id = await CreateQuote();
+        string path = $"/loan-quotes/{id}/acceptance";
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        var first = await SendRaw(HttpMethod.Post, path, headers);
+        var second = await SendRaw(HttpMethod.Post, path, headers);
+        Assert.That(first.Status, Is.EqualTo(200));
+        Assert.That(second.Status, Is.EqualTo(200));
+        Assert.That(second.Text, Is.EqualTo(first.Text));
+        Assert.That(second.Headers["Cache-Control"], Is.EqualTo("no-cache"));
+    }
+
+    [Test]
+    public async Task A_plain_accept_after_a_keyed_accept_still_answers_409()
+    {
+        string id = await CreateQuote();
+        string path = $"/loan-quotes/{id}/acceptance";
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+        await SendRaw(HttpMethod.Post, path, headers);
+        var plain = await SendRaw(HttpMethod.Post, path);
+        var retry = await SendRaw(HttpMethod.Post, path, headers);
+        Assert.That(plain.Status, Is.EqualTo(409));
+        Assert.That(retry.Status, Is.EqualTo(200));
+    }
+
+    [Test]
+    public async Task A_retry_with_a_stale_etag_still_gets_the_original_200()
+    {
+        string id = await CreateQuote();
+        string path = $"/loan-quotes/{id}/acceptance";
+        var read = await SendRaw(HttpMethod.Get, $"/loan-quotes/{id}");
+        string oldTag = read.Headers["ETag"];
+        var headers = new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString(), ["If-Match"] = oldTag };
+        var first = await SendRaw(HttpMethod.Post, path, headers);
+        var retry = await SendRaw(HttpMethod.Post, path, headers);
+        Assert.That(first.Status, Is.EqualTo(200));
+        Assert.That(retry.Status, Is.EqualTo(200));
+    }
+}
 ```
 
-### `Controllers\ApiControllerBase.cs`
+### `ReferenceServer\Program.cs`
+
+```csharp
+using LoanCalculator;
+
+// Ping and Test. It listens on http://localhost:5000, the address the lessons use.
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://localhost:5000");
+
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    // Send property names exactly as they are written in C#.
+    options.JsonSerializerOptions.PropertyNamingPolicy = null;
+});
+
+var app = builder.Build();
+app.MapControllers();
+app.Run();
+```
+
+### `ReferenceServer\QuoteStore.cs`
+
+```csharp
+using System.Collections.Concurrent;
+using System.IO;
+using System.Text.Json;
+
+namespace LoanCalculator.Ch01.ReferenceServer;
+
+// One stored loan quote. The record can't be changed in place, so a change makes a new copy of it.
+public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
+
+// The in-memory store for loan quotes. It lives as long as the server process does.
+// Each operation is safe on its own, but two operations that depend on each other can still interleave.
+public static class QuoteStore
+{
+    // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+    public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    private static readonly ConcurrentDictionary<string, Quote> quotes = new(
+        LoadSeed().Select(quote => new KeyValuePair<string, Quote>(quote.Id, quote)));
+
+    // The quotes the store holds when the program starts. They come from seed-quotes.json, which is copied next to the program.
+    private static List<Quote> LoadSeed()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "seed-quotes.json");
+        return JsonSerializer.Deserialize<List<Quote>>(File.ReadAllText(path))!;
+    }
+    public static IReadOnlyList<Quote> All() => quotes.Values.ToList();
+
+    public static Quote? Find(string id) => quotes.TryGetValue(id, out var quote) ? quote : null;
+
+    public static Quote Replace(string id, decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var existing = quotes[id];
+        var quote = new Quote(id, amount, annualRate, termMonths, payment, existing.Status);
+        quotes[id] = quote;
+        return quote;
+    }
+
+    public static bool Remove(string id) => quotes.TryRemove(id, out _);
+
+    public static Quote Accept(string id)
+    {
+        var accepted = quotes[id] with { Status = "Accepted" };
+        quotes[id] = accepted;
+        return accepted;
+    }
+
+    public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var quote = new Quote(Guid.NewGuid().ToString(), amount, annualRate, termMonths, payment, "Open");
+        quotes[quote.Id] = quote;
+        return quote;
+    }
+}
+```
+
+### `ReferenceServer\Requests.cs`
+
+```csharp
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+
+namespace LoanCalculator.Ch01.ReferenceServer;
+
+// Checks on the request body and RequestId. Each check adds its messages to the errors list,
+// so one response reports every problem.
+public static class Requests
+{
+    public static bool IsJson(HttpRequest request) =>
+        request.ContentType is not null
+        && request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
+
+    // Reads the body and parses it. Returns null when the body isn't a JSON object, and adds the reason to the errors.
+    public static async Task<JsonElement?> ReadBodyAsync(HttpRequest request, List<string> errors)
+    {
+        using var reader = new StreamReader(request.Body, leaveOpen: true);
+        string text = await reader.ReadToEndAsync();
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                errors.Add("The body must be a JSON object.");
+                return null;
+            }
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            errors.Add("The body must be valid JSON.");
+            return null;
+        }
+    }
+
+    // RequestId is optional in a body. When the body has one, it must be a string that isn't empty or only spaces.
+    // Returns null when there is none, or when it fails, and adds the message in the second case.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
+
+    // The Test endpoints require RequestId: it must be a string that isn't empty or only spaces.
+    public static string? ReadRequestId(JsonElement body, List<string> errors)
+    {
+        if (body.TryGetProperty("RequestId", out var element)
+            && element.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId is required.");
+        return null;
+    }
+}
+```
+
+### `ReferenceServer\seed-quotes.json`
+
+```csharp
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
+```
+
+### `ReferenceServer\Controllers\ApiControllerBase.cs`
 
 ```csharp
 using LoanCalculator;
@@ -37,7 +1065,7 @@ public abstract class ApiControllerBase : ControllerBase
 }
 ```
 
-### `Controllers\CalculatorController.cs`
+### `ReferenceServer\Controllers\CalculatorController.cs`
 
 ```csharp
 using System.Text.Json;
@@ -63,10 +1091,10 @@ public sealed class CalculatorController : ApiControllerBase
         {
             return Rejected(400, null, errors);
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
-            return Rejected(400, requestId, errors);
+            return Rejected(400, null, errors);
         }
         errors.AddRange(CheckTermsPresent(body.Value));
         if (errors.Count > 0)
@@ -107,7 +1135,7 @@ public sealed class CalculatorController : ApiControllerBase
 }
 ```
 
-### `Controllers\CoreController.cs`
+### `ReferenceServer\Controllers\CoreController.cs`
 
 ```csharp
 using System.Globalization;
@@ -166,12 +1194,10 @@ public sealed class CoreController : ApiControllerBase
 }
 ```
 
-### `Controllers\QuotesController.cs`
+### `ReferenceServer\Controllers\QuotesController.cs`
 
 ```csharp
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using LoanCalculator;
 using Microsoft.AspNetCore.Mvc;
@@ -181,29 +1207,7 @@ namespace LoanCalculator.Ch01.ReferenceServer.Controllers;
 // The loan quote endpoints. The quotes live in QuoteStore, so they last only as long as the server runs.
 public sealed class QuotesController : ApiControllerBase
 {
-    // Answers already given for an Idempotency-Key. A retried request gets the saved answer, not a second quote.
-    private static readonly Dictionary<string, (int Status, object Answer, string Location, string Fingerprint)> Idempotency = new();
-
-    // Creates are limited to 20 in any 60-second window. Retried requests with a saved answer don't count.
-    private const int CreateLimit = 20;
-    private static readonly TimeSpan CreateWindow = TimeSpan.FromSeconds(60);
-    private static readonly List<DateTime> CreateTimes = new();
-    private static readonly object CreateGate = new();
-    // The answer for a quote: the response base first, then the quote's own fields.
-    private static object Answer(string? requestId, Quote quote) => new
-    {
-        RequestId = requestId,
-        Success = true,
-        Errors = new List<string>(),
-        quote.Id,
-        quote.Amount,
-        quote.AnnualRate,
-        quote.TermMonths,
-        quote.MonthlyPayment,
-        quote.Status,
-    };
-
-    // Reads the body and its RequestId. When the body isn't usable, the error answer comes back instead.
+    // Reads the body and its optional RequestId. When the body isn't usable, the error answer comes back instead.
     private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
     {
         if (!Requests.IsJson(Request))
@@ -216,7 +1220,7 @@ public sealed class QuotesController : ApiControllerBase
         {
             return (null, null, Rejected(400, null, errors));
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
             return (null, null, Rejected(400, null, errors));
@@ -250,156 +1254,192 @@ public sealed class QuotesController : ApiControllerBase
         return errors;
     }
 
-    private static readonly string[] Sortable = { "Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment" };
-    private const string SortMessage = "sort must be Id, Amount, AnnualRate, TermMonths or MonthlyPayment, with a - in front to reverse the order.";
-    private const int DefaultPageSize = 10;
-    private const int MaxPageSize = 100;
-
-    // Reads a query value as text, or null when the caller didn't send it.
-    private string? Param(string name) => Request.Query.TryGetValue(name, out var value) ? value.ToString() : null;
-
-    // Reads a positive whole number. An empty value means the default.
-    private static (int Value, List<string> Errors) ParsePositive(string? text, string name, int fallback, int maximum = int.MaxValue)
+    // The answer for a quote: RequestId first, but only when the request sent one. Then the quote's own fields.
+    private static Dictionary<string, object?> Answer(string? requestId, Quote quote)
     {
-        if (string.IsNullOrEmpty(text))
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
         {
-            return (fallback, new List<string>());
+            answer["RequestId"] = requestId;
         }
-        if (!int.TryParse(text, out var value) || value < 1)
-        {
-            return (0, new List<string> { $"{name} must be a whole number of 1 or more." });
-        }
-        if (value > maximum)
-        {
-            return (0, new List<string> { $"{name} must be {maximum} or less." });
-        }
-        return (value, new List<string>());
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Id"] = quote.Id;
+        answer["Amount"] = quote.Amount;
+        answer["AnnualRate"] = quote.AnnualRate;
+        answer["TermMonths"] = quote.TermMonths;
+        answer["MonthlyPayment"] = quote.MonthlyPayment;
+        answer["Status"] = quote.Status;
+        return answer;
     }
 
-    // Returns the quotes in the order asked for, or null when the field isn't one we can sort by.
-    // Sorting by Id first means quotes with the same value keep their Id order.
-    private static List<Quote>? SortQuotes(IReadOnlyList<Quote> quotes, string? text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return quotes.ToList();
-        }
-        bool descending = text.StartsWith('-');
-        string field = descending ? text[1..] : text;
-        if (!Sortable.Contains(field))
-        {
-            return null;
-        }
-        var byId = quotes.OrderBy(quote => quote.Id, StringComparer.Ordinal);
-        Func<Quote, IComparable> key = field switch
-        {
-            "Amount" => quote => quote.Amount,
-            "AnnualRate" => quote => quote.AnnualRate,
-            "TermMonths" => quote => quote.TermMonths,
-            "MonthlyPayment" => quote => quote.MonthlyPayment,
-            _ => quote => quote.Id,
-        };
-        return (descending ? byId.OrderByDescending(key) : byId.OrderBy(key)).ToList();
-    }
+    // POST /loan-quotes checks the body and the terms, works out the payment, and stores the quote.
+        // POST /loan-quotes creates a quote and answers 201 Created.
+    // Saved answers, by Idempotency-Key. A retry with a key that was used before gets the saved answer back.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SavedAnswer> SavedAnswers = new();
+    // How many creates one client may make in each 60-second window. The CREATE_LIMIT environment variable sets it.
+    private static readonly int CreateLimit = int.TryParse(Environment.GetEnvironmentVariable("CREATE_LIMIT"), out var limit) ? limit : 20;
+    private static readonly TimeSpan CreateWindow = TimeSpan.FromSeconds(60);
+    // Each client's count and the start of its window. A client is named by its X-Client-Id header, or "anonymous".
+    private static readonly Dictionary<string, (int Count, DateTime Started)> CreateCounts = new();
+    private static readonly object CreateLock = new();
+    private sealed record SavedAnswer(int Status, string Location, object Body, string Fingerprint);
+    // An accept's answer is saved under a key that also names the quote, so a key can't replay another quote's accept.
+    private static string AcceptKey(string quoteId, string key) => $"acceptance {quoteId} {key}";
 
-    private static readonly string[] AllowedQuery = { "page", "pageSize", "sort", "after", "fields", "Status", "TermMonths", "minAmount", "maxAmount", "minMonthlyPayment", "maxMonthlyPayment" };
-
-    // Keeps the quotes that match each filter. A filter with a value that breaks its rule adds an error.
-    private List<Quote> FilterQuotes(IReadOnlyList<Quote> quotes, List<string> errors)
+    [HttpPost("loan-quotes")]
+    public async Task<IActionResult> CreateQuote()
     {
-        var result = quotes.ToList();
-        var status = Param("Status");
-        if (status is not null)
+        // Read the body and the optional RequestId. ReadRequest sends the error answer itself when something is wrong.
+        var (body, requestId, error) = await ReadRequest();
+        if (error is not null)
         {
-            result = result.Where(quote => quote.Status == status).ToList();
+            return error;
         }
-        var term = Param("TermMonths");
-        if (term is not null)
+        // Check that each term is present and is a number.
+        var errors = CheckTerms(body!.Value, allRequired: true);
+        if (errors.Count > 0)
         {
-            if (int.TryParse(term, out var months))
+            return Rejected(400, requestId, errors);
+        }
+        // Turn the body into a LoanRequest, then check the rules for the terms.
+        LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
+        errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        // The Idempotency-Key is read after the body is checked, so an invalid request is never saved.
+        // The fingerprint stands for the request: the amount, the rate, and the term. Two requests with the same values match.
+        string fingerprint = $"{loan.Amount:F2}|{loan.AnnualRate:F4}|{loan.TermMonths}";
+        bool hasKey = Request.Headers.ContainsKey("Idempotency-Key");
+        string key = Request.Headers["Idempotency-Key"].ToString();
+        if (hasKey)
+        {
+            if (string.IsNullOrWhiteSpace(key))
             {
-                result = result.Where(quote => quote.TermMonths == months).ToList();
+                return Rejected(400, requestId, new List<string> { "Idempotency-Key must be text that isn't blank." });
+            }
+            // This key was used before, so send back the saved answer. Nothing new is created.
+            if (SavedAnswers.TryGetValue(key, out var saved))
+            {
+                // The same key with a different request is a mistake, so refuse it. Nothing is replayed or created.
+                if (saved.Fingerprint != fingerprint)
+                {
+                    return Rejected(422, requestId, new List<string> { "This Idempotency-Key was already used for a different request." });
+                }
+                Response.Headers.Location = saved.Location;
+                return StatusCode(saved.Status, saved.Body);
+            }
+        }
+        // Count this create against the client's window. A full window answers 429 with Retry-After and creates nothing.
+        string client = Request.Headers.TryGetValue("X-Client-Id", out var clientId) && !string.IsNullOrWhiteSpace(clientId) ? clientId.ToString() : "anonymous";
+        int waitSeconds = 0;
+        bool full = false;
+        lock (CreateLock)
+        {
+            DateTime now = DateTime.UtcNow;
+            var (count, started) = CreateCounts.TryGetValue(client, out var state) ? state : (0, now);
+            if (now - started >= CreateWindow)
+            {
+                count = 0;
+                started = now;
+            }
+            if (count >= CreateLimit)
+            {
+                full = true;
+                waitSeconds = (int)Math.Ceiling((started + CreateWindow - now).TotalSeconds);
             }
             else
             {
-                errors.Add("TermMonths must be a whole number.");
+                CreateCounts[client] = (count + 1, started);
             }
         }
-        result = RangeFilter(result, quote => quote.Amount, Param("minAmount"), Param("maxAmount"), "minAmount", "maxAmount", errors);
-        result = RangeFilter(result, quote => quote.MonthlyPayment, Param("minMonthlyPayment"), Param("maxMonthlyPayment"), "minMonthlyPayment", "maxMonthlyPayment", errors);
-        return result;
+        if (full)
+        {
+            Response.Headers["Retry-After"] = waitSeconds.ToString();
+            return Rejected(429, requestId, new List<string> { "Too many quotes were created in a short time. Wait, then try again." });
+        }
+        // Work out the payment, then store the new quote. Its status starts as Open.
+        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
+        // Point the Location header at the new quote. Save the answer under the key, if there is one, then answer 201 Created.
+        string location = $"/loan-quotes/{quote.Id}";
+        var created = Answer(requestId, quote);
+        if (hasKey)
+        {
+            SavedAnswers[key] = new SavedAnswer(201, location, created, fingerprint);
+        }
+        Response.Headers.Location = location;
+        return StatusCode(201, created);
     }
 
-    private static List<Quote> RangeFilter(List<Quote> quotes, Func<Quote, decimal> value, string? lowText, string? highText, string lowName, string highName, List<string> errors)
+    // The fields a list can be sorted by. The names are the same as the quote's fields.
+    private static readonly string[] SortFields = { "Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment" };
+    private const string SortMessage = "sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -.";
+    private static readonly string[] ListQueryNames = { "sort", "page", "pageSize", "after", "Status", "TermMonths", "AmountMin", "AmountMax", "fields", "RequestId" };
+    private static readonly string[] QuoteFields = { "Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status" };
+    private const string FieldsBlankMessage = "fields must name at least one field.";
+    private const string StatusMessage = "Status must be Open or Accepted.";
+    private const string TermMessage = "TermMonths must be a whole number.";
+    private const string AmountMinMessage = "AmountMin must be a number.";
+    private const string AmountMaxMessage = "AmountMax must be a number.";
+    private const string RangeMessage = "AmountMin can't be more than AmountMax.";
+
+    // The fields to show for one quote. With no fields asked for (null), the whole quote shows.
+    private static object PickFields(Quote quote, List<string>? names)
     {
-        decimal? low = ParseNumber(lowText, lowName, errors);
-        decimal? high = ParseNumber(highText, highName, errors);
-        if (low is not null && high is not null && low > high)
+        if (names is null)
         {
-            errors.Add($"{lowName} can't be more than {highName}.");
+            return quote;
         }
-        if (low is not null)
+        var shown = new Dictionary<string, object?>();
+        foreach (var fieldName in names)
         {
-            quotes = quotes.Where(quote => value(quote) >= low.Value).ToList();
+            shown[fieldName] = fieldName switch
+            {
+                "Id" => quote.Id,
+                "Amount" => quote.Amount,
+                "AnnualRate" => quote.AnnualRate,
+                "TermMonths" => quote.TermMonths,
+                "MonthlyPayment" => quote.MonthlyPayment,
+                _ => quote.Status,
+            };
         }
-        if (high is not null)
-        {
-            quotes = quotes.Where(quote => value(quote) <= high.Value).ToList();
-        }
-        return quotes;
+        return shown;
     }
 
-    private static decimal? ParseNumber(string? text, string name, List<string> errors)
+    // Build the address of the next page. It keeps every query value the caller sent, except the paging values, which change.
+    private string NextAddress(params (string Name, string Value)[] changes)
     {
-        if (text is null)
+        var parts = new List<string>();
+        foreach (var pair in Request.Query)
         {
-            return null;
+            if (pair.Key is "page" or "after" or "pageSize")
+            {
+                continue;
+            }
+            parts.Add($"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value.ToString())}");
         }
-        if (decimal.TryParse(text, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var number))
+        foreach (var (name, value) in changes)
         {
-            return number;
+            parts.Add($"{Uri.EscapeDataString(name)}={Uri.EscapeDataString(value)}");
         }
-        errors.Add($"{name} must be a number.");
-        return null;
-    }
-
-    // The next page's address keeps every other query value the caller sent, and sets page last.
-    private string NextPageLink(int page)
-    {
-        var parts = Request.Query.Where(pair => pair.Key != "page").Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value.ToString())}").ToList();
-        parts.Add($"page={page}");
         return "/loan-quotes?" + string.Join("&", parts);
     }
+    private const string PageMessage = "page must be a whole number of 1 or more.";
+    private const string PageSizeMessage = "pageSize must be a whole number from 1 to 100.";
+    private const string AfterBlankMessage = "after must be the Id of a quote, not blank.";
+    private const string AfterPageMessage = "after can't be used with page. Send only the Next address to move through the list.";
+    private const string AfterSortMessage = "after works only in Id order. Leave out sort, or use sort=Id.";
 
-    private static readonly string[] Fields = { "Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status" };
-
-    // Each quote with only the requested fields. Id is always included.
-    private static List<object> ShapeQuotes(IEnumerable<Quote> quotes, List<string> requested)
+    // GET /loan-quotes lists the quotes. sort orders them, and ties keep the Id order.
+    // The list's own ETag is a fingerprint of the whole answer. A matching If-None-Match gets 304 with no body.
+    private IActionResult CachedAnswer(Dictionary<string, object?> payload)
     {
-        if (requested.Count == 0)
-        {
-            return quotes.Cast<object>().ToList();
-        }
-        var names = new List<string> { "Id" };
-        names.AddRange(requested.Where(name => name != "Id"));
-        return quotes.Select(quote => (object)names.ToDictionary(name => name, name => FieldValue(quote, name))).ToList();
-    }
-
-    private static object FieldValue(Quote quote, string name) => name switch
-    {
-        "Id" => quote.Id,
-        "Amount" => quote.Amount,
-        "AnnualRate" => quote.AnnualRate,
-        "TermMonths" => quote.TermMonths,
-        "MonthlyPayment" => quote.MonthlyPayment,
-        _ => quote.Status,
-    };
-
-    // The ETag is a fingerprint of the whole answer, so any change to the list changes it.
-    private IActionResult CachedAnswer(object payload)
-    {
-        string body = JsonSerializer.Serialize(payload);
-        string tag = "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body)))[..16].ToLowerInvariant() + "\"";
+        string text = System.Text.Json.JsonSerializer.Serialize(payload);
+        string hash = System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        string tag = "\"" + hash[..16].ToLowerInvariant() + "\"";
         Response.Headers["Cache-Control"] = "max-age=60";
         Response.Headers["ETag"] = tag;
         if (Request.Headers["If-None-Match"].ToString() == tag)
@@ -412,450 +1452,366 @@ public sealed class QuotesController : ApiControllerBase
     [HttpGet("loan-quotes")]
     public IActionResult ListQuotes()
     {
-        Response.Headers["Cache-Control"] = "max-age=60";
-        var unknown = Request.Query.Keys.Where(name => !AllowedQuery.Contains(name)).ToList();
-        if (unknown.Count > 0)
+        // A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
         {
-            return Rejected(400, null, unknown.Select(name => $"Unknown query parameter: {name}.").ToList());
+            requestId = values.ToString();
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
         }
-        var errors = new List<string>();
-        var requested = (Param("fields") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
-        errors.AddRange(requested.Where(name => !Fields.Contains(name)).Select(name => $"fields has an unknown name: {name}."));
-        var (size, sizeErrors) = ParsePositive(Param("pageSize"), "pageSize", DefaultPageSize, MaxPageSize);
-        errors.AddRange(sizeErrors);
-        var filtered = FilterQuotes(QuoteStore.All(), errors);
-        var sorted = SortQuotes(filtered, Param("sort"));
-        if (sorted is null)
+        // sort names the field to order by. A leading - sorts descending. The default is Id.
+        string sortValue = Request.Query.TryGetValue("sort", out var sortValues) ? sortValues.ToString() : "Id";
+        bool descending = sortValue.StartsWith('-');
+        string field = descending ? sortValue[1..] : sortValue;
+        if (!SortFields.Contains(field))
         {
-            errors.Add(SortMessage);
+            return Rejected(400, requestId, new List<string> { SortMessage });
         }
-        if (errors.Count > 0)
+        // Order by Id first. OrderBy and OrderByDescending are stable, so ties keep the Id order.
+        // Each query name must be one the list takes. A name it doesn't know is refused, so a typo can't pass silently.
+        foreach (var name in Request.Query.Keys)
         {
-            return Rejected(400, null, errors);
+            if (!ListQueryNames.Contains(name))
+            {
+                return Rejected(400, requestId, new List<string> { $"{name} is not a query name the list takes." });
+            }
         }
-        var ordered = sorted!;
-        if (Request.Query.ContainsKey("after"))
+        // fields picks which fields each quote shows. Id always comes first, even when the caller leaves it out.
+        List<string>? wanted = null;
+        if (Request.Query.TryGetValue("fields", out var fieldsValues))
         {
+            string fieldsText = fieldsValues.ToString();
+            if (string.IsNullOrWhiteSpace(fieldsText))
+            {
+                return Rejected(400, requestId, new List<string> { FieldsBlankMessage });
+            }
+            wanted = new List<string> { "Id" };
+            foreach (var fieldName in fieldsText.Split(','))
+            {
+                if (!QuoteFields.Contains(fieldName))
+                {
+                    return Rejected(400, requestId, new List<string> { $"{fieldName} is not a field a quote has." });
+                }
+                if (!wanted.Contains(fieldName))
+                {
+                    wanted.Add(fieldName);
+                }
+            }
+        }
+        // Filters keep only the quotes that match. They run before sorting and paging, so TotalCount counts matches only.
+        IEnumerable<Quote> matching = QuoteStore.All();
+        if (Request.Query.TryGetValue("Status", out var statusValues))
+        {
+            string status = statusValues.ToString();
+            if (status != "Open" && status != "Accepted")
+            {
+                return Rejected(400, requestId, new List<string> { StatusMessage });
+            }
+            matching = matching.Where(q => q.Status == status);
+        }
+        if (Request.Query.TryGetValue("TermMonths", out var termValues))
+        {
+            if (!int.TryParse(termValues.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out int term))
+            {
+                return Rejected(400, requestId, new List<string> { TermMessage });
+            }
+            matching = matching.Where(q => q.TermMonths == term);
+        }
+        // AmountMin and AmountMax keep the quotes between two amounts, both included. Either one can be left out.
+        decimal? minimum = null;
+        decimal? maximum = null;
+        if (Request.Query.TryGetValue("AmountMin", out var minValues))
+        {
+            if (!decimal.TryParse(minValues.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal min))
+            {
+                return Rejected(400, requestId, new List<string> { AmountMinMessage });
+            }
+            minimum = min;
+        }
+        if (Request.Query.TryGetValue("AmountMax", out var maxValues))
+        {
+            if (!decimal.TryParse(maxValues.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal max))
+            {
+                return Rejected(400, requestId, new List<string> { AmountMaxMessage });
+            }
+            maximum = max;
+        }
+        if (minimum is not null && maximum is not null && minimum > maximum)
+        {
+            return Rejected(400, requestId, new List<string> { RangeMessage });
+        }
+        if (minimum is not null)
+        {
+            matching = matching.Where(q => q.Amount >= minimum.Value);
+        }
+        if (maximum is not null)
+        {
+            matching = matching.Where(q => q.Amount <= maximum.Value);
+        }
+        var byId = matching.OrderBy(q => q.Id, StringComparer.Ordinal);
+        IEnumerable<Quote> ordered = field switch
+        {
+            "Amount" => descending ? byId.OrderByDescending(q => q.Amount) : byId.OrderBy(q => q.Amount),
+            "AnnualRate" => descending ? byId.OrderByDescending(q => q.AnnualRate) : byId.OrderBy(q => q.AnnualRate),
+            "TermMonths" => descending ? byId.OrderByDescending(q => q.TermMonths) : byId.OrderBy(q => q.TermMonths),
+            "MonthlyPayment" => descending ? byId.OrderByDescending(q => q.MonthlyPayment) : byId.OrderBy(q => q.MonthlyPayment),
+            _ => descending ? byId.OrderByDescending(q => q.Id, StringComparer.Ordinal) : byId,
+        };
+        // The answer leaves RequestId out when the request didn't send one.
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
+        {
+            answer["RequestId"] = requestId;
+        }
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        // page picks which slice of the sorted list to answer, counting from 1. pageSize says how many quotes a slice holds.
+        string pageValue = Request.Query.TryGetValue("page", out var pageValues) ? pageValues.ToString() : "1";
+        string pageSizeValue = Request.Query.TryGetValue("pageSize", out var pageSizeValues) ? pageSizeValues.ToString() : "10";
+        if (!int.TryParse(pageValue, NumberStyles.None, CultureInfo.InvariantCulture, out int page) || page < 1)
+        {
+            return Rejected(400, requestId, new List<string> { PageMessage });
+        }
+        if (!int.TryParse(pageSizeValue, NumberStyles.None, CultureInfo.InvariantCulture, out int pageSize) || pageSize < 1 || pageSize > 100)
+        {
+            return Rejected(400, requestId, new List<string> { PageSizeMessage });
+        }
+        // Skip the quotes on the earlier pages, then take one page's worth. A page past the end is empty.
+        var all = ordered.ToList();
+        // after is a cursor: the Id of the last quote the caller saw. It works only in Id order, and it replaces page.
+        if (Request.Query.TryGetValue("after", out var afterValues))
+        {
+            string after = afterValues.ToString();
+            if (string.IsNullOrWhiteSpace(after))
+            {
+                return Rejected(400, requestId, new List<string> { AfterBlankMessage });
+            }
             if (Request.Query.ContainsKey("page"))
             {
-                return Rejected(400, null, new List<string> { "Send either page or after, not both." });
+                return Rejected(400, requestId, new List<string> { AfterPageMessage });
             }
-            string after = Param("after") ?? "";
-            int start = 0;
-            if (after.Length > 0)
+            if (Request.Query.ContainsKey("sort") && sortValue != "Id")
             {
-                int index = ordered.Select(quote => quote.Id).ToList().IndexOf(after);
-                if (index < 0)
-                {
-                    return Rejected(400, null, new List<string> { "after must be the Id of a quote on the list." });
-                }
-                start = index + 1;
+                return Rejected(400, requestId, new List<string> { AfterSortMessage });
             }
-            var found = ordered.Skip(start).Take(size).ToList();
-            string? nextCursor = start + size < ordered.Count && found.Count > 0 ? found[^1].Id : null;
-            return CachedAnswer(new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = ShapeQuotes(found, requested), PageSize = size, TotalCount = ordered.Count, NextCursor = nextCursor });
+            // Ids are compared as text, which keeps the same order as the Id sort above.
+            var remaining = all.Where(q => string.CompareOrdinal(q.Id, after) > 0).ToList();
+            var cursorItems = remaining.Take(pageSize).ToList();
+            string? cursorNext = null;
+            if (remaining.Count > pageSize)
+            {
+                cursorNext = NextAddress(("after", cursorItems[^1].Id), ("pageSize", pageSize.ToString()));
+            }
+            answer["Quotes"] = cursorItems.Select(q => PickFields(q, wanted)).ToList();
+            answer["Page"] = null;
+            answer["PageSize"] = pageSize;
+            answer["TotalCount"] = all.Count;
+            answer["Next"] = cursorNext;
+            return CachedAnswer(answer);
         }
-        var (pageNumber, pageErrors) = ParsePositive(Param("page"), "page", 1);
-        if (pageErrors.Count > 0)
+        long skip = (long)(page - 1) * pageSize;
+        var items = skip >= all.Count ? new List<Quote>() : all.Skip((int)skip).Take(pageSize).ToList();
+        // Next is the address of the page after this one, or null on the last page. It keeps the sort and the page size.
+        string? next = null;
+        if (skip + pageSize < all.Count)
         {
-            return Rejected(400, null, pageErrors);
+            next = NextAddress(("page", (page + 1).ToString()), ("pageSize", pageSize.ToString()));
         }
-        int lastPage = Math.Max(1, (ordered.Count + size - 1) / size);
-        string? next = pageNumber < lastPage ? NextPageLink(pageNumber + 1) : null;
-        if (next is not null)
-        {
-            Response.Headers.Append("Link", $"<{next}>; rel=\"next\"");
-        }
-        var items = ordered.Skip((pageNumber - 1) * size).Take(size).ToList();
-        return CachedAnswer(new { RequestId = (string?)null, Success = true, Errors = new List<string>(), Quotes = ShapeQuotes(items, requested), Page = pageNumber, PageSize = size, TotalCount = ordered.Count, Next = next });
+        answer["Quotes"] = items.Select(q => PickFields(q, wanted)).ToList();
+        answer["Next"] = next;
+        answer["Page"] = page;
+        answer["PageSize"] = pageSize;
+        answer["TotalCount"] = all.Count;
+        return CachedAnswer(answer);
     }
 
-    // The seconds to wait before another create is allowed, or 0 when one is allowed now.
-    private static int SecondsUntilCreateAllowed()
-    {
-        lock (CreateGate)
-        {
-            DateTime now = DateTime.UtcNow;
-            CreateTimes.RemoveAll(time => now - time >= CreateWindow);
-            if (CreateTimes.Count < CreateLimit)
-            {
-                return 0;
-            }
-            return Math.Max(1, (int)Math.Ceiling((CreateWindow - (now - CreateTimes[0])).TotalSeconds));
-        }
-    }
-
-    [HttpPost("loan-quotes")]
-    public async Task<IActionResult> CreateQuote()
-    {
-        var (body, requestId, error) = await ReadRequest();
-        if (error is not null)
-        {
-            return error;
-        }
-        var errors = CheckTerms(body!.Value, allRequired: true);
-        if (errors.Count > 0)
-        {
-            return Rejected(400, requestId, errors);
-        }
-        LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
-        errors = Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths);
-        if (errors.Count > 0)
-        {
-            return Rejected(422, requestId, errors);
-        }
-        string key = Request.Headers["Idempotency-Key"].ToString();
-        string fingerprint = string.Join("|", loan.Amount, loan.AnnualRate, loan.TermMonths);
-        if (key != "" && Idempotency.TryGetValue(key, out var saved))
-        {
-            if (saved.Fingerprint != fingerprint)
-            {
-                return Rejected(422, requestId, new List<string> { "This Idempotency-Key was used with a different request." });
-            }
-            Response.Headers.Location = saved.Location;
-            return StatusCode(saved.Status, saved.Answer);
-        }
-        int wait = SecondsUntilCreateAllowed();
-        if (wait > 0)
-        {
-            Response.Headers["Retry-After"] = wait.ToString(CultureInfo.InvariantCulture);
-            return Rejected(429, requestId, new List<string> { "Too many quotes were created recently. Wait for the Retry-After time, then try again." });
-        }
-        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
-        Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
-        lock (CreateGate)
-        {
-            CreateTimes.Add(DateTime.UtcNow);
-        }
-        string location = $"/loan-quotes/{quote.Id}";
-        object answer = Answer(requestId, quote);
-        if (key != "")
-        {
-            Idempotency[key] = (201, answer, location, fingerprint);
-        }
-        Response.Headers.Location = location;
-        return StatusCode(201, answer);
-    }
-
-    // The ETag is a short fingerprint of the quote's fields, written the same way in every language.
+    // GET /loan-quotes/{id} answers with one quote. RequestId comes from the query string, as on the list route.
+        // GET /loan-quotes/{id} answers with one quote, or 404 when the store doesn't hold it.
+    // The ETag is a fingerprint of the quote's fields. It changes when any field changes.
     private static string QuoteEtag(Quote quote)
     {
-        string text = string.Join("|", quote.Id, quote.Amount.ToString("F2", CultureInfo.InvariantCulture), quote.AnnualRate.ToString("F4", CultureInfo.InvariantCulture), quote.TermMonths.ToString(CultureInfo.InvariantCulture), quote.MonthlyPayment.ToString("F2", CultureInfo.InvariantCulture), quote.Status);
-        return "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant() + "\"";
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        string text = string.Join("|", quote.Id, quote.Amount.ToString("F2", culture), quote.AnnualRate.ToString("F4", culture), quote.TermMonths.ToString(culture), quote.MonthlyPayment.ToString("F2", culture), quote.Status);
+        string hash = System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        return "\"" + hash[..16].ToLowerInvariant() + "\"";
     }
 
     [HttpGet("loan-quotes/{id}")]
     public IActionResult GetQuote(string id)
     {
+        // A GET has no body, so the RequestId comes from the query string. It's optional.
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            // If the caller sent a RequestId, it must be text that isn't blank.
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        // Look up the quote by its Id. A null result means the store doesn't hold it.
         Quote? quote = QuoteStore.Find(id);
         if (quote is null)
         {
-            return Rejected(404, null, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
-        string tag = QuoteEtag(quote);
+        // The header tells the client how long it may keep this copy. Then answer 200 OK with the quote.
         Response.Headers["Cache-Control"] = "max-age=60";
+        string tag = QuoteEtag(quote);
         Response.Headers["ETag"] = tag;
+        // If the client's copy has this ETag, nothing has changed. Answer 304 with no body.
         if (Request.Headers["If-None-Match"].ToString() == tag)
         {
             return StatusCode(304);
         }
-        return StatusCode(200, Answer(null, quote));
+        return StatusCode(200, Answer(requestId, quote));
     }
 
-    // Changes a quote's terms. A PUT must send all three terms, and a PATCH sends only the ones that change.
-    private async Task<IActionResult> ChangeQuote(string id, bool replacing)
+    // PUT /loan-quotes/{id} replaces the terms of an open quote. The payment is worked out again.
+        // PUT /loan-quotes/{id} replaces the terms of an open quote. The payment is worked out again.
+    [HttpPut("loan-quotes/{id}")]
+    public async Task<IActionResult> ChangeQuote(string id)
     {
+        // Read the body and the optional RequestId.
         var (body, requestId, error) = await ReadRequest();
         if (error is not null)
         {
             return error;
         }
-        Quote? quote = QuoteStore.Find(id);
-        if (quote is null)
+        // The quote must exist before it can be changed.
+        Quote? existing = QuoteStore.Find(id);
+        if (existing is null)
         {
-            return Rejected(404, requestId, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
-        if (quote.Status == "Accepted")
+        // An accepted quote can't be changed.
+        if (existing.Status == "Accepted")
         {
-            return Rejected(409, requestId, new List<string> { "The quote has been accepted, so its terms can't change." });
+            return Rejected(409, requestId, new List<string> { "An accepted quote can't be changed." });
         }
-        var errors = CheckTerms(body!.Value, replacing);
+        // A PUT replaces all three terms, so each one must be present and a number.
+        var errors = CheckTerms(body!.Value, allRequired: true);
         if (errors.Count > 0)
         {
             return Rejected(400, requestId, errors);
         }
-        decimal amount = body.Value.TryGetProperty("Amount", out var amountValue) ? amountValue.GetDecimal() : quote.Amount;
-        decimal annualRate = body.Value.TryGetProperty("AnnualRate", out var rateValue) ? rateValue.GetDecimal() : quote.AnnualRate;
-        int termMonths = body.Value.TryGetProperty("TermMonths", out var termValue) ? termValue.GetInt32() : quote.TermMonths;
-        errors = Validation.ValidateTerms(amount, annualRate, termMonths);
+        // Check the rules for the new terms.
+        LoanRequest loan = body.Value.Deserialize<LoanRequest>()!;
+        errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
         if (errors.Count > 0)
         {
-            return Rejected(422, requestId, errors);
+            return Rejected(400, requestId, errors);
         }
-        decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
-        Quote updated = QuoteStore.Replace(id, amount, annualRate, termMonths, payment)!;
-        return StatusCode(200, Answer(requestId, updated));
+        // Work out the payment for the new terms, and replace the quote. The status is kept.
+        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
+        Quote changed = QuoteStore.Replace(id, loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
+        // Answer 200 OK with the changed quote.
+        return StatusCode(200, Answer(requestId, changed));
     }
 
-    [HttpPut("loan-quotes/{id}")]
-    public Task<IActionResult> ReplaceQuote(string id) => ChangeQuote(id, replacing: true);
-
-    [HttpPatch("loan-quotes/{id}")]
-    public Task<IActionResult> ChangeQuoteFields(string id) => ChangeQuote(id, replacing: false);
-
+    // DELETE /loan-quotes/{id} removes a quote. A successful delete has no body, so RequestId comes back in a header.
+        // DELETE /loan-quotes/{id} removes a quote. A successful delete has no body, so RequestId comes back in a header.
     [HttpDelete("loan-quotes/{id}")]
     public IActionResult DeleteQuote(string id)
     {
+        // A DELETE has no body, so the RequestId comes from the query string. It's optional.
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            // If the caller sent a RequestId, it must be text that isn't blank.
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        // Remove the quote. Remove returns false when the store didn't hold it.
         if (!QuoteStore.Remove(id))
         {
-            return Rejected(404, null, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
-        return StatusCode(204);
+        // A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+        if (requestId is not null)
+        {
+            Response.Headers["RequestId"] = requestId;
+        }
+        // Answer 204 No Content.
+        return NoContent();
     }
 
+    // POST /loan-quotes/{id}/acceptance accepts an open quote. The body is optional, and it can carry RequestId.
+        // POST /loan-quotes/{id}/acceptance accepts an open quote. The body is optional, and it can carry RequestId.
     [HttpPost("loan-quotes/{id}/acceptance")]
     public async Task<IActionResult> AcceptQuote(string id)
     {
-        var (_, requestId, error) = await ReadRequest();
-        if (error is not null)
+        // Read the body only when the request has one. An empty request has no RequestId.
+        string? requestId = null;
+        if (Request.ContentLength is > 0)
         {
-            return error;
-        }
-        string key = Request.Headers["Idempotency-Key"].ToString();
-        string fingerprint = "accept:" + id;
-        if (key != "" && Idempotency.TryGetValue(key, out var saved))
-        {
-            if (saved.Fingerprint != fingerprint)
+            var (_, rid, error) = await ReadRequest();
+            if (error is not null)
             {
-                return Rejected(422, requestId, new List<string> { "This Idempotency-Key was used with a different request." });
+                return error;
             }
-            Response.Headers.Location = saved.Location;
-            return StatusCode(saved.Status, saved.Answer);
+            requestId = rid;
         }
+        // An Idempotency-Key that was used for this accept before gets the saved answer back. This runs before the checks below, so a retry never fails them.
+        bool hasKey = Request.Headers.ContainsKey("Idempotency-Key");
+        string key = Request.Headers["Idempotency-Key"].ToString();
+        if (hasKey)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                return Rejected(400, requestId, new List<string> { "Idempotency-Key must be text that isn't blank." });
+            }
+            if (SavedAnswers.TryGetValue(AcceptKey(id, key), out var saved))
+            {
+                Response.Headers["Cache-Control"] = "no-cache";
+                return StatusCode(saved.Status, saved.Body);
+            }
+        }
+        // The quote must exist.
         Quote? quote = QuoteStore.Find(id);
         if (quote is null)
         {
-            return Rejected(404, requestId, new List<string> { "No quote has that Id." });
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
         }
+        // If the client sent If-Match, it must hold the quote's current ETag. A changed quote answers 412 and accepts nothing.
         string ifMatch = Request.Headers["If-Match"].ToString();
         if (ifMatch != "" && ifMatch != QuoteEtag(quote))
         {
             return Rejected(412, requestId, new List<string> { "The quote has changed since you last read it." });
         }
-        if (QuoteStore.AcceptedAt(id) is not null)
+        // A quote can only be accepted once.
+        if (quote.Status == "Accepted")
         {
-            return Rejected(409, requestId, new List<string> { "The quote has already been accepted." });
+            return Rejected(409, requestId, new List<string> { "This quote has already been accepted." });
         }
-        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-        QuoteStore.Accept(id, stamp);
-        object answer = new { RequestId = requestId, Success = true, Errors = new List<string>(), QuoteId = id, AcceptedAt = stamp };
-        string location = $"/loan-quotes/{id}/acceptance";
-        if (key != "")
+        // An accept changes the quote, so its answer must not be reused from a cache.
+        Response.Headers["Cache-Control"] = "no-cache";
+        // Accept the quote, and answer 200 OK with the accepted quote.
+        var accepted = Answer(requestId, QuoteStore.Accept(id));
+        if (hasKey)
         {
-            Idempotency[key] = (201, answer, location, fingerprint);
+            SavedAnswers[AcceptKey(id, key)] = new SavedAnswer(200, string.Empty, accepted, string.Empty);
         }
-        Response.Headers.Location = location;
-        return StatusCode(201, answer);
-    }
-
-    [HttpGet("loan-quotes/{id}/acceptance")]
-    public IActionResult GetAcceptance(string id)
-    {
-        string? stamp = QuoteStore.AcceptedAt(id);
-        if (stamp is null)
-        {
-            return Rejected(404, null, new List<string> { "No quote has been accepted with that Id." });
-        }
-        return StatusCode(200, new { RequestId = (string?)null, Success = true, Errors = new List<string>(), QuoteId = id, AcceptedAt = stamp });
-    }
-}
-```
-
-### `Program.cs`
-
-```csharp
-using LoanCalculator;
-
-// Ping and Test. It listens on http://localhost:5000, the address the lessons use.
-var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls("http://localhost:5000");
-
-builder.Services.AddControllers().AddJsonOptions(options =>
-{
-    // Send property names exactly as they are written in C#.
-    options.JsonSerializerOptions.PropertyNamingPolicy = null;
-});
-
-var app = builder.Build();
-app.MapControllers();
-app.Run();
-```
-
-### `QuoteStore.cs`
-
-```csharp
-using System.Collections.Concurrent;
-
-namespace LoanCalculator.Ch01.ReferenceServer;
-
-// One stored loan quote. The record can't be changed in place, so a change makes a new copy of it.
-public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
-
-// The in-memory store for loan quotes. It lives as long as the server process does.
-// Each operation is safe on its own, but two operations that depend on each other can still interleave.
-public static class QuoteStore
-{
-    // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
-    public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-    // Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-    private static readonly ConcurrentDictionary<string, Quote> quotes = new(new[]
-    {
-        new KeyValuePair<string, Quote>("7c9e6679-7425-40de-944b-e07fc1f90ae7", new Quote("7c9e6679-7425-40de-944b-e07fc1f90ae7", 10000m, 0.06m, 12, 860.66m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000001", new Quote("00000000-0000-4000-8000-000000000001", 5000m, 0.03m, 12, 423.47m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000002", new Quote("00000000-0000-4000-8000-000000000002", 7500m, 0.035m, 24, 324.02m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000003", new Quote("00000000-0000-4000-8000-000000000003", 10000m, 0.04m, 36, 295.24m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000004", new Quote("00000000-0000-4000-8000-000000000004", 12500m, 0.045m, 48, 285.04m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000005", new Quote("00000000-0000-4000-8000-000000000005", 15000m, 0.05m, 60, 283.07m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000006", new Quote("00000000-0000-4000-8000-000000000006", 17500m, 0.055m, 12, 1502.14m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000007", new Quote("00000000-0000-4000-8000-000000000007", 20000m, 0.06m, 24, 886.41m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000008", new Quote("00000000-0000-4000-8000-000000000008", 22500m, 0.065m, 36, 689.6m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000009", new Quote("00000000-0000-4000-8000-000000000009", 25000m, 0.03m, 48, 553.36m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000010", new Quote("00000000-0000-4000-8000-000000000010", 27500m, 0.035m, 60, 500.27m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000011", new Quote("00000000-0000-4000-8000-000000000011", 30000m, 0.04m, 12, 2554.5m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000012", new Quote("00000000-0000-4000-8000-000000000012", 32500m, 0.045m, 24, 1418.55m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000013", new Quote("00000000-0000-4000-8000-000000000013", 35000m, 0.05m, 36, 1048.98m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000014", new Quote("00000000-0000-4000-8000-000000000014", 37500m, 0.055m, 48, 872.12m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000015", new Quote("00000000-0000-4000-8000-000000000015", 40000m, 0.06m, 60, 773.31m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000016", new Quote("00000000-0000-4000-8000-000000000016", 42500m, 0.065m, 12, 3667.6m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000017", new Quote("00000000-0000-4000-8000-000000000017", 45000m, 0.03m, 24, 1934.15m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000018", new Quote("00000000-0000-4000-8000-000000000018", 47500m, 0.035m, 36, 1391.85m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000019", new Quote("00000000-0000-4000-8000-000000000019", 50000m, 0.04m, 48, 1128.95m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000020", new Quote("00000000-0000-4000-8000-000000000020", 52500m, 0.045m, 60, 978.76m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000021", new Quote("00000000-0000-4000-8000-000000000021", 55000m, 0.05m, 12, 4708.41m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000022", new Quote("00000000-0000-4000-8000-000000000022", 57500m, 0.055m, 24, 2535.5m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000023", new Quote("00000000-0000-4000-8000-000000000023", 60000m, 0.06m, 36, 1825.32m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000024", new Quote("00000000-0000-4000-8000-000000000024", 62500m, 0.065m, 48, 1482.18m, "Open")),
-    });
-    private static readonly ConcurrentDictionary<string, string> acceptances = new(new[]
-    {
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000005", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000010", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000015", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000020", "2026-11-30T15:00:00Z"),
-    });
-
-    // Sorted by Id, so every request sees the same order. A dictionary doesn't keep an order of its own.
-    public static IReadOnlyList<Quote> All() => quotes.Values.OrderBy(quote => quote.Id, StringComparer.Ordinal).ToList();
-
-    public static Quote? Find(string quoteId) => quotes.TryGetValue(quoteId, out var quote) ? quote : null;
-
-    public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
-    {
-        var quote = new Quote(Guid.NewGuid().ToString(), amount, annualRate, termMonths, payment, "Open");
-        quotes[quote.Id] = quote;
-        return quote;
-    }
-
-    public static Quote? Replace(string quoteId, decimal amount, decimal annualRate, int termMonths, decimal payment)
-    {
-        if (!quotes.TryGetValue(quoteId, out var existing))
-        {
-            return null;
-        }
-        var updated = existing with { Amount = amount, AnnualRate = annualRate, TermMonths = termMonths, MonthlyPayment = payment };
-        quotes[quoteId] = updated;
-        return updated;
-    }
-
-    public static bool Remove(string quoteId)
-    {
-        acceptances.TryRemove(quoteId, out _);
-        return quotes.TryRemove(quoteId, out _);
-    }
-
-    public static void Accept(string quoteId, string acceptedAt)
-    {
-        if (quotes.TryGetValue(quoteId, out var quote))
-        {
-            quotes[quoteId] = quote with { Status = "Accepted" };
-        }
-        acceptances[quoteId] = acceptedAt;
-    }
-
-    public static string? AcceptedAt(string quoteId) => acceptances.TryGetValue(quoteId, out var stamp) ? stamp : null;
-}
-```
-
-### `Requests.cs`
-
-```csharp
-using System.Text.Json;
-using Microsoft.AspNetCore.Http;
-
-namespace LoanCalculator.Ch01.ReferenceServer;
-
-// Checks on the request body and RequestId. Each check adds its messages to the errors list,
-// so one response reports every problem.
-public static class Requests
-{
-    public static bool IsJson(HttpRequest request) =>
-        request.ContentType is not null
-        && request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
-
-    // Reads the body and parses it. Returns null when the body isn't a JSON object, and adds the reason to the errors.
-    public static async Task<JsonElement?> ReadBodyAsync(HttpRequest request, List<string> errors)
-    {
-        using var reader = new StreamReader(request.Body, leaveOpen: true);
-        string text = await reader.ReadToEndAsync();
-        try
-        {
-            using var document = JsonDocument.Parse(text);
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                errors.Add("The body must be a JSON object.");
-                return null;
-            }
-            return document.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            errors.Add("The body must be valid JSON.");
-            return null;
-        }
-    }
-
-    // RequestId must be a string that isn't empty or only spaces.
-    public static string? ReadRequestId(JsonElement body, List<string> errors)
-    {
-        if (body.TryGetProperty("RequestId", out var element)
-            && element.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(element.GetString()))
-        {
-            return element.GetString();
-        }
-        errors.Add("RequestId is required.");
-        return null;
+        return StatusCode(200, accepted);
     }
 }
 ```
 
 @python
-Where the files go (paths are relative to your project folder):
-
-```text
-└── ch01_reference_server/
-    ├── __init__.py   <- copy this file
-    ├── app.py   <- copy this file
-    └── store.py   <- copy this file
-```
-
-### `ch01_reference_server/__init__.py`
+### `ch01_reference_server\__init__.py`
 
 ```python
 """The reference server for the loan calculator in Python. It grows one chapter at a time."""
 ```
 
-### `ch01_reference_server/app.py`
+### `ch01_reference_server\app.py`
 
 ```python
 """The reference server for the loan calculator in Python, built on FastAPI.
@@ -863,47 +1819,56 @@ Where the files go (paths are relative to your project folder):
 Start it from your project folder with `python -m ch01_reference_server.app`.
 It listens on http://localhost:5000.
 """
-import hashlib
-import json
-import math
+import os
 import time
+import hashlib
+import math
+from urllib.parse import urlencode
+import json
 from datetime import datetime, timezone
 
 import uvicorn
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
+from fastapi import Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from loancalculator.payment import monthly_payment
 from loancalculator.validation import validate_terms
 from ch01_reference_server import store
 
-# Answers already given for an Idempotency-Key. A retried request gets the saved answer, not a second quote.
-IDEMPOTENCY: dict[str, dict] = {}
-
-# Creates are limited to 20 in any 60-second window. Retried requests with a saved answer don't count.
-CREATE_LIMIT = 20
-CREATE_WINDOW_SECONDS = 60
-CREATE_TIMES: list[float] = []
-
-
-def seconds_until_create_allowed() -> int:
-    now = time.monotonic()
-    while CREATE_TIMES and now - CREATE_TIMES[0] >= CREATE_WINDOW_SECONDS:
-        CREATE_TIMES.pop(0)
-    if len(CREATE_TIMES) < CREATE_LIMIT:
-        return 0
-    return max(1, math.ceil(CREATE_WINDOW_SECONDS - (now - CREATE_TIMES[0])))
-
-
-def replay_answer(key: str, fingerprint: str):
-    saved = IDEMPOTENCY.get(key)
-    if saved is None:
-        return None
-    if saved["fingerprint"] != fingerprint:
-        return rejected(422, None, ["This Idempotency-Key was used with a different request."])
-    return JSONResponse(saved["answer"], status_code=saved["status"], headers=saved["headers"])
-
 # Without this setting, GET /test/ would redirect to /test. With it, a missing value gets a 404.
 app = FastAPI(title="Loan Calculator", version="1.0", redirect_slashes=False)
+
+# How long a client may keep a copy of an answer. Each route passes this to its answer.
+CACHE_HEADERS = {"Cache-Control": "max-age=60"}
+
+# Saved answers, by Idempotency-Key. A retry with a key that was used before gets the saved answer back.
+SAVED_ANSWERS: dict = {}
+
+# An accept's answer is saved under a key that also names the quote, so a key can't replay another quote's accept.
+def accept_key(quote_id: str, key: str) -> str:
+    return f"acceptance {quote_id} {key}"
+
+# How many creates one client may make in each 60-second window. The CREATE_LIMIT environment variable sets it.
+CREATE_LIMIT = int(os.environ.get("CREATE_LIMIT", "20"))
+CREATE_WINDOW_SECONDS = 60
+# Each client's count and the start of its window. A client is named by its X-Client-Id header, or "anonymous".
+CREATE_COUNTS: dict = {}
+
+
+def quote_etag(quote: dict) -> str:
+    """A fingerprint of the quote's fields. It changes when any field changes."""
+    text = "|".join([quote["Id"], f"{quote['Amount']:.2f}", f"{quote['AnnualRate']:.4f}", str(quote["TermMonths"]), f"{quote['MonthlyPayment']:.2f}", quote["Status"]])
+    return '"' + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] + '"'
+
+
+def cached_answer(request: Request, payload: dict) -> Response:
+    """Answer a list with an ETag of its own. A matching If-None-Match gets 304 with no body."""
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    tag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+    headers = {**CACHE_HEADERS, "ETag": tag}
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
 
 
 def is_json(request: Request) -> bool:
@@ -982,23 +1947,48 @@ async def calculate_payment(request: Request):
         return rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
     errors = check_terms_present(body)
     if not errors:
         errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
         return rejected(400, request_id, errors)
     payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": [], "MonthlyPayment": float(payment)})
+    return JSONResponse({**envelope(request_id), "MonthlyPayment": float(payment)})
 
 
 # The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
 
 def envelope(request_id, **data) -> dict:
-    """The response base comes first, then the answer's own data."""
-    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
+
+
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def read_query_request_id(request: Request, errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, with the same rule."""
+    if "RequestId" not in request.query_params:
+        return None
+    value = request.query_params["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
 
 
 def check_terms(body: dict, required: bool) -> list:
@@ -1018,7 +2008,7 @@ def check_terms(body: dict, required: bool) -> list:
 
 
 async def read_body(request: Request):
-    """Reads a JSON object with a RequestId. Returns (body, None), or (None, the error answer)."""
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
     if not is_json(request):
         return None, unsupported_type()
     try:
@@ -1027,333 +2017,354 @@ async def read_body(request: Request):
         return None, rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return None, rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return None, rejected(400, None, ["RequestId is required."])
     return body, None
 
 
-from urllib.parse import urlencode
-
-SORTABLE = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment"]
-SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths or MonthlyPayment, with a - in front to reverse the order."
-DEFAULT_PAGE_SIZE = 10
-MAX_PAGE_SIZE = 100
-
-ALLOWED_QUERY = {"page", "pageSize", "sort", "after", "fields", "Status", "TermMonths", "minAmount", "maxAmount", "minMonthlyPayment", "maxMonthlyPayment"}
-
-
-def parse_positive(text, name, default, maximum=None):
-    # Returns the number and any errors. An empty value means the default.
-    if text is None or text == "":
-        return default, []
-    if not text.isdigit() or int(text) < 1:
-        return None, [f"{name} must be a whole number of 1 or more."]
-    value = int(text)
-    if maximum is not None and value > maximum:
-        return None, [f"{name} must be {maximum} or less."]
-    return value, []
-
-
-def sort_quotes(quotes, text):
-    # Returns the quotes in the order asked for, or None when the field isn't one we can sort by.
-    # Sorting by Id first means quotes with the same value keep their Id order.
-    if not text:
-        return quotes
-    descending = text.startswith("-")
-    field = text[1:] if descending else text
-    if field not in SORTABLE:
-        return None
-    by_id = sorted(quotes, key=lambda quote: quote["Id"])
-    return sorted(by_id, key=lambda quote: quote[field], reverse=descending)
-
-
-def parse_number(text, name, errors):
-    try:
-        return float(text)
-    except ValueError:
-        errors.append(f"{name} must be a number.")
-        return None
-
-
-def range_filter(quotes, query, field, low_name, high_name, errors):
-    low = query.get(low_name)
-    high = query.get(high_name)
-    low_value = parse_number(low, low_name, errors) if low is not None else None
-    high_value = parse_number(high, high_name, errors) if high is not None else None
-    if low_value is not None and high_value is not None and low_value > high_value:
-        errors.append(f"{low_name} can't be more than {high_name}.")
-    if low_value is not None:
-        quotes = [quote for quote in quotes if quote[field] >= low_value]
-    if high_value is not None:
-        quotes = [quote for quote in quotes if quote[field] <= high_value]
-    return quotes
-
-
-def filter_quotes(quotes, query):
-    # Each filter keeps only the quotes that match it. A filter with a value that breaks its rule adds an error.
+@app.post("/loan-quotes")
+async def create_quote(request: Request):
+    # Read the body. This returns an error answer when the content type or the JSON is wrong.
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    # Check the optional RequestId. If it's present, it must be text that isn't blank.
     errors = []
-    status = query.get("Status")
-    if status is not None:
-        quotes = [quote for quote in quotes if quote["Status"] == status]
-    term = query.get("TermMonths")
-    if term is not None:
-        if term.isdigit():
-            quotes = [quote for quote in quotes if quote["TermMonths"] == int(term)]
-        else:
-            errors.append("TermMonths must be a whole number.")
-    quotes = range_filter(quotes, query, "Amount", "minAmount", "maxAmount", errors)
-    quotes = range_filter(quotes, query, "MonthlyPayment", "minMonthlyPayment", "maxMonthlyPayment", errors)
-    return quotes, errors
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Check that each term is present and is a number.
+    errors = check_terms(body, required=True)
+    # Check the rules for the terms. Skip them when a term is missing or isn't a number.
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    # The Idempotency-Key is read after the body is checked, so an invalid request is never saved.
+    # The fingerprint stands for the request: the amount, the rate, and the term. Two requests with the same values match.
+    fingerprint = f"{float(body['Amount']):.2f}|{float(body['AnnualRate']):.4f}|{int(body['TermMonths'])}"
+    key = request.headers.get("idempotency-key")
+    if key is not None:
+        if key.strip() == "":
+            return rejected(400, request_id, ["Idempotency-Key must be text that isn't blank."])
+        saved = SAVED_ANSWERS.get(key)
+        if saved is not None:
+            # The same key with a different request is a mistake, so refuse it. Nothing is replayed or created.
+            if saved["Fingerprint"] != fingerprint:
+                return rejected(422, request_id, ["This Idempotency-Key was already used for a different request."])
+            # This key was used before for the same request, so send back the saved answer. Nothing new is created.
+            return JSONResponse(saved["Body"], status_code=saved["Status"], headers=saved["Headers"])
+    # Count this create against the client's window. A full window answers 429 with Retry-After and creates nothing.
+    client = request.headers.get("x-client-id", "anonymous")
+    now = time.time()
+    count, started = CREATE_COUNTS.get(client, (0, now))
+    if now - started >= CREATE_WINDOW_SECONDS:
+        count, started = 0, now
+    if count >= CREATE_LIMIT:
+        response = rejected(429, request_id, ["Too many quotes were created in a short time. Wait, then try again."])
+        response.headers["Retry-After"] = str(math.ceil(started + CREATE_WINDOW_SECONDS - now))
+        return response
+    CREATE_COUNTS[client] = (count + 1, started)
+    # Work out the payment, then store the new quote. Its status starts as Open.
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
+    # Answer 201 Created, and point the Location header at the new quote. Save the answer under the key, if there is one.
+    answer_body = envelope(request_id, **quote)
+    headers = {"Location": f"/loan-quotes/{quote['Id']}"}
+    if key is not None:
+        SAVED_ANSWERS[key] = {"Status": 201, "Headers": headers, "Body": answer_body, "Fingerprint": fingerprint}
+    return JSONResponse(answer_body, status_code=201, headers=headers)
 
 
-def next_page_link(query, page):
-    # The next page keeps every other query value the caller sent, and sets page last.
-    pairs = [(name, value) for name, value in query.multi_items() if name != "page"]
-    pairs.append(("page", str(page)))
-    return "/loan-quotes?" + urlencode(pairs)
+SORT_FIELDS = ("Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment")
+SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -."
+LIST_QUERY_NAMES = ("sort", "page", "pageSize", "after", "Status", "TermMonths", "AmountMin", "AmountMax", "fields", "RequestId")
+QUOTE_FIELDS = ("Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status")
+FIELDS_BLANK_MESSAGE = "fields must name at least one field."
+AMOUNT_MIN_MESSAGE = "AmountMin must be a number."
+AMOUNT_MAX_MESSAGE = "AmountMax must be a number."
+RANGE_MESSAGE = "AmountMin can't be more than AmountMax."
 
 
-FIELDS = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status"]
+def parse_amount(text):
+    """Return the number the caller sent, or None when the text isn't a finite number."""
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+STATUS_MESSAGE = "Status must be Open or Accepted."
+TERM_MESSAGE = "TermMonths must be a whole number."
 
 
-def shape(quotes, requested):
-    # Each quote with only the requested fields. Id is always included.
-    if not requested:
-        return quotes
-    names = ["Id"] + [name for name in requested if name != "Id"]
-    return [{name: quote[name] for name in names} for quote in quotes]
+def next_address(request, **changes):
+    """Build the address of the next page. It keeps every query value the caller sent, except the paging values, which change."""
+    kept = [(name, value) for name, value in request.query_params.multi_items() if name not in ("page", "after", "pageSize")]
+    return "/loan-quotes?" + urlencode(kept + list(changes.items()))
+PAGE_MESSAGE = "page must be a whole number of 1 or more."
+PAGE_SIZE_MESSAGE = "pageSize must be a whole number from 1 to 100."
+AFTER_BLANK_MESSAGE = "after must be the Id of a quote, not blank."
+AFTER_PAGE_MESSAGE = "after can't be used with page. Send only the Next address to move through the list."
+AFTER_SORT_MESSAGE = "after works only in Id order. Leave out sort, or use sort=Id."
 
 
-def cached_answer(request: Request, payload: dict, extra_headers: dict | None = None) -> Response:
-    # The ETag is a fingerprint of the whole answer, so any change to the list changes it.
-    body = json.dumps(payload).encode("utf-8")
-    tag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
-    headers = {"Cache-Control": "max-age=60", "ETag": tag, **(extra_headers or {})}
-    if request.headers.get("if-none-match") == tag:
-        return Response(status_code=304, headers=headers)
-    return Response(content=body, media_type="application/json", headers=headers)
+def pick(quote: dict, names):
+    """The fields to show for one quote. With no fields asked for (None), the whole quote shows."""
+    if names is None:
+        return quote
+    return {name: quote[name] for name in names}
 
 
 @app.get("/loan-quotes")
 def list_quotes(request: Request):
-    query = request.query_params
-    unknown = [name for name in query.keys() if name not in ALLOWED_QUERY]
-    if unknown:
-        return rejected(400, None, [f"Unknown query parameter: {name}." for name in unknown])
-    page_size, size_errors = parse_positive(query.get("pageSize"), "pageSize", DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)
-    quotes, filter_errors = filter_quotes(store.all_quotes(), query)
-    sorted_quotes = sort_quotes(quotes, query.get("sort"))
-    requested = [name for name in query.get("fields", "").split(",") if name]
-    field_errors = [f"fields has an unknown name: {name}." for name in requested if name not in FIELDS]
-    errors = size_errors + filter_errors + field_errors + ([] if sorted_quotes is not None else [SORT_MESSAGE])
+    # The RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
     if errors:
         return rejected(400, None, errors)
-    if "after" in query:
-        if "page" in query:
-            return rejected(400, None, ["Send either page or after, not both."])
-        after = query["after"]
-        start = 0
-        if after:
-            ids = [quote["Id"] for quote in sorted_quotes]
-            if after not in ids:
-                return rejected(400, None, ["after must be the Id of a quote on the list."])
-            start = ids.index(after) + 1
-        items = sorted_quotes[start:start + page_size]
-        next_cursor = items[-1]["Id"] if start + page_size < len(sorted_quotes) and items else None
-        return cached_answer(request, envelope(None, Quotes=shape(items, requested), PageSize=page_size, TotalCount=len(sorted_quotes), NextCursor=next_cursor))
-    page, page_errors = parse_positive(query.get("page"), "page", 1)
-    if page_errors:
-        return rejected(400, None, page_errors)
+    # sort names the field to order by. A leading - sorts descending. The default is Id.
+    sort_value = request.query_params.get("sort", "Id")
+    descending = sort_value.startswith("-")
+    field = sort_value[1:] if descending else sort_value
+    if field not in SORT_FIELDS:
+        return rejected(400, request_id, [SORT_MESSAGE])
+    # Order by Id first, so ties keep the Id order. Python's sort is stable, so the second sort keeps that order.
+    # Each query name must be one the list takes. A name it doesn't know is refused, so a typo can't pass silently.
+    for name in request.query_params.keys():
+        if name not in LIST_QUERY_NAMES:
+            return rejected(400, request_id, [f"{name} is not a query name the list takes."])
+    # fields picks which fields each quote shows. Id always comes first, even when the caller leaves it out.
+    wanted = None
+    if "fields" in request.query_params:
+        fields_text = request.query_params["fields"]
+        if fields_text.strip() == "":
+            return rejected(400, request_id, [FIELDS_BLANK_MESSAGE])
+        wanted = ["Id"]
+        for name in fields_text.split(","):
+            if name not in QUOTE_FIELDS:
+                return rejected(400, request_id, [f"{name} is not a field a quote has."])
+            if name not in wanted:
+                wanted.append(name)
+    # Filters keep only the quotes that match. They run before sorting and paging, so TotalCount counts matches only.
+    quotes = store.all_quotes()
+    if "Status" in request.query_params:
+        status = request.query_params["Status"]
+        if status not in ("Open", "Accepted"):
+            return rejected(400, request_id, [STATUS_MESSAGE])
+        quotes = [quote for quote in quotes if quote["Status"] == status]
+    if "TermMonths" in request.query_params:
+        term_text = request.query_params["TermMonths"]
+        if not term_text.isdigit():
+            return rejected(400, request_id, [TERM_MESSAGE])
+        quotes = [quote for quote in quotes if quote["TermMonths"] == int(term_text)]
+    # AmountMin and AmountMax keep the quotes between two amounts, both included. Either one can be left out.
+    minimum = maximum = None
+    if "AmountMin" in request.query_params:
+        minimum = parse_amount(request.query_params["AmountMin"])
+        if minimum is None:
+            return rejected(400, request_id, [AMOUNT_MIN_MESSAGE])
+    if "AmountMax" in request.query_params:
+        maximum = parse_amount(request.query_params["AmountMax"])
+        if maximum is None:
+            return rejected(400, request_id, [AMOUNT_MAX_MESSAGE])
+    if minimum is not None and maximum is not None and minimum > maximum:
+        return rejected(400, request_id, [RANGE_MESSAGE])
+    if minimum is not None:
+        quotes = [quote for quote in quotes if quote["Amount"] >= minimum]
+    if maximum is not None:
+        quotes = [quote for quote in quotes if quote["Amount"] <= maximum]
+    by_id = sorted(quotes, key=lambda quote: quote["Id"])
+    ordered = sorted(by_id, key=lambda quote: quote[field], reverse=descending)
+    # page picks which slice of the sorted list to answer, counting from 1. pageSize says how many quotes a slice holds.
+    page_text = request.query_params.get("page", "1")
+    page_size_text = request.query_params.get("pageSize", "10")
+    if not page_text.isdigit() or int(page_text) < 1:
+        return rejected(400, request_id, [PAGE_MESSAGE])
+    if not page_size_text.isdigit() or not 1 <= int(page_size_text) <= 100:
+        return rejected(400, request_id, [PAGE_SIZE_MESSAGE])
+    page = int(page_text)
+    page_size = int(page_size_text)
+    # after is a cursor: the Id of the last quote the caller saw. It works only in Id order, and it replaces page.
+    if "after" in request.query_params:
+        after = request.query_params.get("after", "")
+        if after.strip() == "":
+            return rejected(400, request_id, [AFTER_BLANK_MESSAGE])
+        if "page" in request.query_params:
+            return rejected(400, request_id, [AFTER_PAGE_MESSAGE])
+        if "sort" in request.query_params and sort_value != "Id":
+            return rejected(400, request_id, [AFTER_SORT_MESSAGE])
+        # Ids are compared as text, which keeps the same order as the Id sort above.
+        remaining = [quote for quote in by_id if quote["Id"] > after]
+        items = remaining[:page_size]
+        next_link = None
+        if len(remaining) > page_size:
+            next_link = next_address(request, after=items[-1]["Id"], pageSize=page_size)
+        return cached_answer(request, envelope(request_id, Quotes=[pick(quote, wanted) for quote in items], Page=None, PageSize=page_size, TotalCount=len(ordered), Next=next_link))
+    # Skip the quotes on the earlier pages, then take one page's worth. A page past the end is empty.
     start = (page - 1) * page_size
-    last_page = max(1, (len(sorted_quotes) + page_size - 1) // page_size)
-    next_link = next_page_link(query, page + 1) if page < last_page else None
-    headers = {"Link": f'<{next_link}>; rel="next"'} if next_link else {}
-    return cached_answer(
-        request,
-        envelope(None, Quotes=shape(sorted_quotes[start:start + page_size], requested), Page=page, PageSize=page_size, TotalCount=len(sorted_quotes), Next=next_link),
-        headers,
-    )
-@app.post("/loan-quotes")
-async def create_quote(request: Request):
-    body, error = await read_body(request)
-    if error is not None:
-        return error
-    request_id = body["RequestId"]
-    errors = check_terms(body, required=True)
-    if errors:
-        return rejected(400, request_id, errors)
-    errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
-    if errors:
-        return rejected(422, request_id, errors)
-    key = request.headers.get("idempotency-key")
-    fingerprint = json.dumps([body["Amount"], body["AnnualRate"], body["TermMonths"]])
-    if key is not None:
-        saved = replay_answer(key, fingerprint)
-        if saved is not None:
-            return saved
-    wait = seconds_until_create_allowed()
-    if wait > 0:
-        limited = rejected(429, request_id, ["Too many quotes were created recently. Wait for the Retry-After time, then try again."])
-        limited.headers["Retry-After"] = str(wait)
-        return limited
-    payment = float(monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"]))
-    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], payment)
-    CREATE_TIMES.append(time.monotonic())
-    answer = envelope(request_id, **quote)
-    headers = {"Location": f"/loan-quotes/{quote['Id']}"}
-    if key is not None:
-        IDEMPOTENCY[key] = {"answer": answer, "status": 201, "headers": headers, "fingerprint": fingerprint}
-    return JSONResponse(answer, status_code=201, headers=headers)
-
-def quote_etag(quote: dict) -> str:
-    # The fields that make up the quote, written the same way in every language, so the ETag matches across the three servers.
-    text = "|".join([quote["Id"], f"{quote['Amount']:.2f}", f"{quote['AnnualRate']:.4f}", str(quote["TermMonths"]), f"{quote['MonthlyPayment']:.2f}", quote["Status"]])
-    return '"' + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] + '"'
+    items = ordered[start:start + page_size]
+    # Next is the address of the page after this one, or null when this is the last page. It keeps the sort and the page size.
+    next_link = None
+    if start + page_size < len(ordered):
+        next_link = next_address(request, page=page + 1, pageSize=page_size)
+    return cached_answer(request, envelope(request_id, Quotes=[pick(quote, wanted) for quote in items], Page=page, PageSize=page_size, TotalCount=len(ordered), Next=next_link))
 
 
 @app.get("/loan-quotes/{quote_id}")
 def get_quote(quote_id: str, request: Request):
+    # A GET has no body, so the RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Look up the quote by its Id. None means the store doesn't hold it.
     quote = store.find(quote_id)
     if quote is None:
-        return rejected(404, None, ["No quote has that Id."])
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # Answer 200 OK with the quote.
     tag = quote_etag(quote)
-    headers = {"Cache-Control": "max-age=60", "ETag": tag}
+    headers = {**CACHE_HEADERS, "ETag": tag}
+    # If the client's copy has this ETag, nothing has changed. Answer 304 with no body.
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers=headers)
-    return JSONResponse(envelope(None, **quote), headers=headers)
-
-async def change_quote(request: Request, quote_id: str, replacing: bool):
-    body, error = await read_body(request)
-    if error is not None:
-        return error
-    request_id = body["RequestId"]
-    quote = store.find(quote_id)
-    if quote is None:
-        return rejected(404, request_id, ["No quote has that Id."])
-    if quote["Status"] == "Accepted":
-        return rejected(409, request_id, ["The quote has been accepted, so its terms can't change."])
-    errors = check_terms(body, required=replacing)
-    if errors:
-        return rejected(400, request_id, errors)
-    amount = body.get("Amount", quote["Amount"])
-    annual_rate = body.get("AnnualRate", quote["AnnualRate"])
-    term_months = body.get("TermMonths", quote["TermMonths"])
-    errors = validate_terms(amount, annual_rate, term_months)
-    if errors:
-        return rejected(422, request_id, errors)
-    payment = float(monthly_payment(amount, annual_rate, term_months))
-    updated = store.replace(quote_id, amount, annual_rate, term_months, payment)
-    return JSONResponse(envelope(request_id, **updated))
+    return JSONResponse(envelope(request_id, **quote), headers=headers)
 
 
 @app.put("/loan-quotes/{quote_id}")
-async def replace_quote(quote_id: str, request: Request):
-    return await change_quote(request, quote_id, replacing=True)
-
-
-@app.patch("/loan-quotes/{quote_id}")
-async def change_quote_fields(quote_id: str, request: Request):
-    return await change_quote(request, quote_id, replacing=False)
-
-@app.delete("/loan-quotes/{quote_id}")
-def delete_quote(quote_id: str):
-    if not store.remove(quote_id):
-        return rejected(404, None, ["No quote has that Id."])
-    return Response(status_code=204)
-
-@app.post("/loan-quotes/{quote_id}/acceptance")
-async def accept_quote(quote_id: str, request: Request):
+async def change_quote(quote_id: str, request: Request):
+    # Read the body, as the create route does.
     body, error = await read_body(request)
     if error is not None:
         return error
-    request_id = body["RequestId"]
-    key = request.headers.get("idempotency-key")
-    fingerprint = f"accept:{quote_id}"
-    if key is not None:
-        saved = replay_answer(key, fingerprint)
-        if saved is not None:
-            return saved
+    # Check the optional RequestId.
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # The quote must exist before it can be changed.
     quote = store.find(quote_id)
     if quote is None:
-        return rejected(404, request_id, ["No quote has that Id."])
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # An accepted quote can't be changed.
+    if quote["Status"] == "Accepted":
+        return rejected(409, request_id, ["An accepted quote can't be changed."])
+    # A PUT replaces all three terms, so each one must be present and a number.
+    errors = check_terms(body, required=True)
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    # Work out the payment for the new terms, and replace the quote. The status is kept.
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    changed = store.replace(quote_id, body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
+    # Answer 200 OK with the changed quote.
+    return JSONResponse(envelope(request_id, **changed))
+
+
+@app.delete("/loan-quotes/{quote_id}")
+def delete_quote(quote_id: str, request: Request):
+    # A DELETE has no body, so the RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Remove the quote. remove returns False when the store didn't hold it.
+    if not store.remove(quote_id):
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+    headers = {} if request_id is None else {"RequestId": request_id}
+    # Answer 204 No Content.
+    return Response(status_code=204, headers=headers)
+
+
+@app.post("/loan-quotes/{quote_id}/acceptance")
+async def accept_quote(quote_id: str, request: Request):
+    # The body is optional. Read it only when the request sent one.
+    body = {}
+    if (await request.body()).strip():
+        body, error = await read_body(request)
+        if error is not None:
+            return error
+    # Check the optional RequestId.
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # An Idempotency-Key that was used for this accept before gets the saved answer back. This runs before the checks below, so a retry never fails them.
+    key = request.headers.get("idempotency-key")
+    if key is not None:
+        if key.strip() == "":
+            return rejected(400, request_id, ["Idempotency-Key must be text that isn't blank."])
+        saved = SAVED_ANSWERS.get(accept_key(quote_id, key))
+        if saved is not None:
+            return JSONResponse(saved["Body"], status_code=saved["Status"], headers=saved["Headers"])
+    # The quote must exist.
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # If the client sent If-Match, it must hold the quote's current ETag. A changed quote answers 412 and accepts nothing.
     tag = request.headers.get("if-match")
     if tag is not None and tag != quote_etag(quote):
         return rejected(412, request_id, ["The quote has changed since you last read it."])
-    if store.accepted_at(quote_id) is not None:
-        return rejected(409, request_id, ["The quote has already been accepted."])
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    store.accept(quote_id, stamp)
-    answer = envelope(request_id, QuoteId=quote_id, AcceptedAt=stamp)
-    headers = {"Location": f"/loan-quotes/{quote_id}/acceptance"}
+    # A quote can only be accepted once.
+    if quote["Status"] == "Accepted":
+        return rejected(409, request_id, ["This quote has already been accepted."])
+    # Accept the quote, and answer 200 OK with the accepted quote.
+    accepted = store.accept(quote_id)
+    # An accept changes the quote, so its answer must not be reused from a cache.
+    answer_body = envelope(request_id, **accepted)
+    headers = {"Cache-Control": "no-cache"}
     if key is not None:
-        IDEMPOTENCY[key] = {"answer": answer, "status": 201, "headers": headers, "fingerprint": fingerprint}
-    return JSONResponse(answer, status_code=201, headers=headers)
-
-
-@app.get("/loan-quotes/{quote_id}/acceptance")
-def get_acceptance(quote_id: str):
-    stamp = store.accepted_at(quote_id)
-    if stamp is None:
-        return rejected(404, None, ["No quote has been accepted with that Id."])
-    return JSONResponse(envelope(None, QuoteId=quote_id, AcceptedAt=stamp))
+        SAVED_ANSWERS[accept_key(quote_id, key)] = {"Status": 200, "Headers": headers, "Body": answer_body}
+    return JSONResponse(answer_body, headers=headers)
 
 
 if __name__ == "__main__":
     uvicorn.run(app, host="localhost", port=5000)
 ```
 
-### `ch01_reference_server/store.py`
+### `ch01_reference_server\store.py`
 
 ```python
 """The in-memory store for loan quotes. It lives as long as the server process does."""
+import json
 import uuid
+from pathlib import Path
 
 # The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
 SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-# Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-_quotes: dict[str, dict] = {
-    "7c9e6679-7425-40de-944b-e07fc1f90ae7": {"Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000001": {"Id": "00000000-0000-4000-8000-000000000001", "Amount": 5000, "AnnualRate": 0.03, "TermMonths": 12, "MonthlyPayment": 423.47, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000002": {"Id": "00000000-0000-4000-8000-000000000002", "Amount": 7500, "AnnualRate": 0.035, "TermMonths": 24, "MonthlyPayment": 324.02, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000003": {"Id": "00000000-0000-4000-8000-000000000003", "Amount": 10000, "AnnualRate": 0.04, "TermMonths": 36, "MonthlyPayment": 295.24, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000004": {"Id": "00000000-0000-4000-8000-000000000004", "Amount": 12500, "AnnualRate": 0.045, "TermMonths": 48, "MonthlyPayment": 285.04, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000005": {"Id": "00000000-0000-4000-8000-000000000005", "Amount": 15000, "AnnualRate": 0.05, "TermMonths": 60, "MonthlyPayment": 283.07, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000006": {"Id": "00000000-0000-4000-8000-000000000006", "Amount": 17500, "AnnualRate": 0.055, "TermMonths": 12, "MonthlyPayment": 1502.14, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000007": {"Id": "00000000-0000-4000-8000-000000000007", "Amount": 20000, "AnnualRate": 0.06, "TermMonths": 24, "MonthlyPayment": 886.41, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000008": {"Id": "00000000-0000-4000-8000-000000000008", "Amount": 22500, "AnnualRate": 0.065, "TermMonths": 36, "MonthlyPayment": 689.6, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000009": {"Id": "00000000-0000-4000-8000-000000000009", "Amount": 25000, "AnnualRate": 0.03, "TermMonths": 48, "MonthlyPayment": 553.36, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000010": {"Id": "00000000-0000-4000-8000-000000000010", "Amount": 27500, "AnnualRate": 0.035, "TermMonths": 60, "MonthlyPayment": 500.27, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000011": {"Id": "00000000-0000-4000-8000-000000000011", "Amount": 30000, "AnnualRate": 0.04, "TermMonths": 12, "MonthlyPayment": 2554.5, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000012": {"Id": "00000000-0000-4000-8000-000000000012", "Amount": 32500, "AnnualRate": 0.045, "TermMonths": 24, "MonthlyPayment": 1418.55, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000013": {"Id": "00000000-0000-4000-8000-000000000013", "Amount": 35000, "AnnualRate": 0.05, "TermMonths": 36, "MonthlyPayment": 1048.98, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000014": {"Id": "00000000-0000-4000-8000-000000000014", "Amount": 37500, "AnnualRate": 0.055, "TermMonths": 48, "MonthlyPayment": 872.12, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000015": {"Id": "00000000-0000-4000-8000-000000000015", "Amount": 40000, "AnnualRate": 0.06, "TermMonths": 60, "MonthlyPayment": 773.31, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000016": {"Id": "00000000-0000-4000-8000-000000000016", "Amount": 42500, "AnnualRate": 0.065, "TermMonths": 12, "MonthlyPayment": 3667.6, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000017": {"Id": "00000000-0000-4000-8000-000000000017", "Amount": 45000, "AnnualRate": 0.03, "TermMonths": 24, "MonthlyPayment": 1934.15, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000018": {"Id": "00000000-0000-4000-8000-000000000018", "Amount": 47500, "AnnualRate": 0.035, "TermMonths": 36, "MonthlyPayment": 1391.85, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000019": {"Id": "00000000-0000-4000-8000-000000000019", "Amount": 50000, "AnnualRate": 0.04, "TermMonths": 48, "MonthlyPayment": 1128.95, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000020": {"Id": "00000000-0000-4000-8000-000000000020", "Amount": 52500, "AnnualRate": 0.045, "TermMonths": 60, "MonthlyPayment": 978.76, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000021": {"Id": "00000000-0000-4000-8000-000000000021", "Amount": 55000, "AnnualRate": 0.05, "TermMonths": 12, "MonthlyPayment": 4708.41, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000022": {"Id": "00000000-0000-4000-8000-000000000022", "Amount": 57500, "AnnualRate": 0.055, "TermMonths": 24, "MonthlyPayment": 2535.5, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000023": {"Id": "00000000-0000-4000-8000-000000000023", "Amount": 60000, "AnnualRate": 0.06, "TermMonths": 36, "MonthlyPayment": 1825.32, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000024": {"Id": "00000000-0000-4000-8000-000000000024", "Amount": 62500, "AnnualRate": 0.065, "TermMonths": 48, "MonthlyPayment": 1482.18, "Status": "Open"},
-}
-_acceptances: dict[str, str] = {
-    "00000000-0000-4000-8000-000000000005": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000010": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000015": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000020": "2026-11-30T15:00:00Z",
-}
+# The quotes the store holds when the server starts. They come from seed-quotes.json, so every lesson starts from the same data.
+SEED_FILE = Path(__file__).parent / "seed-quotes.json"
+_quotes: dict[str, dict] = {quote["Id"]: quote for quote in json.loads(SEED_FILE.read_text(encoding="utf-8"))}
 
 
 def all_quotes() -> list[dict]:
-    # Sorted by Id, so every request sees the same order. A page is only meaningful if the order is fixed.
-    return sorted(_quotes.values(), key=lambda quote: quote["Id"])
+    return list(_quotes.values())
 
 
 def find(quote_id: str) -> dict | None:
     return _quotes.get(quote_id)
+
+
+def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict:
+    quote = {
+        "Id": quote_id,
+        "Amount": amount,
+        "AnnualRate": annual_rate,
+        "TermMonths": term_months,
+        "MonthlyPayment": payment,
+        "Status": _quotes[quote_id]["Status"],
+    }
+    _quotes[quote_id] = quote
+    return quote
+
+
+def remove(quote_id: str) -> bool:
+    return _quotes.pop(quote_id, None) is not None
+
+
+def accept(quote_id: str) -> dict:
+    quote = {**_quotes[quote_id], "Status": "Accepted"}
+    _quotes[quote_id] = quote
+    return quote
 
 
 def add(amount, annual_rate, term_months, payment: float) -> dict:
@@ -1368,39 +2379,736 @@ def add(amount, annual_rate, term_months, payment: float) -> dict:
     }
     _quotes[quote_id] = quote
     return quote
+```
+
+### `ch01_reference_server\seed-quotes.json`
+
+```python
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
+```
+
+### `tests\test.py`
+
+```python
+# Automatic checks for the loan quote stage. The server must already be running on port 5000.
+import json
+import uuid
+import re
+import urllib.error
+import urllib.request
+
+BASE = "http://localhost:5000"
+CURSOR_START = "00000000-0000-0000-0000-000000000000"
 
 
-def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict | None:
-    existing = _quotes.get(quote_id)
-    if existing is None:
-        return None
-    updated = {**existing, "Amount": amount, "AnnualRate": annual_rate, "TermMonths": term_months, "MonthlyPayment": payment}
-    _quotes[quote_id] = updated
-    return updated
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(f"{BASE}{path}", data=data, headers={"Content-Type": "application/json", "X-Client-Id": str(uuid.uuid4())}, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            status, text = response.status, response.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        status, text = error.code, error.read().decode("utf-8")
+    return status, (json.loads(text) if text else None)
 
 
-def remove(quote_id: str) -> bool:
-    _acceptances.pop(quote_id, None)
-    return _quotes.pop(quote_id, None) is not None
+def create_quote(amount=10000):
+    status, answer = call("POST", "/loan-quotes", {"RequestId": "123ABC", "Amount": amount, "AnnualRate": 0.06, "TermMonths": 12})
+    assert status == 201
+    return answer["Id"]
 
 
-def accept(quote_id: str, accepted_at: str) -> None:
-    _quotes[quote_id] = {**_quotes[quote_id], "Status": "Accepted"}
-    _acceptances[quote_id] = accepted_at
+def all_quotes():
+    """Walk the whole list with the cursor, so the check doesn't depend on how many quotes exist."""
+    quotes = []
+    path = f"/loan-quotes?after={CURSOR_START}&pageSize=100"
+    while path:
+        _, answer = call("GET", path)
+        quotes += answer["Quotes"]
+        path = answer["Next"]
+    return quotes
 
 
-def accepted_at(quote_id: str) -> str | None:
-    return _acceptances.get(quote_id)
+def test_the_list_answers_with_an_array_of_quotes():
+    status, answer = call("GET", "/loan-quotes")
+    assert status == 200
+    assert isinstance(answer["Quotes"], list)
+
+
+def test_the_list_holds_the_accepted_quotes():
+    accepted = [quote for quote in all_quotes() if quote["Status"] == "Accepted"]
+    assert len(accepted) >= 5
+
+
+def test_an_accepted_quote_shows_accepted_in_the_list():
+    quote_id = create_quote()
+    status, _ = call("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 200
+    listed = next(quote for quote in all_quotes() if quote["Id"] == quote_id)
+    assert listed["Status"] == "Accepted"
+
+
+def test_a_second_accept_answers_409():
+    quote_id = create_quote()
+    assert call("POST", f"/loan-quotes/{quote_id}/acceptance")[0] == 200
+    status, _ = call("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 409
+
+
+STATUS_MESSAGE = "Status must be Open or Accepted."
+TERM_MESSAGE = "TermMonths must be a whole number."
+
+
+def create_quote_with_term(term):
+    status, answer = call("POST", "/loan-quotes", {"Amount": 10000, "AnnualRate": 0.06, "TermMonths": term})
+    assert status == 201
+    return answer["Id"]
+
+
+def test_status_accepted_keeps_only_accepted_quotes():
+    status, answer = call("GET", "/loan-quotes?Status=Accepted&pageSize=100")
+    assert status == 200
+    assert len(answer["Quotes"]) >= 5
+    assert all(quote["Status"] == "Accepted" for quote in answer["Quotes"])
+
+
+def test_status_open_keeps_only_open_quotes():
+    _, answer = call("GET", "/loan-quotes?Status=Open&pageSize=100")
+    assert len(answer["Quotes"]) >= 1
+    assert all(quote["Status"] == "Open" for quote in answer["Quotes"])
+
+
+def test_term_filter_keeps_quotes_with_that_term():
+    quote_id = create_quote_with_term(37)
+    _, answer = call("GET", "/loan-quotes?TermMonths=37&pageSize=100")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+    assert all(quote["TermMonths"] == 37 for quote in answer["Quotes"])
+
+
+def test_an_unknown_query_name_answers_400():
+    status, answer = call("GET", "/loan-quotes?Color=red")
+    assert status == 400
+    assert answer["Errors"] == ["Color is not a query name the list takes."]
+
+
+def test_an_unknown_status_answers_400():
+    status, answer = call("GET", "/loan-quotes?Status=Closed")
+    assert status == 400
+    assert answer["Errors"] == [STATUS_MESSAGE]
+
+
+def test_a_term_that_is_not_a_number_answers_400():
+    status, answer = call("GET", "/loan-quotes?TermMonths=abc")
+    assert status == 400
+    assert answer["Errors"] == [TERM_MESSAGE]
+
+
+AMOUNT_MIN_MESSAGE = "AmountMin must be a number."
+AMOUNT_MAX_MESSAGE = "AmountMax must be a number."
+RANGE_MESSAGE = "AmountMin can't be more than AmountMax."
+
+
+def create_quote_with_amount(amount):
+    status, answer = call("POST", "/loan-quotes", {"Amount": amount, "AnnualRate": 0.06, "TermMonths": 12})
+    assert status == 201
+    return answer["Id"]
+
+
+def test_a_range_keeps_quotes_between_the_two_amounts():
+    quote_id = create_quote_with_amount(77777)
+    _, answer = call("GET", "/loan-quotes?AmountMin=77000&AmountMax=78000&pageSize=100")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+    assert all(77000 <= quote["Amount"] <= 78000 for quote in answer["Quotes"])
+
+
+def test_the_range_includes_both_ends():
+    quote_id = create_quote_with_amount(77778)
+    _, answer = call("GET", "/loan-quotes?AmountMin=77778&AmountMax=77778&pageSize=100")
+    assert quote_id in [quote["Id"] for quote in answer["Quotes"]]
+
+
+def test_amount_min_alone_keeps_quotes_at_or_above_it():
+    _, answer = call("GET", "/loan-quotes?AmountMin=290000&pageSize=100")
+    assert len(answer["Quotes"]) >= 1
+    assert all(quote["Amount"] >= 290000 for quote in answer["Quotes"])
+
+
+def test_amount_max_alone_keeps_quotes_at_or_below_it():
+    _, answer = call("GET", "/loan-quotes?AmountMax=6000&pageSize=100")
+    assert len(answer["Quotes"]) >= 1
+    assert all(quote["Amount"] <= 6000 for quote in answer["Quotes"])
+
+
+def test_a_minimum_above_the_maximum_answers_400():
+    status, answer = call("GET", "/loan-quotes?AmountMin=250000&AmountMax=100000")
+    assert status == 400
+    assert answer["Errors"] == [RANGE_MESSAGE]
+
+
+def test_an_amount_that_is_not_a_number_answers_400():
+    status, answer = call("GET", "/loan-quotes?AmountMin=abc")
+    assert status == 400
+    assert answer["Errors"] == [AMOUNT_MIN_MESSAGE]
+
+
+def walk_all(path):
+    """Follow Next from the first address until it ends, and return every quote seen and the TotalCount."""
+    quotes, total = [], None
+    while path:
+        _, answer = call("GET", path)
+        if total is None:
+            total = answer["TotalCount"]
+        quotes += answer["Quotes"]
+        path = answer["Next"]
+    return quotes, total
+
+
+def test_next_keeps_the_filter():
+    _, answer = call("GET", "/loan-quotes?Status=Accepted&pageSize=2")
+    assert answer["Next"] == "/loan-quotes?Status=Accepted&page=2&pageSize=2"
+
+
+def test_following_next_with_a_filter_visits_only_matches():
+    quotes, total = walk_all("/loan-quotes?Status=Accepted&pageSize=2")
+    assert all(quote["Status"] == "Accepted" for quote in quotes)
+    assert len(quotes) == total
+    assert len({quote["Id"] for quote in quotes}) == total
+
+
+def test_a_page_holds_only_matching_quotes():
+    _, answer = call("GET", "/loan-quotes?Status=Open&pageSize=3")
+    assert len(answer["Quotes"]) == 3
+    assert all(quote["Status"] == "Open" for quote in answer["Quotes"])
+
+
+def test_filter_sort_and_paging_work_together():
+    _, answer = call("GET", "/loan-quotes?Status=Open&sort=-Amount&pageSize=2")
+    amounts = [quote["Amount"] for quote in answer["Quotes"]]
+    assert all(quote["Status"] == "Open" for quote in answer["Quotes"])
+    assert amounts == sorted(amounts, reverse=True)
+    assert answer["Next"] == "/loan-quotes?Status=Open&sort=-Amount&page=2&pageSize=2"
+
+
+def test_a_cursor_keeps_the_filter():
+    _, answer = call("GET", f"/loan-quotes?after={CURSOR_START}&Status=Accepted&pageSize=2")
+    assert all(quote["Status"] == "Accepted" for quote in answer["Quotes"])
+    assert answer["Next"].startswith("/loan-quotes?Status=Accepted&after=")
+
+
+def test_every_filter_must_match():
+    _, answer = call("GET", "/loan-quotes?Status=Accepted&TermMonths=12&pageSize=100")
+    assert all(quote["Status"] == "Accepted" and quote["TermMonths"] == 12 for quote in answer["Quotes"])
+
+
+def test_fields_keeps_only_the_named_fields_and_id():
+    _, answer = call("GET", "/loan-quotes?fields=Amount,Status&pageSize=5")
+    assert answer["Quotes"]
+    assert all(set(quote) == {"Id", "Amount", "Status"} for quote in answer["Quotes"])
+
+
+def test_fields_always_includes_id():
+    _, answer = call("GET", "/loan-quotes?fields=Status&pageSize=5")
+    assert all(set(quote) == {"Id", "Status"} for quote in answer["Quotes"])
+
+
+def test_without_fields_every_field_shows():
+    _, answer = call("GET", "/loan-quotes?pageSize=5")
+    assert all(set(quote) == {"Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status"} for quote in answer["Quotes"])
+
+
+def test_next_keeps_the_fields():
+    _, answer = call("GET", "/loan-quotes?fields=Amount&pageSize=2")
+    assert answer["Next"] == "/loan-quotes?fields=Amount&page=2&pageSize=2"
+
+
+def test_an_unknown_field_answers_400():
+    status, answer = call("GET", "/loan-quotes?fields=Nickname")
+    assert status == 400
+    assert answer["Errors"] == ["Nickname is not a field a quote has."]
+
+
+def test_a_blank_fields_answers_400():
+    status, answer = call("GET", "/loan-quotes?fields=")
+    assert status == 400
+    assert answer["Errors"] == ["fields must name at least one field."]
+
+
+def raw(method, path, headers=None):
+    """Send one request and return (status, headers, body text). Error statuses don't raise."""
+    request = urllib.request.Request(f"{BASE}{path}", headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.headers, response.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, error.read().decode("utf-8")
+
+
+def make_quote(amount=10000):
+    """Create an open quote and return its Id, so a test doesn't depend on the seed data."""
+    _, answer = call("POST", "/loan-quotes", {"Amount": amount, "AnnualRate": 0.06, "TermMonths": 12})
+    return answer["Id"]
+
+
+def test_a_quote_answer_says_how_long_to_keep_it():
+    status, headers, _ = raw("GET", f"/loan-quotes/{make_quote()}")
+    assert status == 200
+    assert headers["Cache-Control"] == "max-age=60"
+
+
+def test_a_list_answer_says_how_long_to_keep_it():
+    status, headers, _ = raw("GET", "/loan-quotes?pageSize=5")
+    assert status == 200
+    assert headers["Cache-Control"] == "max-age=60"
+
+
+def test_a_quote_has_an_etag_in_quotation_marks():
+    status, headers, _ = raw("GET", f"/loan-quotes/{make_quote()}")
+    assert status == 200
+    assert re.fullmatch(r'"[0-9a-f]{16}"', headers["ETag"])
+
+
+def test_the_same_quote_gives_the_same_etag_twice():
+    quote_id = make_quote()
+    _, first, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    _, second, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    assert first["ETag"] == second["ETag"]
+
+
+def test_an_etag_changes_when_the_quote_changes():
+    quote_id = make_quote()
+    _, before, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    call("PUT", f"/loan-quotes/{quote_id}", {"Amount": 20000, "AnnualRate": 0.06, "TermMonths": 12})
+    _, after, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    assert before["ETag"] != after["ETag"]
+
+
+def test_a_matching_etag_gets_304_with_no_body():
+    quote_id = make_quote()
+    _, headers, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    status, _, body = raw("GET", f"/loan-quotes/{quote_id}", {"If-None-Match": headers["ETag"]})
+    assert status == 304
+    assert body == ""
+
+
+def test_an_old_etag_after_a_change_gets_the_whole_quote():
+    quote_id = make_quote()
+    _, before, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    call("PUT", f"/loan-quotes/{quote_id}", {"Amount": 20000, "AnnualRate": 0.06, "TermMonths": 12})
+    status, _, body = raw("GET", f"/loan-quotes/{quote_id}", {"If-None-Match": before["ETag"]})
+    assert status == 200
+    assert json.loads(body)["Id"] == quote_id
+
+
+def test_no_if_none_match_gets_the_whole_quote():
+    quote_id = make_quote()
+    status, _, body = raw("GET", f"/loan-quotes/{quote_id}")
+    assert status == 200
+    assert json.loads(body)["Id"] == quote_id
+
+
+def test_a_list_has_an_etag_of_its_own():
+    status, headers, _ = raw("GET", "/loan-quotes?pageSize=5")
+    assert status == 200
+    assert re.fullmatch(r'"[0-9a-f]{16}"', headers["ETag"])
+
+
+def test_a_matching_list_etag_gets_304_with_no_body():
+    _, headers, _ = raw("GET", "/loan-quotes?pageSize=5")
+    status, _, body = raw("GET", "/loan-quotes?pageSize=5", {"If-None-Match": headers["ETag"]})
+    assert status == 304
+    assert body == ""
+
+
+def test_a_list_etag_changes_when_the_list_changes():
+    _, before, _ = raw("GET", "/loan-quotes?pageSize=5")
+    make_quote()
+    _, after, _ = raw("GET", "/loan-quotes?pageSize=5")
+    assert before["ETag"] != after["ETag"]
+
+
+def test_an_accept_with_the_current_etag_succeeds():
+    quote_id = make_quote()
+    _, headers, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    status, _, _ = raw("POST", f"/loan-quotes/{quote_id}/acceptance", {"If-Match": headers["ETag"]})
+    assert status == 200
+
+
+def test_a_stale_etag_gets_412_not_409():
+    quote_id = make_quote()
+    _, before, _ = raw("GET", f"/loan-quotes/{quote_id}")
+    raw("POST", f"/loan-quotes/{quote_id}/acceptance")
+    status, _, body = raw("POST", f"/loan-quotes/{quote_id}/acceptance", {"If-Match": before["ETag"]})
+    assert status == 412
+    assert json.loads(body)["Errors"] == ["The quote has changed since you last read it."]
+
+
+def test_a_second_accept_without_an_etag_still_gets_409():
+    quote_id = make_quote()
+    raw("POST", f"/loan-quotes/{quote_id}/acceptance")
+    status, _, _ = raw("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 409
+
+
+def test_an_accept_answer_says_no_cache():
+    quote_id = make_quote()
+    status, headers, _ = raw("POST", f"/loan-quotes/{quote_id}/acceptance")
+    assert status == 200
+    assert headers["Cache-Control"] == "no-cache"
+
+
+def count_quotes():
+    _, answer = call("GET", "/loan-quotes?pageSize=1")
+    return answer["TotalCount"]
+
+
+def post_quote(body, key=None, client=None):
+    """POST a quote, with an Idempotency-Key when one is given. Returns (status, headers, answer)."""
+    headers = {"Content-Type": "application/json", "X-Client-Id": client or str(uuid.uuid4())}
+    if key is not None:
+        headers["Idempotency-Key"] = key
+    request = urllib.request.Request(f"{BASE}/loan-quotes", data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.headers, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, json.loads(error.read() or b"null")
+
+
+TERMS = {"Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}
+
+
+def test_a_retry_with_the_same_key_creates_one_quote():
+    before = count_quotes()
+    key = str(uuid.uuid4())
+    _, _, first = post_quote(TERMS, key)
+    _, _, second = post_quote(TERMS, key)
+    assert second["Id"] == first["Id"]
+    assert count_quotes() == before + 1
+
+
+def test_a_retry_gets_the_same_status_and_location():
+    key = str(uuid.uuid4())
+    status1, headers1, _ = post_quote(TERMS, key)
+    status2, headers2, _ = post_quote(TERMS, key)
+    assert status1 == 201 and status2 == 201
+    assert headers2["Location"] == headers1["Location"]
+
+
+def test_posts_without_a_key_each_create_a_quote():
+    before = count_quotes()
+    _, _, first = post_quote(TERMS)
+    _, _, second = post_quote(TERMS)
+    assert first["Id"] != second["Id"]
+    assert count_quotes() == before + 2
+
+
+def test_a_reused_key_with_a_different_body_answers_422():
+    key = str(uuid.uuid4())
+    first_status, _, _ = post_quote(TERMS, key)
+    second_status, _, second = post_quote({**TERMS, "Amount": 20000}, key)
+    assert first_status == 201
+    assert second_status == 422
+    assert second["Success"] is False
+
+
+def test_the_422_creates_no_quote():
+    key = str(uuid.uuid4())
+    post_quote(TERMS, key)
+    before = count_quotes()
+    post_quote({**TERMS, "Amount": 20000}, key)
+    assert count_quotes() == before
+
+
+def test_the_original_request_still_replays_after_a_422():
+    key = str(uuid.uuid4())
+    _, _, first = post_quote(TERMS, key)
+    post_quote({**TERMS, "Amount": 20000}, key)
+    status, _, again = post_quote(TERMS, key)
+    assert status == 201
+    assert again["Id"] == first["Id"]
+
+
+def test_the_limit_answers_429_with_retry_after():
+    client = str(uuid.uuid4())
+    results = [post_quote(TERMS, client=client) for _ in range(21)]
+    status, headers, _ = results[-1]
+    assert status == 429
+    assert int(headers["Retry-After"]) >= 1
+
+
+def test_another_client_is_not_held_back_by_the_first():
+    client = str(uuid.uuid4())
+    for _ in range(21):
+        post_quote(TERMS, client=client)
+    status, _, _ = post_quote(TERMS, client=str(uuid.uuid4()))
+    assert status == 201
+
+
+def test_a_replayed_create_does_not_use_up_the_limit():
+    client = str(uuid.uuid4())
+    key = str(uuid.uuid4())
+    _, _, first = post_quote(TERMS, key, client=client)
+    for _ in range(19):
+        post_quote(TERMS, client=client)
+    status, _, again = post_quote(TERMS, key, client=client)
+    assert status == 201
+    assert again["Id"] == first["Id"]
+
+
+def accept(quote_id, key=None, if_match=None):
+    """POST an accept with optional Idempotency-Key and If-Match headers. Returns (status, headers, answer)."""
+    headers = {"X-Client-Id": str(uuid.uuid4())}
+    if key is not None:
+        headers["Idempotency-Key"] = key
+    if if_match is not None:
+        headers["If-Match"] = if_match
+    request = urllib.request.Request(f"{BASE}/loan-quotes/{quote_id}/acceptance", headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.headers, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, json.loads(error.read() or b"null")
+
+
+def etag_of(quote_id):
+    request = urllib.request.Request(f"{BASE}/loan-quotes/{quote_id}", method="GET")
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return response.headers["ETag"]
+
+
+def test_a_retry_of_an_accept_gets_the_original_200():
+    quote_id = create_quote()
+    key = str(uuid.uuid4())
+    first_status, _, first = accept(quote_id, key)
+    second_status, headers, second = accept(quote_id, key)
+    assert first_status == 200
+    assert second_status == 200
+    assert second == first
+    assert headers["Cache-Control"] == "no-cache"
+
+
+def test_a_plain_accept_after_a_keyed_accept_still_answers_409():
+    quote_id = create_quote()
+    key = str(uuid.uuid4())
+    accept(quote_id, key)
+    plain_status, _, _ = accept(quote_id)
+    retry_status, _, _ = accept(quote_id, key)
+    assert plain_status == 409
+    assert retry_status == 200
+
+
+def test_a_retry_with_a_stale_etag_still_gets_the_original_200():
+    quote_id = create_quote()
+    old_tag = etag_of(quote_id)
+    key = str(uuid.uuid4())
+    first_status, _, _ = accept(quote_id, key, if_match=old_tag)
+    retry_status, _, _ = accept(quote_id, key, if_match=old_tag)
+    assert first_status == 200
+    assert retry_status == 200
 ```
 
 @javascript
-Where the files go (paths are relative to your project folder):
-
-```text
-├── server.js   <- copy this file
-└── store.js   <- copy this file
-```
-
 ### `server.js`
 
 ```javascript
@@ -1411,27 +3119,33 @@ import { createHash } from "node:crypto";
 import express from "express";
 import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
-import { allQuotes, findQuote, addQuote, replaceQuote, removeQuote, acceptQuote, acceptedAt } from "./store.js";
+import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
 
-// Answers already given for an Idempotency-Key. A retried request gets the saved answer, not a second quote.
-const idempotency = new Map();
-
-// Creates are limited to 20 in any 60-second window. Retried requests with a saved answer don't count.
-const CREATE_LIMIT = 20;
-const CREATE_WINDOW_MS = 60000;
-const createTimes = [];
-
-function secondsUntilCreateAllowed() {
-  const now = Date.now();
-  while (createTimes.length > 0 && now - createTimes[0] >= CREATE_WINDOW_MS) createTimes.shift();
-  if (createTimes.length < CREATE_LIMIT) return 0;
-  return Math.max(1, Math.ceil((CREATE_WINDOW_MS - (now - createTimes[0])) / 1000));
-}
-
-// Express would add its own ETag to every answer. Turning that off lets this server make its own, so you can see how it works.
+// Express adds an ETag of its own unless told not to. This server writes its own, so Express's is turned off.
 app.set("etag", false);
+
+// How long a client may keep a copy of an answer. The routes that send copies set this header.
+const CACHE_HEADERS = { "Cache-Control": "max-age=60" };
+
+// Saved answers, by Idempotency-Key. A retry with a key that was used before gets the saved answer back.
+const SAVED_ANSWERS = new Map();
+
+// An accept's answer is saved under a key that also names the quote, so a key can't replay another quote's accept.
+const acceptKey = (quoteId, key) => `acceptance ${quoteId} ${key}`;
+
+// How many creates one client may make in each 60-second window. The CREATE_LIMIT environment variable sets it.
+const CREATE_LIMIT = Number(process.env.CREATE_LIMIT ?? 20);
+const CREATE_WINDOW_MS = 60_000;
+// Each client's count and the start of its window. A client is named by its X-Client-Id header, or "anonymous".
+const CREATE_COUNTS = new Map();
+
+// A fingerprint of the quote's fields. It changes when any field changes.
+function quoteEtag(quote) {
+  const text = [quote.Id, quote.Amount.toFixed(2), quote.AnnualRate.toFixed(4), String(quote.TermMonths), quote.MonthlyPayment.toFixed(2), quote.Status].join("|");
+  return `"${createHash("sha256").update(text).digest("hex").slice(0, 16)}"`;
+}
 
 // Read every body as text, so the checks can run before any parsing.
 app.use(express.text({ type: () => true, limit: "1mb" }));
@@ -1509,21 +3223,39 @@ app.post("/calculate-payment", (req, res) => {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
-  const requestId = body.RequestId;
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
+  const requestErrors = [];
+  const requestId = readRequestId(body, requestErrors);
+  if (requestErrors.length > 0) return rejected(res, 400, null, requestErrors);
   let errors = checkTermsPresent(body);
   if (errors.length === 0) errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
   if (errors.length > 0) return rejected(res, 400, requestId, errors);
   const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
-  res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
+  res.json({ ...answer(requestId, {}), MonthlyPayment: Number(payment.toString()) });
 });
 
 // The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
-// The response base comes first, then the answer's own data.
+// The response base comes first, then the answer's own data. RequestId appears only when the request sent one.
 function answer(requestId, data) {
-  return { RequestId: requestId, Success: true, Errors: [], ...data };
+  const base = requestId === null ? {} : { RequestId: requestId };
+  return { ...base, Success: true, Errors: [], ...data };
+}
+
+// RequestId is optional in a body. When the body has one, it must be text that isn't blank.
+function readRequestId(body, errors) {
+  if (!("RequestId" in body)) return null;
+  const value = body.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+// A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
 }
 
 // Checks each term that's present is a number. When required is true, a missing term also adds its message.
@@ -1541,7 +3273,7 @@ function checkTerms(body, required) {
   return errors;
 }
 
-// Reads a JSON object with a RequestId. Returns the object, or null after it has written the error answer.
+// Reads a JSON object. Returns the object, or null after it has written the error answer.
 function readBody(req, res) {
   if (!isJson(req)) {
     rejected(res, 415, null, ["The Content-Type must be application/json."]);
@@ -1558,245 +3290,270 @@ function readBody(req, res) {
     rejected(res, 400, null, ["The body must be a JSON object."]);
     return null;
   }
-  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
-    rejected(res, 400, null, ["RequestId is required."]);
-    return null;
-  }
   return body;
 }
 
-const SORTABLE = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment"];
-const SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths or MonthlyPayment, with a - in front to reverse the order.";
-const DEFAULT_PAGE_SIZE = 10;
-const MAX_PAGE_SIZE = 100;
+app.post("/loan-quotes", (req, res) => {
+  // Read the body. readBody sends the error answer itself when the content type or the JSON is wrong.
+  const body = readBody(req, res);
+  if (body === null) return;
+  // Check the optional RequestId. If it's present, it must be text that isn't blank.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Check that each term is present and is a number. Then check the rules, but only when the shapes are right.
+  let problems = checkTerms(body, true);
+  if (problems.length === 0) problems = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (problems.length > 0) return rejected(res, 400, requestId, problems);
+  // The Idempotency-Key is read after the body is checked, so an invalid request is never saved.
+  // The fingerprint stands for the request: the amount, the rate, and the term. Two requests with the same values match.
+  const fingerprint = [Number(body.Amount).toFixed(2), Number(body.AnnualRate).toFixed(4), Number(body.TermMonths)].join("|");
+  const key = req.get("Idempotency-Key");
+  if (key !== undefined) {
+    if (key.trim() === "") return rejected(res, 400, requestId, ["Idempotency-Key must be text that isn't blank."]);
+    const saved = SAVED_ANSWERS.get(key);
+    // The same key with a different request is a mistake, so refuse it. Nothing is replayed or created.
+    if (saved && saved.fingerprint !== fingerprint) return rejected(res, 422, requestId, ["This Idempotency-Key was already used for a different request."]);
+    // This key was used before for the same request, so send back the saved answer. Nothing new is created.
+    if (saved) return res.status(saved.status).set(saved.headers).json(saved.body);
+  }
+  // Count this create against the client's window. A full window answers 429 with Retry-After and creates nothing.
+  const client = req.get("X-Client-Id") ?? "anonymous";
+  const now = Date.now();
+  let windowState = CREATE_COUNTS.get(client);
+  if (!windowState || now - windowState.started >= CREATE_WINDOW_MS) windowState = { count: 0, started: now };
+  if (windowState.count >= CREATE_LIMIT) {
+    res.set("Retry-After", String(Math.ceil((windowState.started + CREATE_WINDOW_MS - now) / 1000)));
+    return rejected(res, 429, requestId, ["Too many quotes were created in a short time. Wait, then try again."]);
+  }
+  windowState.count += 1;
+  CREATE_COUNTS.set(client, windowState);
+  // Work out the payment, then store the new quote. Its status starts as Open.
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  // Answer 201 Created, and point the Location header at the new quote.
+  // Save the answer under the key, if there is one, then answer 201 Created.
+  const headers = { Location: `/loan-quotes/${quote.Id}` };
+  const answerBody = answer(requestId, quote);
+  if (key !== undefined) SAVED_ANSWERS.set(key, { status: 201, headers, body: answerBody, fingerprint });
+  res.status(201).set(headers).json(answerBody);
+});
 
-function parsePositive(text, name, fallback, maximum) {
-  if (text === undefined || text === "") return { value: fallback, errors: [] };
-  if (typeof text !== "string" || !/^\d+$/.test(text) || Number(text) < 1) {
-    return { value: null, errors: [`${name} must be a whole number of 1 or more.`] };
-  }
-  if (maximum !== undefined && Number(text) > maximum) {
-    return { value: null, errors: [`${name} must be ${maximum} or less.`] };
-  }
-  return { value: Number(text), errors: [] };
+const SORT_FIELDS = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment"];
+const SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -.";
+const LIST_QUERY_NAMES = ["sort", "page", "pageSize", "after", "Status", "TermMonths", "AmountMin", "AmountMax", "fields", "RequestId"];
+const QUOTE_FIELDS = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status"];
+const FIELDS_BLANK_MESSAGE = "fields must name at least one field.";
+
+// The fields to show for one quote. With no fields asked for (null), the whole quote shows.
+function pick(quote, names) {
+  if (names === null) return quote;
+  return Object.fromEntries(names.map((name) => [name, quote[name]]));
 }
+const AMOUNT_MIN_MESSAGE = "AmountMin must be a number.";
+const AMOUNT_MAX_MESSAGE = "AmountMax must be a number.";
+const RANGE_MESSAGE = "AmountMin can't be more than AmountMax.";
+
+// Return the number the caller sent, or null when the text isn't a finite number.
+function parseAmount(text) {
+  const value = String(text).trim() === "" ? NaN : Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
+const STATUS_MESSAGE = "Status must be Open or Accepted.";
+const TERM_MESSAGE = "TermMonths must be a whole number.";
+
+// Build the address of the next page. It keeps every query value the caller sent, except the paging values, which change.
+function nextAddress(query, changes) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (!["page", "after", "pageSize"].includes(name)) params.set(name, String(value));
+  }
+  for (const [name, value] of Object.entries(changes)) params.set(name, String(value));
+  return `/loan-quotes?${params}`;
+}
+const PAGE_MESSAGE = "page must be a whole number of 1 or more.";
+const PAGE_SIZE_MESSAGE = "pageSize must be a whole number from 1 to 100.";
+const AFTER_BLANK_MESSAGE = "after must be the Id of a quote, not blank.";
+const AFTER_PAGE_MESSAGE = "after can't be used with page. Send only the Next address to move through the list.";
+const AFTER_SORT_MESSAGE = "after works only in Id order. Leave out sort, or use sort=Id.";
 
 function compareValues(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// Returns the quotes in the order asked for, or null when the field isn't one we can sort by.
-// Sorting by Id first means quotes with the same value keep their Id order.
-function sortQuotes(quotes, text) {
-  if (text === undefined || text === "") return quotes;
-  if (typeof text !== "string") return null;
-  const descending = text.startsWith("-");
-  const field = descending ? text.slice(1) : text;
-  if (!SORTABLE.includes(field)) return null;
-  const direction = descending ? -1 : 1;
-  const byId = [...quotes].sort((a, b) => compareValues(a.Id, b.Id));
-  return byId.sort((a, b) => direction * compareValues(a[field], b[field]));
-}
-
-const ALLOWED_QUERY = ["page", "pageSize", "sort", "after", "fields", "Status", "TermMonths", "minAmount", "maxAmount", "minMonthlyPayment", "maxMonthlyPayment"];
-
-function parseNumber(text, name, errors) {
-  const value = Number(text);
-  if (text === "" || Number.isNaN(value)) {
-    errors.push(`${name} must be a number.`);
-    return null;
-  }
-  return value;
-}
-
-function rangeFilter(quotes, query, field, lowName, highName, errors) {
-  const low = query[lowName] === undefined ? null : parseNumber(query[lowName], lowName, errors);
-  const high = query[highName] === undefined ? null : parseNumber(query[highName], highName, errors);
-  if (low !== null && high !== null && low > high) errors.push(`${lowName} can't be more than ${highName}.`);
-  let result = quotes;
-  if (low !== null) result = result.filter((quote) => quote[field] >= low);
-  if (high !== null) result = result.filter((quote) => quote[field] <= high);
-  return result;
-}
-
-// Each filter keeps only the quotes that match it. A filter with a value that breaks its rule adds an error.
-function filterQuotes(quotes, query) {
-  const errors = [];
-  let result = quotes;
-  if (query.Status !== undefined) result = result.filter((quote) => quote.Status === query.Status);
-  if (query.TermMonths !== undefined) {
-    if (/^\d+$/.test(query.TermMonths)) result = result.filter((quote) => quote.TermMonths === Number(query.TermMonths));
-    else errors.push("TermMonths must be a whole number.");
-  }
-  result = rangeFilter(result, query, "Amount", "minAmount", "maxAmount", errors);
-  result = rangeFilter(result, query, "MonthlyPayment", "minMonthlyPayment", "maxMonthlyPayment", errors);
-  return { quotes: result, errors };
-}
-
-// The next page keeps every other query value the caller sent, and sets page last.
-function nextPageLink(query, page) {
-  const params = new URLSearchParams();
-  for (const [name, value] of Object.entries(query)) {
-    if (name !== "page") params.set(name, String(value));
-  }
-  params.set("page", String(page));
-  return `/loan-quotes?${params.toString()}`;
-}
-
-const FIELDS = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status"];
-
-// Each quote with only the requested fields. Id is always included.
-function shapeQuotes(quotes, requested) {
-  if (requested.length === 0) return quotes;
-  const names = ["Id", ...requested.filter((name) => name !== "Id")];
-  return quotes.map((quote) => Object.fromEntries(names.map((name) => [name, quote[name]])));
-}
-
-// The ETag is a fingerprint of the whole answer, so any change to the list changes it.
+// The list's own ETag is a fingerprint of the whole answer. A matching If-None-Match gets 304 with no body.
 function cachedAnswer(req, res, payload) {
-  const tag = `"${createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16)}"`;
-  res.set({ "Cache-Control": "max-age=60", ETag: tag });
+  const text = JSON.stringify(payload);
+  const tag = `"${createHash("sha256").update(text).digest("hex").slice(0, 16)}"`;
+  res.set({ ...CACHE_HEADERS, ETag: tag });
   if (req.get("If-None-Match") === tag) return res.status(304).end();
-  return res.json(payload);
+  return res.type("application/json").send(text);
 }
 
 app.get("/loan-quotes", (req, res) => {
-  const unknown = Object.keys(req.query).filter((name) => !ALLOWED_QUERY.includes(name));
-  if (unknown.length > 0) return rejected(res, 400, null, unknown.map((name) => `Unknown query parameter: ${name}.`));
-  const size = parsePositive(req.query.pageSize, "pageSize", DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
-  const filtered = filterQuotes(allQuotes(), req.query);
-  const sorted = sortQuotes(filtered.quotes, req.query.sort);
-  const requested = typeof req.query.fields === "string" ? req.query.fields.split(",").filter((name) => name !== "") : [];
-  const fieldErrors = requested.filter((name) => !FIELDS.includes(name)).map((name) => `fields has an unknown name: ${name}.`);
-  const errors = [...size.errors, ...filtered.errors, ...fieldErrors, ...(sorted === null ? [SORT_MESSAGE] : [])];
+  // The RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
   if (errors.length > 0) return rejected(res, 400, null, errors);
-  if ("after" in req.query) {
-    if ("page" in req.query) return rejected(res, 400, null, ["Send either page or after, not both."]);
-    const after = req.query.after;
-    let start = 0;
-    if (after !== "") {
-      const index = sorted.findIndex((quote) => quote.Id === after);
-      if (index < 0) return rejected(res, 400, null, ["after must be the Id of a quote on the list."]);
-      start = index + 1;
+  // sort names the field to order by. A leading - sorts descending. The default is Id.
+  const sortValue = req.query.sort ?? "Id";
+  const descending = typeof sortValue === "string" && sortValue.startsWith("-");
+  const field = descending ? sortValue.slice(1) : sortValue;
+  if (typeof sortValue !== "string" || !SORT_FIELDS.includes(field)) return rejected(res, 400, requestId, [SORT_MESSAGE]);
+  // Order by Id first, so ties keep the Id order. Array.sort is stable, so the second sort keeps that order.
+  // Each query name must be one the list takes. A name it doesn't know is refused, so a typo can't pass silently.
+  for (const name of Object.keys(req.query)) {
+    if (!LIST_QUERY_NAMES.includes(name)) return rejected(res, 400, requestId, [`${name} is not a query name the list takes.`]);
+  }
+  // fields picks which fields each quote shows. Id always comes first, even when the caller leaves it out.
+  let wanted = null;
+  if (req.query.fields !== undefined) {
+    const fieldsText = String(req.query.fields);
+    if (fieldsText.trim() === "") return rejected(res, 400, requestId, [FIELDS_BLANK_MESSAGE]);
+    wanted = ["Id"];
+    for (const fieldName of fieldsText.split(",")) {
+      if (!QUOTE_FIELDS.includes(fieldName)) return rejected(res, 400, requestId, [`${fieldName} is not a field a quote has.`]);
+      if (!wanted.includes(fieldName)) wanted.push(fieldName);
     }
-    const items = sorted.slice(start, start + size.value);
-    const nextCursor = start + size.value < sorted.length && items.length > 0 ? items[items.length - 1].Id : null;
-    return cachedAnswer(req, res, answer(null, { Quotes: shapeQuotes(items, requested), PageSize: size.value, TotalCount: sorted.length, NextCursor: nextCursor }));
   }
-  const page = parsePositive(req.query.page, "page", 1);
-  if (page.errors.length > 0) return rejected(res, 400, null, page.errors);
-  const start = (page.value - 1) * size.value;
-  const lastPage = Math.max(1, Math.ceil(sorted.length / size.value));
-  const next = page.value < lastPage ? nextPageLink(req.query, page.value + 1) : null;
-  if (next !== null) res.set("Link", `<${next}>; rel="next"`);
-  return cachedAnswer(req, res, answer(null, { Quotes: shapeQuotes(sorted.slice(start, start + size.value), requested), Page: page.value, PageSize: size.value, TotalCount: sorted.length, Next: next }));
+  // Filters keep only the quotes that match. They run before sorting and paging, so TotalCount counts matches only.
+  let matching = [...allQuotes()];
+  if (req.query.Status !== undefined) {
+    if (req.query.Status !== "Open" && req.query.Status !== "Accepted") return rejected(res, 400, requestId, [STATUS_MESSAGE]);
+    matching = matching.filter((quote) => quote.Status === req.query.Status);
+  }
+  if (req.query.TermMonths !== undefined) {
+    const termText = String(req.query.TermMonths);
+    if (!/^\d+$/.test(termText)) return rejected(res, 400, requestId, [TERM_MESSAGE]);
+    matching = matching.filter((quote) => quote.TermMonths === Number(termText));
+  }
+  // AmountMin and AmountMax keep the quotes between two amounts, both included. Either one can be left out.
+  const minimum = req.query.AmountMin === undefined ? null : parseAmount(req.query.AmountMin);
+  if (req.query.AmountMin !== undefined && minimum === null) return rejected(res, 400, requestId, [AMOUNT_MIN_MESSAGE]);
+  const maximum = req.query.AmountMax === undefined ? null : parseAmount(req.query.AmountMax);
+  if (req.query.AmountMax !== undefined && maximum === null) return rejected(res, 400, requestId, [AMOUNT_MAX_MESSAGE]);
+  if (minimum !== null && maximum !== null && minimum > maximum) return rejected(res, 400, requestId, [RANGE_MESSAGE]);
+  if (minimum !== null) matching = matching.filter((quote) => quote.Amount >= minimum);
+  if (maximum !== null) matching = matching.filter((quote) => quote.Amount <= maximum);
+  const byId = matching.sort((a, b) => compareValues(a.Id, b.Id));
+  const direction = descending ? -1 : 1;
+  const ordered = byId.sort((a, b) => direction * compareValues(a[field], b[field]));
+  // page picks which slice of the sorted list to answer, counting from 1. pageSize says how many quotes a slice holds.
+  const pageText = String(req.query.page ?? "1");
+  const pageSizeText = String(req.query.pageSize ?? "10");
+  if (!/^\d+$/.test(pageText) || Number(pageText) < 1) return rejected(res, 400, requestId, [PAGE_MESSAGE]);
+  if (!/^\d+$/.test(pageSizeText) || Number(pageSizeText) < 1 || Number(pageSizeText) > 100) return rejected(res, 400, requestId, [PAGE_SIZE_MESSAGE]);
+  const page = Number(pageText);
+  const pageSize = Number(pageSizeText);
+  // after is a cursor: the Id of the last quote the caller saw. It works only in Id order, and it replaces page.
+  if (req.query.after !== undefined) {
+    const after = String(req.query.after);
+    if (after.trim() === "") return rejected(res, 400, requestId, [AFTER_BLANK_MESSAGE]);
+    if (req.query.page !== undefined) return rejected(res, 400, requestId, [AFTER_PAGE_MESSAGE]);
+    if (req.query.sort !== undefined && sortValue !== "Id") return rejected(res, 400, requestId, [AFTER_SORT_MESSAGE]);
+    // Ids are compared as text, which keeps the same order as the Id sort above.
+    const remaining = byId.filter((quote) => quote.Id > after);
+    const items = remaining.slice(0, pageSize);
+    const next = remaining.length > pageSize ? nextAddress(req.query, { after: items[items.length - 1].Id, pageSize }) : null;
+    return cachedAnswer(req, res, answer(requestId, { Quotes: items.map((quote) => pick(quote, wanted)), Page: null, PageSize: pageSize, TotalCount: ordered.length, Next: next }));
+  }
+  // Skip the quotes on the earlier pages, then take one page's worth. A page past the end is empty.
+  const start = (page - 1) * pageSize;
+  const items = ordered.slice(start, start + pageSize);
+  // Next is the address of the page after this one, or null on the last page. It keeps the sort and the page size.
+  let next = null;
+  if (start + pageSize < ordered.length) {
+    next = nextAddress(req.query, { page: page + 1, pageSize });
+  }
+  cachedAnswer(req, res, answer(requestId, { Quotes: items.map((quote) => pick(quote, wanted)), Page: page, PageSize: pageSize, TotalCount: ordered.length, Next: next }));
 });
 
-app.post("/loan-quotes", (req, res) => {
-  const body = readBody(req, res);
-  if (body === null) return;
-  const requestId = body.RequestId;
-  let errors = checkTerms(body, true);
-  if (errors.length > 0) return rejected(res, 400, requestId, errors);
-  errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
-  if (errors.length > 0) return rejected(res, 422, requestId, errors);
-  const key = req.get("Idempotency-Key");
-  const fingerprint = JSON.stringify([body.Amount, body.AnnualRate, body.TermMonths]);
-  if (key !== undefined && idempotency.has(key)) {
-    const replay = idempotency.get(key);
-    if (replay.fingerprint !== fingerprint) return rejected(res, 422, requestId, ["This Idempotency-Key was used with a different request."]);
-    return res.status(replay.status).set(replay.headers).json(replay.answer);
-  }
-  const wait = secondsUntilCreateAllowed();
-  if (wait > 0) {
-    res.set("Retry-After", String(wait));
-    return rejected(res, 429, requestId, ["Too many quotes were created recently. Wait for the Retry-After time, then try again."]);
-  }
-  const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths).toString());
-  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, payment);
-  createTimes.push(Date.now());
-  const saved = { answer: answer(requestId, quote), status: 201, headers: { Location: `/loan-quotes/${quote.Id}` }, fingerprint };
-  if (key !== undefined) idempotency.set(key, saved);
-  return res.status(saved.status).set(saved.headers).json(saved.answer);
-});
-
-// The ETag is a short fingerprint of the quote's fields, written the same way in every language.
-function quoteEtag(quote) {
-  const text = [quote.Id, quote.Amount.toFixed(2), quote.AnnualRate.toFixed(4), String(quote.TermMonths), quote.MonthlyPayment.toFixed(2), quote.Status].join("|");
-  return `"${createHash("sha256").update(text).digest("hex").slice(0, 16)}"`;
-}
-
-app.get("/loan-quotes/:quoteId", (req, res) => {
-  const quote = findQuote(req.params.quoteId);
-  if (quote === null) return rejected(res, 404, null, ["No quote has that Id."]);
+app.get("/loan-quotes/:id", (req, res) => {
+  // A GET has no body, so the RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Look up the quote by its Id. An undefined result means the store doesn't hold it.
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // Answer 200 OK with the quote. The header tells the client how long it may keep this copy.
   const tag = quoteEtag(quote);
-  res.set({ "Cache-Control": "max-age=60", ETag: tag });
+  res.set({ ...CACHE_HEADERS, ETag: tag });
+  // If the client's copy has this ETag, nothing has changed. Answer 304 with no body.
   if (req.get("If-None-Match") === tag) return res.status(304).end();
-  res.json(answer(null, quote));
+  res.json(answer(requestId, quote));
 });
 
-function changeQuote(req, res, quoteId, replacing) {
+app.put("/loan-quotes/:id", (req, res) => {
+  // Read the body, as the create route does.
   const body = readBody(req, res);
   if (body === null) return;
-  const requestId = body.RequestId;
-  const quote = findQuote(quoteId);
-  if (quote === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
-  if (quote.Status === "Accepted") {
-    return rejected(res, 409, requestId, ["The quote has been accepted, so its terms can't change."]);
-  }
-  const errors = checkTerms(body, replacing);
-  if (errors.length > 0) return rejected(res, 400, requestId, errors);
-  const amount = body.Amount ?? quote.Amount;
-  const annualRate = body.AnnualRate ?? quote.AnnualRate;
-  const termMonths = body.TermMonths ?? quote.TermMonths;
-  const rules = validateTerms(amount, annualRate, termMonths);
-  if (rules.length > 0) return rejected(res, 422, requestId, rules);
-  const payment = Number(monthlyPayment(amount, annualRate, termMonths).toString());
-  const updated = replaceQuote(quoteId, amount, annualRate, termMonths, payment);
-  res.json(answer(requestId, updated));
-}
+  // Check the optional RequestId.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // The quote must exist before it can be changed.
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // An accepted quote can't be changed.
+  if (quote.Status === "Accepted") return rejected(res, 409, requestId, ["An accepted quote can't be changed."]);
+  // A PUT replaces all three terms, so check each one, then check the rules.
+  let problems = checkTerms(body, true);
+  if (problems.length === 0) problems = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (problems.length > 0) return rejected(res, 400, requestId, problems);
+  // Work out the payment for the new terms, and replace the quote. The status is kept.
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const changed = replaceQuote(req.params.id, body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  // Answer 200 OK with the changed quote.
+  res.json(answer(requestId, changed));
+});
 
-app.put("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, true));
-app.patch("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, false));
-
-app.delete("/loan-quotes/:quoteId", (req, res) => {
-  if (!removeQuote(req.params.quoteId)) return rejected(res, 404, null, ["No quote has that Id."]);
+app.delete("/loan-quotes/:id", (req, res) => {
+  // A DELETE has no body, so the RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Remove the quote. removeQuote returns false when the store didn't hold it.
+  if (!removeQuote(req.params.id)) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+  if (requestId !== null) res.set("RequestId", requestId);
+  // Answer 204 No Content.
   res.status(204).end();
 });
 
-app.post("/loan-quotes/:quoteId/acceptance", (req, res) => {
-  const body = readBody(req, res);
-  if (body === null) return;
-  const requestId = body.RequestId;
-  const quoteId = req.params.quoteId;
-  const key = req.get("Idempotency-Key");
-  const fingerprint = `accept:${quoteId}`;
-  if (key !== undefined && idempotency.has(key)) {
-    const replay = idempotency.get(key);
-    if (replay.fingerprint !== fingerprint) return rejected(res, 422, requestId, ["This Idempotency-Key was used with a different request."]);
-    return res.status(replay.status).set(replay.headers).json(replay.answer);
+app.post("/loan-quotes/:id/acceptance", (req, res) => {
+  // The body is optional. Read it only when the request sent one.
+  let body = {};
+  if (typeof req.body === "string" && req.body.trim() !== "") {
+    body = readBody(req, res);
+    if (body === null) return;
   }
-  const quote = findQuote(quoteId);
-  if (quote === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
+  // Check the optional RequestId.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // An Idempotency-Key that was used for this accept before gets the saved answer back. This runs before the checks below, so a retry never fails them.
+  const key = req.get("Idempotency-Key");
+  if (key !== undefined) {
+    if (key.trim() === "") return rejected(res, 400, requestId, ["Idempotency-Key must be text that isn't blank."]);
+    const saved = SAVED_ANSWERS.get(acceptKey(req.params.id, key));
+    if (saved) return res.status(saved.status).set(saved.headers).json(saved.body);
+  }
+  // The quote must exist.
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // If the client sent If-Match, it must hold the quote's current ETag. A changed quote answers 412 and accepts nothing.
   const tag = req.get("If-Match");
   if (tag !== undefined && tag !== quoteEtag(quote)) return rejected(res, 412, requestId, ["The quote has changed since you last read it."]);
-  if (acceptedAt(quoteId) !== null) return rejected(res, 409, requestId, ["The quote has already been accepted."]);
-  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-  acceptQuote(quoteId, stamp);
-  const saved = {
-    answer: answer(requestId, { QuoteId: quoteId, AcceptedAt: stamp }),
-    status: 201,
-    headers: { Location: `/loan-quotes/${quoteId}/acceptance` },
-    fingerprint,
-  };
-  if (key !== undefined) idempotency.set(key, saved);
-  return res.status(saved.status).set(saved.headers).json(saved.answer);
-});
-
-app.get("/loan-quotes/:quoteId/acceptance", (req, res) => {
-  const stamp = acceptedAt(req.params.quoteId);
-  if (stamp === null) return rejected(res, 404, null, ["No quote has been accepted with that Id."]);
-  res.json(answer(null, { QuoteId: req.params.quoteId, AcceptedAt: stamp }));
+  // A quote can only be accepted once.
+  if (quote.Status === "Accepted") return rejected(res, 409, requestId, ["This quote has already been accepted."]);
+  // Accept the quote, and answer 200 OK with the accepted quote.
+  // An accept changes the quote, so its answer must not be reused from a cache.
+  res.set("Cache-Control", "no-cache");
+  const answerBody = answer(requestId, acceptQuote(req.params.id));
+  if (key !== undefined) SAVED_ANSWERS.set(acceptKey(req.params.id, key), { status: 200, headers: { "Cache-Control": "no-cache" }, body: answerBody });
+  res.json(answerBody);
 });
 
 app.listen(5000, "localhost", () => {
@@ -1809,51 +3566,43 @@ app.listen(5000, "localhost", () => {
 ```javascript
 // The in-memory store for loan quotes. It lives as long as the server process does.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
 const SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-// Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-const quotes = new Map([
-  ["7c9e6679-7425-40de-944b-e07fc1f90ae7", { Id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", Amount: 10000, AnnualRate: 0.06, TermMonths: 12, MonthlyPayment: 860.66, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000001", { Id: "00000000-0000-4000-8000-000000000001", Amount: 5000, AnnualRate: 0.03, TermMonths: 12, MonthlyPayment: 423.47, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000002", { Id: "00000000-0000-4000-8000-000000000002", Amount: 7500, AnnualRate: 0.035, TermMonths: 24, MonthlyPayment: 324.02, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000003", { Id: "00000000-0000-4000-8000-000000000003", Amount: 10000, AnnualRate: 0.04, TermMonths: 36, MonthlyPayment: 295.24, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000004", { Id: "00000000-0000-4000-8000-000000000004", Amount: 12500, AnnualRate: 0.045, TermMonths: 48, MonthlyPayment: 285.04, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000005", { Id: "00000000-0000-4000-8000-000000000005", Amount: 15000, AnnualRate: 0.05, TermMonths: 60, MonthlyPayment: 283.07, Status: "Accepted" }],
-  ["00000000-0000-4000-8000-000000000006", { Id: "00000000-0000-4000-8000-000000000006", Amount: 17500, AnnualRate: 0.055, TermMonths: 12, MonthlyPayment: 1502.14, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000007", { Id: "00000000-0000-4000-8000-000000000007", Amount: 20000, AnnualRate: 0.06, TermMonths: 24, MonthlyPayment: 886.41, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000008", { Id: "00000000-0000-4000-8000-000000000008", Amount: 22500, AnnualRate: 0.065, TermMonths: 36, MonthlyPayment: 689.6, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000009", { Id: "00000000-0000-4000-8000-000000000009", Amount: 25000, AnnualRate: 0.03, TermMonths: 48, MonthlyPayment: 553.36, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000010", { Id: "00000000-0000-4000-8000-000000000010", Amount: 27500, AnnualRate: 0.035, TermMonths: 60, MonthlyPayment: 500.27, Status: "Accepted" }],
-  ["00000000-0000-4000-8000-000000000011", { Id: "00000000-0000-4000-8000-000000000011", Amount: 30000, AnnualRate: 0.04, TermMonths: 12, MonthlyPayment: 2554.5, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000012", { Id: "00000000-0000-4000-8000-000000000012", Amount: 32500, AnnualRate: 0.045, TermMonths: 24, MonthlyPayment: 1418.55, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000013", { Id: "00000000-0000-4000-8000-000000000013", Amount: 35000, AnnualRate: 0.05, TermMonths: 36, MonthlyPayment: 1048.98, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000014", { Id: "00000000-0000-4000-8000-000000000014", Amount: 37500, AnnualRate: 0.055, TermMonths: 48, MonthlyPayment: 872.12, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000015", { Id: "00000000-0000-4000-8000-000000000015", Amount: 40000, AnnualRate: 0.06, TermMonths: 60, MonthlyPayment: 773.31, Status: "Accepted" }],
-  ["00000000-0000-4000-8000-000000000016", { Id: "00000000-0000-4000-8000-000000000016", Amount: 42500, AnnualRate: 0.065, TermMonths: 12, MonthlyPayment: 3667.6, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000017", { Id: "00000000-0000-4000-8000-000000000017", Amount: 45000, AnnualRate: 0.03, TermMonths: 24, MonthlyPayment: 1934.15, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000018", { Id: "00000000-0000-4000-8000-000000000018", Amount: 47500, AnnualRate: 0.035, TermMonths: 36, MonthlyPayment: 1391.85, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000019", { Id: "00000000-0000-4000-8000-000000000019", Amount: 50000, AnnualRate: 0.04, TermMonths: 48, MonthlyPayment: 1128.95, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000020", { Id: "00000000-0000-4000-8000-000000000020", Amount: 52500, AnnualRate: 0.045, TermMonths: 60, MonthlyPayment: 978.76, Status: "Accepted" }],
-  ["00000000-0000-4000-8000-000000000021", { Id: "00000000-0000-4000-8000-000000000021", Amount: 55000, AnnualRate: 0.05, TermMonths: 12, MonthlyPayment: 4708.41, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000022", { Id: "00000000-0000-4000-8000-000000000022", Amount: 57500, AnnualRate: 0.055, TermMonths: 24, MonthlyPayment: 2535.5, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000023", { Id: "00000000-0000-4000-8000-000000000023", Amount: 60000, AnnualRate: 0.06, TermMonths: 36, MonthlyPayment: 1825.32, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000024", { Id: "00000000-0000-4000-8000-000000000024", Amount: 62500, AnnualRate: 0.065, TermMonths: 48, MonthlyPayment: 1482.18, Status: "Open" }],
-]);
-const acceptances = new Map([
-  ["00000000-0000-4000-8000-000000000005", "2026-11-30T15:00:00Z"],
-  ["00000000-0000-4000-8000-000000000010", "2026-11-30T15:00:00Z"],
-  ["00000000-0000-4000-8000-000000000015", "2026-11-30T15:00:00Z"],
-  ["00000000-0000-4000-8000-000000000020", "2026-11-30T15:00:00Z"],
-]);
+// The quotes the store holds when the server starts. They come from seed-quotes.json, so every lesson starts from the same data.
+const seed = JSON.parse(readFileSync(new URL("./seed-quotes.json", import.meta.url), "utf8"));
+const quotes = new Map(seed.map((quote) => [quote.Id, quote]));
 
 export function allQuotes() {
-  // Sorted by Id, so every request sees the same order. A page is only meaningful if the order is fixed.
-  return [...quotes.values()].sort((a, b) => (a.Id < b.Id ? -1 : a.Id > b.Id ? 1 : 0));
+  return [...quotes.values()];
 }
 
-export function findQuote(quoteId) {
-  return quotes.get(quoteId) ?? null;
+export function findQuote(id) {
+  return quotes.get(id);
+}
+
+export function replaceQuote(id, amount, annualRate, termMonths, payment) {
+  const quote = {
+    Id: id,
+    Amount: amount,
+    AnnualRate: annualRate,
+    TermMonths: termMonths,
+    MonthlyPayment: payment,
+    Status: quotes.get(id).Status,
+  };
+  quotes.set(id, quote);
+  return quote;
+}
+
+export function removeQuote(id) {
+  return quotes.delete(id);
+}
+
+export function acceptQuote(id) {
+  const quote = { ...quotes.get(id), Status: "Accepted" };
+  quotes.set(id, quote);
+  return quote;
 }
 
 export function addQuote(amount, annualRate, termMonths, payment) {
@@ -1868,28 +3617,710 @@ export function addQuote(amount, annualRate, termMonths, payment) {
   quotes.set(quote.Id, quote);
   return quote;
 }
+```
 
-export function replaceQuote(quoteId, amount, annualRate, termMonths, payment) {
-  const existing = quotes.get(quoteId);
-  if (existing === undefined) return null;
-  const updated = { ...existing, Amount: amount, AnnualRate: annualRate, TermMonths: termMonths, MonthlyPayment: payment };
-  quotes.set(quoteId, updated);
-  return updated;
+### `seed-quotes.json`
+
+```javascript
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
+```
+
+### `tests\test.js`
+
+```javascript
+// Automatic checks for the loan quote stage. The server must already be running on port 5000.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+const BASE = "http://localhost:5000";
+const CURSOR_START = "00000000-0000-0000-0000-000000000000";
+
+async function call(method, path, body) {
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Client-Id": randomUUID() },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, answer: text ? JSON.parse(text) : null };
 }
 
-export function removeQuote(quoteId) {
-  acceptances.delete(quoteId);
-  return quotes.delete(quoteId);
+async function createQuote(amount = 10000) {
+  const { status, answer } = await call("POST", "/loan-quotes", { RequestId: "123ABC", Amount: amount, AnnualRate: 0.06, TermMonths: 12 });
+  assert.equal(status, 201);
+  return answer.Id;
 }
 
-export function acceptQuote(quoteId, stamp) {
-  quotes.set(quoteId, { ...quotes.get(quoteId), Status: "Accepted" });
-  acceptances.set(quoteId, stamp);
+// Walk the whole list with the cursor, so the check doesn't depend on how many quotes exist.
+async function allQuotes() {
+  const quotes = [];
+  let path = `/loan-quotes?after=${CURSOR_START}&pageSize=100`;
+  while (path) {
+    const { answer } = await call("GET", path);
+    quotes.push(...answer.Quotes);
+    path = answer.Next;
+  }
+  return quotes;
 }
 
-export function acceptedAt(quoteId) {
-  return acceptances.get(quoteId) ?? null;
+test("list answers with an array of quotes", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes");
+  assert.equal(status, 200);
+  assert.ok(Array.isArray(answer.Quotes));
+});
+
+test("the list holds the accepted quotes", async () => {
+  const accepted = (await allQuotes()).filter((quote) => quote.Status === "Accepted");
+  assert.ok(accepted.length >= 5);
+});
+
+test("an accepted quote shows Accepted in the list", async () => {
+  const id = await createQuote();
+  assert.equal((await call("POST", `/loan-quotes/${id}/acceptance`)).status, 200);
+  const listed = (await allQuotes()).find((quote) => quote.Id === id);
+  assert.equal(listed.Status, "Accepted");
+});
+
+test("a second accept answers 409", async () => {
+  const id = await createQuote();
+  assert.equal((await call("POST", `/loan-quotes/${id}/acceptance`)).status, 200);
+  assert.equal((await call("POST", `/loan-quotes/${id}/acceptance`)).status, 409);
+});
+
+const STATUS_MESSAGE = "Status must be Open or Accepted.";
+const TERM_MESSAGE = "TermMonths must be a whole number.";
+
+async function createQuoteWithTerm(term) {
+  const { status, answer } = await call("POST", "/loan-quotes", { Amount: 10000, AnnualRate: 0.06, TermMonths: term });
+  assert.equal(status, 201);
+  return answer.Id;
 }
+
+test("status accepted keeps only accepted quotes", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?Status=Accepted&pageSize=100");
+  assert.equal(status, 200);
+  assert.ok(answer.Quotes.length >= 5);
+  assert.ok(answer.Quotes.every((quote) => quote.Status === "Accepted"));
+});
+
+test("status open keeps only open quotes", async () => {
+  const { answer } = await call("GET", "/loan-quotes?Status=Open&pageSize=100");
+  assert.ok(answer.Quotes.length >= 1);
+  assert.ok(answer.Quotes.every((quote) => quote.Status === "Open"));
+});
+
+test("term filter keeps quotes with that term", async () => {
+  const id = await createQuoteWithTerm(37);
+  const { answer } = await call("GET", "/loan-quotes?TermMonths=37&pageSize=100");
+  assert.ok(answer.Quotes.some((quote) => quote.Id === id));
+  assert.ok(answer.Quotes.every((quote) => quote.TermMonths === 37));
+});
+
+test("an unknown query name answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?Color=red");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, ["Color is not a query name the list takes."]);
+});
+
+test("an unknown status answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?Status=Closed");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, [STATUS_MESSAGE]);
+});
+
+test("a term that is not a number answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?TermMonths=abc");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, [TERM_MESSAGE]);
+});
+
+const AMOUNT_MIN_MESSAGE_T = "AmountMin must be a number.";
+const AMOUNT_MAX_MESSAGE_T = "AmountMax must be a number.";
+const RANGE_MESSAGE_T = "AmountMin can't be more than AmountMax.";
+
+async function createQuoteWithAmount(amount) {
+  const { status, answer } = await call("POST", "/loan-quotes", { Amount: amount, AnnualRate: 0.06, TermMonths: 12 });
+  assert.equal(status, 201);
+  return answer.Id;
+}
+
+test("a range keeps quotes between the two amounts", async () => {
+  const id = await createQuoteWithAmount(77777);
+  const { answer } = await call("GET", "/loan-quotes?AmountMin=77000&AmountMax=78000&pageSize=100");
+  assert.ok(answer.Quotes.some((quote) => quote.Id === id));
+  assert.ok(answer.Quotes.every((quote) => quote.Amount >= 77000 && quote.Amount <= 78000));
+});
+
+test("the range includes both ends", async () => {
+  const id = await createQuoteWithAmount(77778);
+  const { answer } = await call("GET", "/loan-quotes?AmountMin=77778&AmountMax=77778&pageSize=100");
+  assert.ok(answer.Quotes.some((quote) => quote.Id === id));
+});
+
+test("AmountMin alone keeps quotes at or above it", async () => {
+  const { answer } = await call("GET", "/loan-quotes?AmountMin=290000&pageSize=100");
+  assert.ok(answer.Quotes.length >= 1);
+  assert.ok(answer.Quotes.every((quote) => quote.Amount >= 290000));
+});
+
+test("AmountMax alone keeps quotes at or below it", async () => {
+  const { answer } = await call("GET", "/loan-quotes?AmountMax=6000&pageSize=100");
+  assert.ok(answer.Quotes.length >= 1);
+  assert.ok(answer.Quotes.every((quote) => quote.Amount <= 6000));
+});
+
+test("a minimum above the maximum answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?AmountMin=250000&AmountMax=100000");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, [RANGE_MESSAGE_T]);
+});
+
+test("an amount that is not a number answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?AmountMin=abc");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, [AMOUNT_MIN_MESSAGE_T]);
+});
+
+// Follow Next from the first address until it ends, and return every quote seen and the TotalCount.
+async function walkAll(path) {
+  const quotes = [];
+  let total = null;
+  while (path) {
+    const { answer } = await call("GET", path);
+    if (total === null) total = answer.TotalCount;
+    quotes.push(...answer.Quotes);
+    path = answer.Next;
+  }
+  return { quotes, total };
+}
+
+test("next keeps the filter", async () => {
+  const { answer } = await call("GET", "/loan-quotes?Status=Accepted&pageSize=2");
+  assert.equal(answer.Next, "/loan-quotes?Status=Accepted&page=2&pageSize=2");
+});
+
+test("following next with a filter visits only matches", async () => {
+  const { quotes, total } = await walkAll("/loan-quotes?Status=Accepted&pageSize=2");
+  assert.ok(quotes.every((quote) => quote.Status === "Accepted"));
+  assert.equal(quotes.length, total);
+  assert.equal(new Set(quotes.map((quote) => quote.Id)).size, total);
+});
+
+test("a page holds only matching quotes", async () => {
+  const { answer } = await call("GET", "/loan-quotes?Status=Open&pageSize=3");
+  assert.equal(answer.Quotes.length, 3);
+  assert.ok(answer.Quotes.every((quote) => quote.Status === "Open"));
+});
+
+test("filter, sort, and paging work together", async () => {
+  const { answer } = await call("GET", "/loan-quotes?Status=Open&sort=-Amount&pageSize=2");
+  const amounts = answer.Quotes.map((quote) => quote.Amount);
+  assert.ok(answer.Quotes.every((quote) => quote.Status === "Open"));
+  assert.deepEqual(amounts, [...amounts].sort((a, b) => b - a));
+  assert.equal(answer.Next, "/loan-quotes?Status=Open&sort=-Amount&page=2&pageSize=2");
+});
+
+test("a cursor keeps the filter", async () => {
+  const { answer } = await call("GET", `/loan-quotes?after=${CURSOR_START}&Status=Accepted&pageSize=2`);
+  assert.ok(answer.Quotes.every((quote) => quote.Status === "Accepted"));
+  assert.ok(answer.Next.startsWith("/loan-quotes?Status=Accepted&after="));
+});
+
+test("every filter must match", async () => {
+  const { answer } = await call("GET", "/loan-quotes?Status=Accepted&TermMonths=12&pageSize=100");
+  assert.ok(answer.Quotes.every((quote) => quote.Status === "Accepted" && quote.TermMonths === 12));
+});
+
+test("fields keeps only the named fields and id", async () => {
+  const { answer } = await call("GET", "/loan-quotes?fields=Amount,Status&pageSize=5");
+  assert.ok(answer.Quotes.length > 0);
+  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort(), ["Amount", "Id", "Status"]);
+});
+
+test("fields always includes id", async () => {
+  const { answer } = await call("GET", "/loan-quotes?fields=Status&pageSize=5");
+  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort(), ["Id", "Status"]);
+});
+
+test("without fields every field shows", async () => {
+  const { answer } = await call("GET", "/loan-quotes?pageSize=5");
+  for (const quote of answer.Quotes) {
+    assert.deepEqual(Object.keys(quote).sort(), ["Amount", "AnnualRate", "Id", "MonthlyPayment", "Status", "TermMonths"]);
+  }
+});
+
+test("next keeps the fields", async () => {
+  const { answer } = await call("GET", "/loan-quotes?fields=Amount&pageSize=2");
+  assert.equal(answer.Next, "/loan-quotes?fields=Amount&page=2&pageSize=2");
+});
+
+test("an unknown field answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?fields=Nickname");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, ["Nickname is not a field a quote has."]);
+});
+
+test("a blank fields answers 400", async () => {
+  const { status, answer } = await call("GET", "/loan-quotes?fields=");
+  assert.equal(status, 400);
+  assert.deepEqual(answer.Errors, ["fields must name at least one field."]);
+});
+
+// Send one request and return the status, the headers, and the body text.
+async function raw(method, path, headers = {}) {
+  const response = await fetch(`${BASE}${path}`, { method, headers });
+  return { status: response.status, headers: response.headers, text: await response.text() };
+}
+
+async function makeQuote(amount = 10000) {
+  const { answer } = await call("POST", "/loan-quotes", { Amount: amount, AnnualRate: 0.06, TermMonths: 12 });
+  return answer.Id;
+}
+
+test("a quote answer says how long to keep it", async () => {
+  const response = await raw("GET", `/loan-quotes/${await makeQuote()}`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "max-age=60");
+});
+
+test("a list answer says how long to keep it", async () => {
+  const response = await raw("GET", "/loan-quotes?pageSize=5");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "max-age=60");
+});
+
+test("a quote has an etag in quotation marks", async () => {
+  const response = await raw("GET", `/loan-quotes/${await makeQuote()}`);
+  assert.match(response.headers.get("ETag"), /^"[0-9a-f]{16}"$/);
+});
+
+test("the same quote gives the same etag twice", async () => {
+  const id = await makeQuote();
+  const first = await raw("GET", `/loan-quotes/${id}`);
+  const second = await raw("GET", `/loan-quotes/${id}`);
+  assert.equal(first.headers.get("ETag"), second.headers.get("ETag"));
+});
+
+test("an etag changes when the quote changes", async () => {
+  const id = await makeQuote();
+  const before = await raw("GET", `/loan-quotes/${id}`);
+  await call("PUT", `/loan-quotes/${id}`, { Amount: 20000, AnnualRate: 0.06, TermMonths: 12 });
+  const after = await raw("GET", `/loan-quotes/${id}`);
+  assert.notEqual(before.headers.get("ETag"), after.headers.get("ETag"));
+});
+
+test("a matching etag gets 304 with no body", async () => {
+  const id = await makeQuote();
+  const first = await raw("GET", `/loan-quotes/${id}`);
+  const response = await raw("GET", `/loan-quotes/${id}`, { "If-None-Match": first.headers.get("ETag") });
+  assert.equal(response.status, 304);
+  assert.equal(response.text, "");
+});
+
+test("an old etag after a change gets the whole quote", async () => {
+  const id = await makeQuote();
+  const before = await raw("GET", `/loan-quotes/${id}`);
+  await call("PUT", `/loan-quotes/${id}`, { Amount: 20000, AnnualRate: 0.06, TermMonths: 12 });
+  const response = await raw("GET", `/loan-quotes/${id}`, { "If-None-Match": before.headers.get("ETag") });
+  assert.equal(response.status, 200);
+  assert.equal(JSON.parse(response.text).Id, id);
+});
+
+test("no If-None-Match gets the whole quote", async () => {
+  const id = await makeQuote();
+  const response = await raw("GET", `/loan-quotes/${id}`);
+  assert.equal(response.status, 200);
+  assert.equal(JSON.parse(response.text).Id, id);
+});
+
+test("a list has an etag of its own", async () => {
+  const response = await raw("GET", "/loan-quotes?pageSize=5");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("ETag"), /^"[0-9a-f]{16}"$/);
+});
+
+test("a matching list etag gets 304 with no body", async () => {
+  const first = await raw("GET", "/loan-quotes?pageSize=5");
+  const response = await raw("GET", "/loan-quotes?pageSize=5", { "If-None-Match": first.headers.get("ETag") });
+  assert.equal(response.status, 304);
+  assert.equal(response.text, "");
+});
+
+test("a list etag changes when the list changes", async () => {
+  const before = await raw("GET", "/loan-quotes?pageSize=5");
+  await makeQuote();
+  const after = await raw("GET", "/loan-quotes?pageSize=5");
+  assert.notEqual(before.headers.get("ETag"), after.headers.get("ETag"));
+});
+
+test("an accept with the current etag succeeds", async () => {
+  const id = await makeQuote();
+  const before = await raw("GET", `/loan-quotes/${id}`);
+  const response = await raw("POST", `/loan-quotes/${id}/acceptance`, { "If-Match": before.headers.get("ETag") });
+  assert.equal(response.status, 200);
+});
+
+test("a stale etag gets 412, not 409", async () => {
+  const id = await makeQuote();
+  const before = await raw("GET", `/loan-quotes/${id}`);
+  await raw("POST", `/loan-quotes/${id}/acceptance`);
+  const response = await raw("POST", `/loan-quotes/${id}/acceptance`, { "If-Match": before.headers.get("ETag") });
+  assert.equal(response.status, 412);
+  assert.deepEqual(JSON.parse(response.text).Errors, ["The quote has changed since you last read it."]);
+});
+
+test("a second accept without an etag still gets 409", async () => {
+  const id = await makeQuote();
+  await raw("POST", `/loan-quotes/${id}/acceptance`);
+  const response = await raw("POST", `/loan-quotes/${id}/acceptance`);
+  assert.equal(response.status, 409);
+});
+
+test("an accept answer says no-cache", async () => {
+  const id = await makeQuote();
+  const response = await raw("POST", `/loan-quotes/${id}/acceptance`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-cache");
+});
+
+// POST a quote, with an Idempotency-Key when one is given. Returns the status, the headers, and the answer.
+async function postQuote(body, key, client = randomUUID()) {
+  const headers = { "Content-Type": "application/json", "X-Client-Id": client };
+  if (key !== undefined) headers["Idempotency-Key"] = key;
+  const response = await fetch(`${BASE}/loan-quotes`, { method: "POST", headers, body: JSON.stringify(body) });
+  return { status: response.status, headers: response.headers, answer: JSON.parse(await response.text()) };
+}
+
+async function countQuotes() {
+  const { answer } = await call("GET", "/loan-quotes?pageSize=1");
+  return answer.TotalCount;
+}
+
+const TERMS = { Amount: 10000, AnnualRate: 0.06, TermMonths: 12 };
+
+test("a retry with the same key creates one quote", async () => {
+  const before = await countQuotes();
+  const key = randomUUID();
+  const first = await postQuote(TERMS, key);
+  const second = await postQuote(TERMS, key);
+  assert.equal(second.answer.Id, first.answer.Id);
+  assert.equal(await countQuotes(), before + 1);
+});
+
+test("a retry gets the same status and location", async () => {
+  const key = randomUUID();
+  const first = await postQuote(TERMS, key);
+  const second = await postQuote(TERMS, key);
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.equal(second.headers.get("Location"), first.headers.get("Location"));
+});
+
+test("posts without a key each create a quote", async () => {
+  const before = await countQuotes();
+  const first = await postQuote(TERMS);
+  const second = await postQuote(TERMS);
+  assert.notEqual(first.answer.Id, second.answer.Id);
+  assert.equal(await countQuotes(), before + 2);
+});
+
+test("a reused key with a different body answers 422", async () => {
+  const key = randomUUID();
+  const first = await postQuote(TERMS, key);
+  const second = await postQuote({ ...TERMS, Amount: 20000 }, key);
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 422);
+});
+
+test("the 422 creates no quote", async () => {
+  const key = randomUUID();
+  await postQuote(TERMS, key);
+  const before = await countQuotes();
+  await postQuote({ ...TERMS, Amount: 20000 }, key);
+  assert.equal(await countQuotes(), before);
+});
+
+test("the original request still replays after a 422", async () => {
+  const key = randomUUID();
+  const first = await postQuote(TERMS, key);
+  await postQuote({ ...TERMS, Amount: 20000 }, key);
+  const again = await postQuote(TERMS, key);
+  assert.equal(again.status, 201);
+  assert.equal(again.answer.Id, first.answer.Id);
+});
+
+test("a client over the limit gets 429 with Retry-After", async () => {
+  const client = randomUUID();
+  const results = [];
+  for (let i = 0; i < 21; i++) results.push(await postQuote(TERMS, undefined, client));
+  const last = results[20];
+  assert.equal(last.status, 429);
+  assert.ok(Number(last.headers.get("Retry-After")) >= 1);
+});
+
+test("another client is not held back by the first", async () => {
+  const client = randomUUID();
+  for (let i = 0; i < 21; i++) await postQuote(TERMS, undefined, client);
+  const other = await postQuote(TERMS, undefined, randomUUID());
+  assert.equal(other.status, 201);
+});
+
+test("a replayed create does not use up the limit", async () => {
+  const client = randomUUID();
+  const key = randomUUID();
+  const first = await postQuote(TERMS, key, client);
+  for (let i = 0; i < 19; i++) await postQuote(TERMS, undefined, client);
+  const again = await postQuote(TERMS, key, client);
+  assert.equal(again.status, 201);
+  assert.equal(again.answer.Id, first.answer.Id);
+});
+
+// POST an accept with optional Idempotency-Key and If-Match headers. Returns the status, the headers, and the answer.
+async function acceptWith(quoteId, key, ifMatch) {
+  const headers = { "X-Client-Id": randomUUID() };
+  if (key !== undefined) headers["Idempotency-Key"] = key;
+  if (ifMatch !== undefined) headers["If-Match"] = ifMatch;
+  const response = await fetch(`${BASE}/loan-quotes/${quoteId}/acceptance`, { method: "POST", headers });
+  return { status: response.status, headers: response.headers, answer: JSON.parse(await response.text()) };
+}
+
+async function etagOf(quoteId) {
+  const response = await fetch(`${BASE}/loan-quotes/${quoteId}`);
+  return response.headers.get("ETag");
+}
+
+test("a retry of an accept gets the original 200", async () => {
+  const quoteId = await makeQuote();
+  const key = randomUUID();
+  const first = await acceptWith(quoteId, key);
+  const second = await acceptWith(quoteId, key);
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.deepEqual(second.answer, first.answer);
+  assert.equal(second.headers.get("Cache-Control"), "no-cache");
+});
+
+test("a plain accept after a keyed accept still answers 409", async () => {
+  const quoteId = await makeQuote();
+  const key = randomUUID();
+  await acceptWith(quoteId, key);
+  const plain = await acceptWith(quoteId);
+  const retry = await acceptWith(quoteId, key);
+  assert.equal(plain.status, 409);
+  assert.equal(retry.status, 200);
+});
+
+test("a retry with a stale etag still gets the original 200", async () => {
+  const quoteId = await makeQuote();
+  const oldTag = await etagOf(quoteId);
+  const key = randomUUID();
+  const first = await acceptWith(quoteId, key, oldTag);
+  const retry = await acceptWith(quoteId, key, oldTag);
+  assert.equal(first.status, 200);
+  assert.equal(retry.status, 200);
+});
 ```
 
 ~~~

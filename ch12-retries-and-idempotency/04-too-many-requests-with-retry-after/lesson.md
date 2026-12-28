@@ -2,94 +2,119 @@
 
 ~~~paths
 @all
-A retry can also make things worse. If a client's retries come quickly enough, they can swamp the server. Rate limits protect the server by refusing requests past a set rate, and a refused client needs to know when to try again.
+A server that accepts every create without limit can be flooded, and retries make that worse. A client that gets no answer may retry again at once, and again. A limit says how many creates one client may make in a set time. When a client goes over that limit, the server answers `429 Too Many Requests`, and it sends `Retry-After`, the number of seconds the client should wait before it tries again.
 
-The quote API allows 20 creates in any 60-second window. Past that, the server answers `429 Too Many Requests`, with a `Retry-After` header that gives the number of seconds to wait. A client that reads the header can wait exactly that long, and it doesn't have to guess.
+The limit works in windows. Each client may make 20 creates in each 60-second window by default. The window starts with the client's first create. When the 60 seconds are over, the count starts again from zero. This is a fixed window, the simplest kind of limit.
 
-The limit counts only creates that make a quote. A replay with a saved key creates nothing, so it isn't counted and isn't refused. That's why the replay check runs first.
+A client is named by its `X-Client-Id` header. A client that sends no header is counted as `anonymous`, which means every client that sends no header shares one count. Naming the client keeps one busy client from using up the limit for everyone else. This is a teaching choice. Real servers usually name a client by its sign-in or its API key.
 
-The limit is kept in memory for the whole server, not per client. This is a teaching limit, and a real API would count per caller.
+The server reads the limit from the `CREATE_LIMIT` environment variable when it starts. Set it to a larger number to try more creates, or to a smaller number to see the limit sooner.
 
-The complete files for this step are in the Complete files lesson after this one.
+A replayed create doesn't count. The server checks for a saved answer before it checks the limit, so a retry of an answer that was already saved gets its `201 Created` back even when the window is full. That keeps a retry from hitting the limit it was meant to respect.
 
 @csharp
-The limit is checked by one helper, which returns how long to wait:
+The controller counts each create under a lock, because two requests can arrive at the same time:
 
 ```csharp
-private static int SecondsUntilCreateAllowed()
+lock (CreateLock)
 {
-    lock (CreateGate)
+    DateTime now = DateTime.UtcNow;
+    var (count, started) = CreateCounts.TryGetValue(client, out var state) ? state : (0, now);
+    // ...the window is reset here when it has ended...
+    if (count >= CreateLimit)
     {
-        DateTime now = DateTime.UtcNow;
-        CreateTimes.RemoveAll(time => now - time >= CreateWindow);
-        if (CreateTimes.Count < CreateLimit)
-        {
-            return 0;
-        }
-        return Math.Max(1, (int)Math.Ceiling((CreateWindow - (now - CreateTimes[0])).TotalSeconds));
+        full = true;
+        waitSeconds = (int)Math.Ceiling((started + CreateWindow - now).TotalSeconds);
     }
 }
 ```
 
-* `CreateTimes` holds the time of each recent create. Old times fall out of the window.
-* `lock` keeps two requests from changing the list at the same time.
-
-The create route sends the 429 when the helper asks it to wait:
-
-```csharp
-int wait = SecondsUntilCreateAllowed();
-if (wait > 0)
-{
-    Response.Headers["Retry-After"] = wait.ToString(CultureInfo.InvariantCulture);
-    return Rejected(429, requestId, new List<string> { "Too many quotes were created recently. Wait for the Retry-After time, then try again." });
-}
-```
+* `Retry-After` is set on the response before the `429` answer is returned.
+* The limit comes from `CREATE_LIMIT`, and it falls back to 20 when that variable isn't set.
 
 @python
-The helper keeps the times of recent creates and says how long to wait:
+The create route counts each client's creates in its window:
 
 ```python
-def seconds_until_create_allowed() -> int:
-    now = time.monotonic()
-    while CREATE_TIMES and now - CREATE_TIMES[0] >= CREATE_WINDOW_SECONDS:
-        CREATE_TIMES.pop(0)
-    if len(CREATE_TIMES) < CREATE_LIMIT:
-        return 0
-    return max(1, math.ceil(CREATE_WINDOW_SECONDS - (now - CREATE_TIMES[0])))
+count, started = CREATE_COUNTS.get(client, (0, now))
+if count >= CREATE_LIMIT:
+    response = rejected(429, request_id, ["Too many quotes were created in a short time. Wait, then try again."])
+    response.headers["Retry-After"] = str(math.ceil(started + CREATE_WINDOW_SECONDS - now))
+    return response
 ```
 
-* `time.monotonic` doesn't jump when the computer's clock changes, so the window stays accurate.
-* The create route sends the 429 and its header:
-
-```python
-wait = seconds_until_create_allowed()
-if wait > 0:
-    limited = rejected(429, request_id, ["Too many quotes were created recently. Wait for the Retry-After time, then try again."])
-    limited.headers["Retry-After"] = str(wait)
-    return limited
-```
+* `math.ceil` rounds the wait up, so the client never comes back too early.
+* `os.environ.get("CREATE_LIMIT", "20")` reads the limit, and it falls back to 20.
 
 @javascript
-The helper does the same job:
+The create route counts each client's creates in its window:
 
 ```javascript
-function secondsUntilCreateAllowed() {
-  const now = Date.now();
-  while (createTimes.length > 0 && now - createTimes[0] >= CREATE_WINDOW_MS) createTimes.shift();
-  if (createTimes.length < CREATE_LIMIT) return 0;
-  return Math.max(1, Math.ceil((CREATE_WINDOW_MS - (now - createTimes[0])) / 1000));
+let windowState = CREATE_COUNTS.get(client);
+if (windowState.count >= CREATE_LIMIT) {
+  res.set("Retry-After", String(Math.ceil((windowState.started + CREATE_WINDOW_MS - now) / 1000)));
+  return rejected(res, 429, requestId, ["Too many quotes were created in a short time. Wait, then try again."]);
 }
 ```
 
-The create route sets the header before it sends the 429:
+* `Math.ceil` rounds the wait up, so the client never comes back too early.
+* `Number(process.env.CREATE_LIMIT ?? 20)` reads the limit, and it falls back to 20.
 
-```javascript
-const wait = secondsUntilCreateAllowed();
-if (wait > 0) {
-  res.set("Retry-After", String(wait));
-  return rejected(res, 429, requestId, ["Too many quotes were created recently. Wait for the Retry-After time, then try again."]);
-}
+~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. Send creates with one client name, `demo-client`. The first twenty answer `201`, and the twenty-first answers `429`:
+
+```pwsh
+1..21 | ForEach-Object { curl.exe -s -o NUL -w "%{http_code}`n" -X POST http://localhost:5000/loan-quotes -H "Content-Type: application/json" -H "X-Client-Id: demo-client" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}' }
 ```
 
-Send the request above, with no key this time. Each send counts toward the limit. The 21st send inside a minute answers `429 Too Many Requests` with a `Retry-After` header. The runner shows the header under the status line. Pressing Send 21 times is slow, so the automatic check does it in one run.
+Now look at the answer that was refused. Its status is `HTTP/1.1 429 Too Many Requests`, and its headers include a `Retry-After` with a number of seconds:
+
+```pwsh
+curl.exe -i -X POST http://localhost:5000/loan-quotes -H "Content-Type: application/json" -H "X-Client-Id: demo-client" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}'
+```
+
+If you run the loop twice within one minute, the second run starts with a full window. Wait for the number of seconds in `Retry-After`, then try again.
+
+## Check it automatically
+
+The check file has fifty-two tests. Three are new.
+
+* The fiftieth checks that the twenty-first create from one client gets `429` with `Retry-After`.
+* The fifty-first checks that another client can still create while the first is limited.
+* The fifty-second checks that a replayed create doesn't use up the limit.
+
+The other forty-nine are the checks from A Reused Key with a Different Body and the chapter before it. Each check names its own client, so the checks never share a window, and they add quotes when they need them.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 52`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `52 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 52`.
+
 ~~~

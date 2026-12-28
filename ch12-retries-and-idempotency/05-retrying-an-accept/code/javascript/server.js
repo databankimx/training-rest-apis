@@ -5,27 +5,33 @@ import { createHash } from "node:crypto";
 import express from "express";
 import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
-import { allQuotes, findQuote, addQuote, replaceQuote, removeQuote, acceptQuote, acceptedAt } from "./store.js";
+import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
 
-// Answers already given for an Idempotency-Key. A retried request gets the saved answer, not a second quote.
-const idempotency = new Map();
-
-// Creates are limited to 20 in any 60-second window. Retried requests with a saved answer don't count.
-const CREATE_LIMIT = 20;
-const CREATE_WINDOW_MS = 60000;
-const createTimes = [];
-
-function secondsUntilCreateAllowed() {
-  const now = Date.now();
-  while (createTimes.length > 0 && now - createTimes[0] >= CREATE_WINDOW_MS) createTimes.shift();
-  if (createTimes.length < CREATE_LIMIT) return 0;
-  return Math.max(1, Math.ceil((CREATE_WINDOW_MS - (now - createTimes[0])) / 1000));
-}
-
-// Express would add its own ETag to every answer. Turning that off lets this server make its own, so you can see how it works.
+// Express adds an ETag of its own unless told not to. This server writes its own, so Express's is turned off.
 app.set("etag", false);
+
+// How long a client may keep a copy of an answer. The routes that send copies set this header.
+const CACHE_HEADERS = { "Cache-Control": "max-age=60" };
+
+// Saved answers, by Idempotency-Key. A retry with a key that was used before gets the saved answer back.
+const SAVED_ANSWERS = new Map();
+
+// An accept's answer is saved under a key that also names the quote, so a key can't replay another quote's accept.
+const acceptKey = (quoteId, key) => `acceptance ${quoteId} ${key}`;
+
+// How many creates one client may make in each 60-second window. The CREATE_LIMIT environment variable sets it.
+const CREATE_LIMIT = Number(process.env.CREATE_LIMIT ?? 20);
+const CREATE_WINDOW_MS = 60_000;
+// Each client's count and the start of its window. A client is named by its X-Client-Id header, or "anonymous".
+const CREATE_COUNTS = new Map();
+
+// A fingerprint of the quote's fields. It changes when any field changes.
+function quoteEtag(quote) {
+  const text = [quote.Id, quote.Amount.toFixed(2), quote.AnnualRate.toFixed(4), String(quote.TermMonths), quote.MonthlyPayment.toFixed(2), quote.Status].join("|");
+  return `"${createHash("sha256").update(text).digest("hex").slice(0, 16)}"`;
+}
 
 // Read every body as text, so the checks can run before any parsing.
 app.use(express.text({ type: () => true, limit: "1mb" }));
@@ -103,21 +109,39 @@ app.post("/calculate-payment", (req, res) => {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return rejected(res, 400, null, ["The body must be a JSON object."]);
   }
-  const requestId = body.RequestId;
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
+  const requestErrors = [];
+  const requestId = readRequestId(body, requestErrors);
+  if (requestErrors.length > 0) return rejected(res, 400, null, requestErrors);
   let errors = checkTermsPresent(body);
   if (errors.length === 0) errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
   if (errors.length > 0) return rejected(res, 400, requestId, errors);
   const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
-  res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
+  res.json({ ...answer(requestId, {}), MonthlyPayment: Number(payment.toString()) });
 });
 
 // The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
-// The response base comes first, then the answer's own data.
+// The response base comes first, then the answer's own data. RequestId appears only when the request sent one.
 function answer(requestId, data) {
-  return { RequestId: requestId, Success: true, Errors: [], ...data };
+  const base = requestId === null ? {} : { RequestId: requestId };
+  return { ...base, Success: true, Errors: [], ...data };
+}
+
+// RequestId is optional in a body. When the body has one, it must be text that isn't blank.
+function readRequestId(body, errors) {
+  if (!("RequestId" in body)) return null;
+  const value = body.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+// A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
 }
 
 // Checks each term that's present is a number. When required is true, a missing term also adds its message.
@@ -135,7 +159,7 @@ function checkTerms(body, required) {
   return errors;
 }
 
-// Reads a JSON object with a RequestId. Returns the object, or null after it has written the error answer.
+// Reads a JSON object. Returns the object, or null after it has written the error answer.
 function readBody(req, res) {
   if (!isJson(req)) {
     rejected(res, 415, null, ["The Content-Type must be application/json."]);
@@ -152,245 +176,270 @@ function readBody(req, res) {
     rejected(res, 400, null, ["The body must be a JSON object."]);
     return null;
   }
-  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
-    rejected(res, 400, null, ["RequestId is required."]);
-    return null;
-  }
   return body;
 }
 
-const SORTABLE = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment"];
-const SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths or MonthlyPayment, with a - in front to reverse the order.";
-const DEFAULT_PAGE_SIZE = 10;
-const MAX_PAGE_SIZE = 100;
+app.post("/loan-quotes", (req, res) => {
+  // Read the body. readBody sends the error answer itself when the content type or the JSON is wrong.
+  const body = readBody(req, res);
+  if (body === null) return;
+  // Check the optional RequestId. If it's present, it must be text that isn't blank.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Check that each term is present and is a number. Then check the rules, but only when the shapes are right.
+  let problems = checkTerms(body, true);
+  if (problems.length === 0) problems = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (problems.length > 0) return rejected(res, 400, requestId, problems);
+  // The Idempotency-Key is read after the body is checked, so an invalid request is never saved.
+  // The fingerprint stands for the request: the amount, the rate, and the term. Two requests with the same values match.
+  const fingerprint = [Number(body.Amount).toFixed(2), Number(body.AnnualRate).toFixed(4), Number(body.TermMonths)].join("|");
+  const key = req.get("Idempotency-Key");
+  if (key !== undefined) {
+    if (key.trim() === "") return rejected(res, 400, requestId, ["Idempotency-Key must be text that isn't blank."]);
+    const saved = SAVED_ANSWERS.get(key);
+    // The same key with a different request is a mistake, so refuse it. Nothing is replayed or created.
+    if (saved && saved.fingerprint !== fingerprint) return rejected(res, 422, requestId, ["This Idempotency-Key was already used for a different request."]);
+    // This key was used before for the same request, so send back the saved answer. Nothing new is created.
+    if (saved) return res.status(saved.status).set(saved.headers).json(saved.body);
+  }
+  // Count this create against the client's window. A full window answers 429 with Retry-After and creates nothing.
+  const client = req.get("X-Client-Id") ?? "anonymous";
+  const now = Date.now();
+  let windowState = CREATE_COUNTS.get(client);
+  if (!windowState || now - windowState.started >= CREATE_WINDOW_MS) windowState = { count: 0, started: now };
+  if (windowState.count >= CREATE_LIMIT) {
+    res.set("Retry-After", String(Math.ceil((windowState.started + CREATE_WINDOW_MS - now) / 1000)));
+    return rejected(res, 429, requestId, ["Too many quotes were created in a short time. Wait, then try again."]);
+  }
+  windowState.count += 1;
+  CREATE_COUNTS.set(client, windowState);
+  // Work out the payment, then store the new quote. Its status starts as Open.
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  // Answer 201 Created, and point the Location header at the new quote.
+  // Save the answer under the key, if there is one, then answer 201 Created.
+  const headers = { Location: `/loan-quotes/${quote.Id}` };
+  const answerBody = answer(requestId, quote);
+  if (key !== undefined) SAVED_ANSWERS.set(key, { status: 201, headers, body: answerBody, fingerprint });
+  res.status(201).set(headers).json(answerBody);
+});
 
-function parsePositive(text, name, fallback, maximum) {
-  if (text === undefined || text === "") return { value: fallback, errors: [] };
-  if (typeof text !== "string" || !/^\d+$/.test(text) || Number(text) < 1) {
-    return { value: null, errors: [`${name} must be a whole number of 1 or more.`] };
-  }
-  if (maximum !== undefined && Number(text) > maximum) {
-    return { value: null, errors: [`${name} must be ${maximum} or less.`] };
-  }
-  return { value: Number(text), errors: [] };
+const SORT_FIELDS = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment"];
+const SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -.";
+const LIST_QUERY_NAMES = ["sort", "page", "pageSize", "after", "Status", "TermMonths", "AmountMin", "AmountMax", "fields", "RequestId"];
+const QUOTE_FIELDS = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status"];
+const FIELDS_BLANK_MESSAGE = "fields must name at least one field.";
+
+// The fields to show for one quote. With no fields asked for (null), the whole quote shows.
+function pick(quote, names) {
+  if (names === null) return quote;
+  return Object.fromEntries(names.map((name) => [name, quote[name]]));
 }
+const AMOUNT_MIN_MESSAGE = "AmountMin must be a number.";
+const AMOUNT_MAX_MESSAGE = "AmountMax must be a number.";
+const RANGE_MESSAGE = "AmountMin can't be more than AmountMax.";
+
+// Return the number the caller sent, or null when the text isn't a finite number.
+function parseAmount(text) {
+  const value = String(text).trim() === "" ? NaN : Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
+const STATUS_MESSAGE = "Status must be Open or Accepted.";
+const TERM_MESSAGE = "TermMonths must be a whole number.";
+
+// Build the address of the next page. It keeps every query value the caller sent, except the paging values, which change.
+function nextAddress(query, changes) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (!["page", "after", "pageSize"].includes(name)) params.set(name, String(value));
+  }
+  for (const [name, value] of Object.entries(changes)) params.set(name, String(value));
+  return `/loan-quotes?${params}`;
+}
+const PAGE_MESSAGE = "page must be a whole number of 1 or more.";
+const PAGE_SIZE_MESSAGE = "pageSize must be a whole number from 1 to 100.";
+const AFTER_BLANK_MESSAGE = "after must be the Id of a quote, not blank.";
+const AFTER_PAGE_MESSAGE = "after can't be used with page. Send only the Next address to move through the list.";
+const AFTER_SORT_MESSAGE = "after works only in Id order. Leave out sort, or use sort=Id.";
 
 function compareValues(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// Returns the quotes in the order asked for, or null when the field isn't one we can sort by.
-// Sorting by Id first means quotes with the same value keep their Id order.
-function sortQuotes(quotes, text) {
-  if (text === undefined || text === "") return quotes;
-  if (typeof text !== "string") return null;
-  const descending = text.startsWith("-");
-  const field = descending ? text.slice(1) : text;
-  if (!SORTABLE.includes(field)) return null;
-  const direction = descending ? -1 : 1;
-  const byId = [...quotes].sort((a, b) => compareValues(a.Id, b.Id));
-  return byId.sort((a, b) => direction * compareValues(a[field], b[field]));
-}
-
-const ALLOWED_QUERY = ["page", "pageSize", "sort", "after", "fields", "Status", "TermMonths", "minAmount", "maxAmount", "minMonthlyPayment", "maxMonthlyPayment"];
-
-function parseNumber(text, name, errors) {
-  const value = Number(text);
-  if (text === "" || Number.isNaN(value)) {
-    errors.push(`${name} must be a number.`);
-    return null;
-  }
-  return value;
-}
-
-function rangeFilter(quotes, query, field, lowName, highName, errors) {
-  const low = query[lowName] === undefined ? null : parseNumber(query[lowName], lowName, errors);
-  const high = query[highName] === undefined ? null : parseNumber(query[highName], highName, errors);
-  if (low !== null && high !== null && low > high) errors.push(`${lowName} can't be more than ${highName}.`);
-  let result = quotes;
-  if (low !== null) result = result.filter((quote) => quote[field] >= low);
-  if (high !== null) result = result.filter((quote) => quote[field] <= high);
-  return result;
-}
-
-// Each filter keeps only the quotes that match it. A filter with a value that breaks its rule adds an error.
-function filterQuotes(quotes, query) {
-  const errors = [];
-  let result = quotes;
-  if (query.Status !== undefined) result = result.filter((quote) => quote.Status === query.Status);
-  if (query.TermMonths !== undefined) {
-    if (/^\d+$/.test(query.TermMonths)) result = result.filter((quote) => quote.TermMonths === Number(query.TermMonths));
-    else errors.push("TermMonths must be a whole number.");
-  }
-  result = rangeFilter(result, query, "Amount", "minAmount", "maxAmount", errors);
-  result = rangeFilter(result, query, "MonthlyPayment", "minMonthlyPayment", "maxMonthlyPayment", errors);
-  return { quotes: result, errors };
-}
-
-// The next page keeps every other query value the caller sent, and sets page last.
-function nextPageLink(query, page) {
-  const params = new URLSearchParams();
-  for (const [name, value] of Object.entries(query)) {
-    if (name !== "page") params.set(name, String(value));
-  }
-  params.set("page", String(page));
-  return `/loan-quotes?${params.toString()}`;
-}
-
-const FIELDS = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment", "Status"];
-
-// Each quote with only the requested fields. Id is always included.
-function shapeQuotes(quotes, requested) {
-  if (requested.length === 0) return quotes;
-  const names = ["Id", ...requested.filter((name) => name !== "Id")];
-  return quotes.map((quote) => Object.fromEntries(names.map((name) => [name, quote[name]])));
-}
-
-// The ETag is a fingerprint of the whole answer, so any change to the list changes it.
+// The list's own ETag is a fingerprint of the whole answer. A matching If-None-Match gets 304 with no body.
 function cachedAnswer(req, res, payload) {
-  const tag = `"${createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16)}"`;
-  res.set({ "Cache-Control": "max-age=60", ETag: tag });
+  const text = JSON.stringify(payload);
+  const tag = `"${createHash("sha256").update(text).digest("hex").slice(0, 16)}"`;
+  res.set({ ...CACHE_HEADERS, ETag: tag });
   if (req.get("If-None-Match") === tag) return res.status(304).end();
-  return res.json(payload);
+  return res.type("application/json").send(text);
 }
 
 app.get("/loan-quotes", (req, res) => {
-  const unknown = Object.keys(req.query).filter((name) => !ALLOWED_QUERY.includes(name));
-  if (unknown.length > 0) return rejected(res, 400, null, unknown.map((name) => `Unknown query parameter: ${name}.`));
-  const size = parsePositive(req.query.pageSize, "pageSize", DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
-  const filtered = filterQuotes(allQuotes(), req.query);
-  const sorted = sortQuotes(filtered.quotes, req.query.sort);
-  const requested = typeof req.query.fields === "string" ? req.query.fields.split(",").filter((name) => name !== "") : [];
-  const fieldErrors = requested.filter((name) => !FIELDS.includes(name)).map((name) => `fields has an unknown name: ${name}.`);
-  const errors = [...size.errors, ...filtered.errors, ...fieldErrors, ...(sorted === null ? [SORT_MESSAGE] : [])];
+  // The RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
   if (errors.length > 0) return rejected(res, 400, null, errors);
-  if ("after" in req.query) {
-    if ("page" in req.query) return rejected(res, 400, null, ["Send either page or after, not both."]);
-    const after = req.query.after;
-    let start = 0;
-    if (after !== "") {
-      const index = sorted.findIndex((quote) => quote.Id === after);
-      if (index < 0) return rejected(res, 400, null, ["after must be the Id of a quote on the list."]);
-      start = index + 1;
+  // sort names the field to order by. A leading - sorts descending. The default is Id.
+  const sortValue = req.query.sort ?? "Id";
+  const descending = typeof sortValue === "string" && sortValue.startsWith("-");
+  const field = descending ? sortValue.slice(1) : sortValue;
+  if (typeof sortValue !== "string" || !SORT_FIELDS.includes(field)) return rejected(res, 400, requestId, [SORT_MESSAGE]);
+  // Order by Id first, so ties keep the Id order. Array.sort is stable, so the second sort keeps that order.
+  // Each query name must be one the list takes. A name it doesn't know is refused, so a typo can't pass silently.
+  for (const name of Object.keys(req.query)) {
+    if (!LIST_QUERY_NAMES.includes(name)) return rejected(res, 400, requestId, [`${name} is not a query name the list takes.`]);
+  }
+  // fields picks which fields each quote shows. Id always comes first, even when the caller leaves it out.
+  let wanted = null;
+  if (req.query.fields !== undefined) {
+    const fieldsText = String(req.query.fields);
+    if (fieldsText.trim() === "") return rejected(res, 400, requestId, [FIELDS_BLANK_MESSAGE]);
+    wanted = ["Id"];
+    for (const fieldName of fieldsText.split(",")) {
+      if (!QUOTE_FIELDS.includes(fieldName)) return rejected(res, 400, requestId, [`${fieldName} is not a field a quote has.`]);
+      if (!wanted.includes(fieldName)) wanted.push(fieldName);
     }
-    const items = sorted.slice(start, start + size.value);
-    const nextCursor = start + size.value < sorted.length && items.length > 0 ? items[items.length - 1].Id : null;
-    return cachedAnswer(req, res, answer(null, { Quotes: shapeQuotes(items, requested), PageSize: size.value, TotalCount: sorted.length, NextCursor: nextCursor }));
   }
-  const page = parsePositive(req.query.page, "page", 1);
-  if (page.errors.length > 0) return rejected(res, 400, null, page.errors);
-  const start = (page.value - 1) * size.value;
-  const lastPage = Math.max(1, Math.ceil(sorted.length / size.value));
-  const next = page.value < lastPage ? nextPageLink(req.query, page.value + 1) : null;
-  if (next !== null) res.set("Link", `<${next}>; rel="next"`);
-  return cachedAnswer(req, res, answer(null, { Quotes: shapeQuotes(sorted.slice(start, start + size.value), requested), Page: page.value, PageSize: size.value, TotalCount: sorted.length, Next: next }));
+  // Filters keep only the quotes that match. They run before sorting and paging, so TotalCount counts matches only.
+  let matching = [...allQuotes()];
+  if (req.query.Status !== undefined) {
+    if (req.query.Status !== "Open" && req.query.Status !== "Accepted") return rejected(res, 400, requestId, [STATUS_MESSAGE]);
+    matching = matching.filter((quote) => quote.Status === req.query.Status);
+  }
+  if (req.query.TermMonths !== undefined) {
+    const termText = String(req.query.TermMonths);
+    if (!/^\d+$/.test(termText)) return rejected(res, 400, requestId, [TERM_MESSAGE]);
+    matching = matching.filter((quote) => quote.TermMonths === Number(termText));
+  }
+  // AmountMin and AmountMax keep the quotes between two amounts, both included. Either one can be left out.
+  const minimum = req.query.AmountMin === undefined ? null : parseAmount(req.query.AmountMin);
+  if (req.query.AmountMin !== undefined && minimum === null) return rejected(res, 400, requestId, [AMOUNT_MIN_MESSAGE]);
+  const maximum = req.query.AmountMax === undefined ? null : parseAmount(req.query.AmountMax);
+  if (req.query.AmountMax !== undefined && maximum === null) return rejected(res, 400, requestId, [AMOUNT_MAX_MESSAGE]);
+  if (minimum !== null && maximum !== null && minimum > maximum) return rejected(res, 400, requestId, [RANGE_MESSAGE]);
+  if (minimum !== null) matching = matching.filter((quote) => quote.Amount >= minimum);
+  if (maximum !== null) matching = matching.filter((quote) => quote.Amount <= maximum);
+  const byId = matching.sort((a, b) => compareValues(a.Id, b.Id));
+  const direction = descending ? -1 : 1;
+  const ordered = byId.sort((a, b) => direction * compareValues(a[field], b[field]));
+  // page picks which slice of the sorted list to answer, counting from 1. pageSize says how many quotes a slice holds.
+  const pageText = String(req.query.page ?? "1");
+  const pageSizeText = String(req.query.pageSize ?? "10");
+  if (!/^\d+$/.test(pageText) || Number(pageText) < 1) return rejected(res, 400, requestId, [PAGE_MESSAGE]);
+  if (!/^\d+$/.test(pageSizeText) || Number(pageSizeText) < 1 || Number(pageSizeText) > 100) return rejected(res, 400, requestId, [PAGE_SIZE_MESSAGE]);
+  const page = Number(pageText);
+  const pageSize = Number(pageSizeText);
+  // after is a cursor: the Id of the last quote the caller saw. It works only in Id order, and it replaces page.
+  if (req.query.after !== undefined) {
+    const after = String(req.query.after);
+    if (after.trim() === "") return rejected(res, 400, requestId, [AFTER_BLANK_MESSAGE]);
+    if (req.query.page !== undefined) return rejected(res, 400, requestId, [AFTER_PAGE_MESSAGE]);
+    if (req.query.sort !== undefined && sortValue !== "Id") return rejected(res, 400, requestId, [AFTER_SORT_MESSAGE]);
+    // Ids are compared as text, which keeps the same order as the Id sort above.
+    const remaining = byId.filter((quote) => quote.Id > after);
+    const items = remaining.slice(0, pageSize);
+    const next = remaining.length > pageSize ? nextAddress(req.query, { after: items[items.length - 1].Id, pageSize }) : null;
+    return cachedAnswer(req, res, answer(requestId, { Quotes: items.map((quote) => pick(quote, wanted)), Page: null, PageSize: pageSize, TotalCount: ordered.length, Next: next }));
+  }
+  // Skip the quotes on the earlier pages, then take one page's worth. A page past the end is empty.
+  const start = (page - 1) * pageSize;
+  const items = ordered.slice(start, start + pageSize);
+  // Next is the address of the page after this one, or null on the last page. It keeps the sort and the page size.
+  let next = null;
+  if (start + pageSize < ordered.length) {
+    next = nextAddress(req.query, { page: page + 1, pageSize });
+  }
+  cachedAnswer(req, res, answer(requestId, { Quotes: items.map((quote) => pick(quote, wanted)), Page: page, PageSize: pageSize, TotalCount: ordered.length, Next: next }));
 });
 
-app.post("/loan-quotes", (req, res) => {
-  const body = readBody(req, res);
-  if (body === null) return;
-  const requestId = body.RequestId;
-  let errors = checkTerms(body, true);
-  if (errors.length > 0) return rejected(res, 400, requestId, errors);
-  errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
-  if (errors.length > 0) return rejected(res, 422, requestId, errors);
-  const key = req.get("Idempotency-Key");
-  const fingerprint = JSON.stringify([body.Amount, body.AnnualRate, body.TermMonths]);
-  if (key !== undefined && idempotency.has(key)) {
-    const replay = idempotency.get(key);
-    if (replay.fingerprint !== fingerprint) return rejected(res, 422, requestId, ["This Idempotency-Key was used with a different request."]);
-    return res.status(replay.status).set(replay.headers).json(replay.answer);
-  }
-  const wait = secondsUntilCreateAllowed();
-  if (wait > 0) {
-    res.set("Retry-After", String(wait));
-    return rejected(res, 429, requestId, ["Too many quotes were created recently. Wait for the Retry-After time, then try again."]);
-  }
-  const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths).toString());
-  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, payment);
-  createTimes.push(Date.now());
-  const saved = { answer: answer(requestId, quote), status: 201, headers: { Location: `/loan-quotes/${quote.Id}` }, fingerprint };
-  if (key !== undefined) idempotency.set(key, saved);
-  return res.status(saved.status).set(saved.headers).json(saved.answer);
-});
-
-// The ETag is a short fingerprint of the quote's fields, written the same way in every language.
-function quoteEtag(quote) {
-  const text = [quote.Id, quote.Amount.toFixed(2), quote.AnnualRate.toFixed(4), String(quote.TermMonths), quote.MonthlyPayment.toFixed(2), quote.Status].join("|");
-  return `"${createHash("sha256").update(text).digest("hex").slice(0, 16)}"`;
-}
-
-app.get("/loan-quotes/:quoteId", (req, res) => {
-  const quote = findQuote(req.params.quoteId);
-  if (quote === null) return rejected(res, 404, null, ["No quote has that Id."]);
+app.get("/loan-quotes/:id", (req, res) => {
+  // A GET has no body, so the RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Look up the quote by its Id. An undefined result means the store doesn't hold it.
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // Answer 200 OK with the quote. The header tells the client how long it may keep this copy.
   const tag = quoteEtag(quote);
-  res.set({ "Cache-Control": "max-age=60", ETag: tag });
+  res.set({ ...CACHE_HEADERS, ETag: tag });
+  // If the client's copy has this ETag, nothing has changed. Answer 304 with no body.
   if (req.get("If-None-Match") === tag) return res.status(304).end();
-  res.json(answer(null, quote));
+  res.json(answer(requestId, quote));
 });
 
-function changeQuote(req, res, quoteId, replacing) {
+app.put("/loan-quotes/:id", (req, res) => {
+  // Read the body, as the create route does.
   const body = readBody(req, res);
   if (body === null) return;
-  const requestId = body.RequestId;
-  const quote = findQuote(quoteId);
-  if (quote === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
-  if (quote.Status === "Accepted") {
-    return rejected(res, 409, requestId, ["The quote has been accepted, so its terms can't change."]);
-  }
-  const errors = checkTerms(body, replacing);
-  if (errors.length > 0) return rejected(res, 400, requestId, errors);
-  const amount = body.Amount ?? quote.Amount;
-  const annualRate = body.AnnualRate ?? quote.AnnualRate;
-  const termMonths = body.TermMonths ?? quote.TermMonths;
-  const rules = validateTerms(amount, annualRate, termMonths);
-  if (rules.length > 0) return rejected(res, 422, requestId, rules);
-  const payment = Number(monthlyPayment(amount, annualRate, termMonths).toString());
-  const updated = replaceQuote(quoteId, amount, annualRate, termMonths, payment);
-  res.json(answer(requestId, updated));
-}
+  // Check the optional RequestId.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // The quote must exist before it can be changed.
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // An accepted quote can't be changed.
+  if (quote.Status === "Accepted") return rejected(res, 409, requestId, ["An accepted quote can't be changed."]);
+  // A PUT replaces all three terms, so check each one, then check the rules.
+  let problems = checkTerms(body, true);
+  if (problems.length === 0) problems = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (problems.length > 0) return rejected(res, 400, requestId, problems);
+  // Work out the payment for the new terms, and replace the quote. The status is kept.
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const changed = replaceQuote(req.params.id, body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  // Answer 200 OK with the changed quote.
+  res.json(answer(requestId, changed));
+});
 
-app.put("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, true));
-app.patch("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, false));
-
-app.delete("/loan-quotes/:quoteId", (req, res) => {
-  if (!removeQuote(req.params.quoteId)) return rejected(res, 404, null, ["No quote has that Id."]);
+app.delete("/loan-quotes/:id", (req, res) => {
+  // A DELETE has no body, so the RequestId comes from the query string. It's optional.
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Remove the quote. removeQuote returns false when the store didn't hold it.
+  if (!removeQuote(req.params.id)) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+  if (requestId !== null) res.set("RequestId", requestId);
+  // Answer 204 No Content.
   res.status(204).end();
 });
 
-app.post("/loan-quotes/:quoteId/acceptance", (req, res) => {
-  const body = readBody(req, res);
-  if (body === null) return;
-  const requestId = body.RequestId;
-  const quoteId = req.params.quoteId;
-  const key = req.get("Idempotency-Key");
-  const fingerprint = `accept:${quoteId}`;
-  if (key !== undefined && idempotency.has(key)) {
-    const replay = idempotency.get(key);
-    if (replay.fingerprint !== fingerprint) return rejected(res, 422, requestId, ["This Idempotency-Key was used with a different request."]);
-    return res.status(replay.status).set(replay.headers).json(replay.answer);
+app.post("/loan-quotes/:id/acceptance", (req, res) => {
+  // The body is optional. Read it only when the request sent one.
+  let body = {};
+  if (typeof req.body === "string" && req.body.trim() !== "") {
+    body = readBody(req, res);
+    if (body === null) return;
   }
-  const quote = findQuote(quoteId);
-  if (quote === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
+  // Check the optional RequestId.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // An Idempotency-Key that was used for this accept before gets the saved answer back. This runs before the checks below, so a retry never fails them.
+  const key = req.get("Idempotency-Key");
+  if (key !== undefined) {
+    if (key.trim() === "") return rejected(res, 400, requestId, ["Idempotency-Key must be text that isn't blank."]);
+    const saved = SAVED_ANSWERS.get(acceptKey(req.params.id, key));
+    if (saved) return res.status(saved.status).set(saved.headers).json(saved.body);
+  }
+  // The quote must exist.
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  // If the client sent If-Match, it must hold the quote's current ETag. A changed quote answers 412 and accepts nothing.
   const tag = req.get("If-Match");
   if (tag !== undefined && tag !== quoteEtag(quote)) return rejected(res, 412, requestId, ["The quote has changed since you last read it."]);
-  if (acceptedAt(quoteId) !== null) return rejected(res, 409, requestId, ["The quote has already been accepted."]);
-  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-  acceptQuote(quoteId, stamp);
-  const saved = {
-    answer: answer(requestId, { QuoteId: quoteId, AcceptedAt: stamp }),
-    status: 201,
-    headers: { Location: `/loan-quotes/${quoteId}/acceptance` },
-    fingerprint,
-  };
-  if (key !== undefined) idempotency.set(key, saved);
-  return res.status(saved.status).set(saved.headers).json(saved.answer);
-});
-
-app.get("/loan-quotes/:quoteId/acceptance", (req, res) => {
-  const stamp = acceptedAt(req.params.quoteId);
-  if (stamp === null) return rejected(res, 404, null, ["No quote has been accepted with that Id."]);
-  res.json(answer(null, { QuoteId: req.params.quoteId, AcceptedAt: stamp }));
+  // A quote can only be accepted once.
+  if (quote.Status === "Accepted") return rejected(res, 409, requestId, ["This quote has already been accepted."]);
+  // Accept the quote, and answer 200 OK with the accepted quote.
+  // An accept changes the quote, so its answer must not be reused from a cache.
+  res.set("Cache-Control", "no-cache");
+  const answerBody = answer(requestId, acceptQuote(req.params.id));
+  if (key !== undefined) SAVED_ANSWERS.set(acceptKey(req.params.id, key), { status: 200, headers: { "Cache-Control": "no-cache" }, body: answerBody });
+  res.json(answerBody);
 });
 
 app.listen(5000, "localhost", () => {

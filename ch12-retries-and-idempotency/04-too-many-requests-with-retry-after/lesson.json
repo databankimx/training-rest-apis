@@ -1,8 +1,8 @@
 {
   "title": "Too Many Requests, with Retry-After",
   "runtime": "none",
-  "minutes": 20,
-  "objective": "Limit creates to 20 a minute, answer 429 with Retry-After past that, and keep replays out of the count.",
+  "minutes": 15,
+  "objective": "Limit a client to a set number of creates per window, answer 429 with Retry-After when it is full, and keep replayed retries from counting.",
   "prerequisites": [
     "A Reused Key with a Different Body"
   ],
@@ -16,10 +16,13 @@
       "method": "POST",
       "path": "/loan-quotes",
       "body": {
-        "RequestId": "lesson-1",
         "Amount": 10000,
         "AnnualRate": 0.06,
         "TermMonths": 12
+      },
+      "headers": {
+        "Idempotency-Key": "demo-3",
+        "X-Client-Id": "demo-client"
       }
     }
   }

@@ -16,7 +16,6 @@
       "method": "POST",
       "path": "/loan-quotes",
       "body": {
-        "RequestId": "lesson-1",
         "Amount": 10000,
         "AnnualRate": 0.06,
         "TermMonths": 12

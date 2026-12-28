@@ -2,84 +2,109 @@
 
 ~~~paths
 @all
-An idempotency key is a value the client picks and sends in an `Idempotency-Key` header. The client uses the same key for every attempt at the same request. The first attempt creates the quote and the server saves the answer under that key. Any later attempt with that key gets the saved answer back, and no second quote is created.
+A `POST` creates something, and that's why a retry is risky. Say the server creates a quote, but the answer is lost on the way back. The client doesn't know whether the quote exists, so it sends the same request again, and now there are two quotes.
 
-The server reads the key after it checks the body, so a request that fails validation is never saved. A saved answer has the same status, `Location` and body as the first one, so the client can't tell the replay from the original.
+An idempotency key fixes that. The client picks a value, such as a random GUID, and sends it in an `Idempotency-Key` header. It uses the same key for every attempt at the same request.
 
-This step replays by key alone. It doesn't yet check that the body matches. The next step adds that check, and the reason for it is what goes wrong without it.
+The first attempt creates the quote, and the server saves the answer under that key. A later attempt with the same key gets the saved answer back, and nothing new is created. The retry can't tell it was a replay, because the status, the `Location` header, and the body match the first answer.
 
-The complete files for this step are in the Complete files lesson after this one.
+The server reads the key after it checks the body. A request that fails validation is never saved, so a corrected retry with the same key still works. A blank key answers `400 Bad Request`.
+
+The saved answers live in memory, just like the quotes. A restart clears them.
 
 @csharp
-The store holds each saved answer with its status and `Location`:
+The create route looks for a saved answer before it stores anything new:
 
 ```csharp
-private static readonly Dictionary<string, (int Status, object Answer, string Location)> Idempotency = new();
-```
-
-The create route checks the store before it creates anything:
-
-```csharp
-string key = Request.Headers["Idempotency-Key"].ToString();
-if (key != "" && Idempotency.TryGetValue(key, out var saved))
+if (SavedAnswers.TryGetValue(key, out var saved))
 {
     Response.Headers.Location = saved.Location;
-    return StatusCode(saved.Status, saved.Answer);
+    return StatusCode(saved.Status, saved.Body);
 }
 ```
 
-* `Request.Headers["Idempotency-Key"]` is empty when the client sent no key, and the route then works as it did before.
-* A saved answer goes back with its status and `Location`, and no quote is made.
+* `SavedAnswers` maps each key to the answer its first attempt got.
+* After the new quote is stored, the answer is saved under the key, so the next retry finds it.
 
 @python
-The store holds each saved answer:
+The create route checks the saved answers first:
 
 ```python
-IDEMPOTENCY: dict[str, dict] = {}
-
-
-def replay_answer(key: str):
-    saved = IDEMPOTENCY.get(key)
-    if saved is None:
-        return None
-    return JSONResponse(saved["answer"], status_code=saved["status"], headers=saved["headers"])
+saved = SAVED_ANSWERS.get(key)
+if saved is not None:
+    return JSONResponse(saved["Body"], status_code=saved["Status"], headers=saved["Headers"])
 ```
 
-The create route checks for a saved answer, then saves the answer it makes:
-
-```python
-key = request.headers.get("idempotency-key")
-if key is not None:
-    saved = replay_answer(key)
-    if saved is not None:
-        return saved
-...
-if key is not None:
-    IDEMPOTENCY[key] = {"answer": answer, "status": 201, "headers": headers}
-```
-
-* `request.headers.get` returns `None` when the client sent no key.
-* The replay happens before `store.add`, so a replay never makes a quote.
+* `SAVED_ANSWERS` is a dictionary from each key to the answer its first attempt got.
+* `request.headers.get` returns `None` when no key was sent, and then the create runs as it always did.
 
 @javascript
-The store holds each saved answer in a `Map`:
+The create route checks the saved answers first:
 
 ```javascript
-const idempotency = new Map();
+const saved = SAVED_ANSWERS.get(key);
+if (saved) return res.status(saved.status).set(saved.headers).json(saved.body);
 ```
 
-The create route checks the map before it creates anything:
+* `SAVED_ANSWERS` is a `Map` from each key to the answer its first attempt got.
+* `req.get` returns `undefined` when no key was sent, and then the create runs as it always did.
 
-```javascript
-const key = req.get("Idempotency-Key");
-if (key !== undefined && idempotency.has(key)) {
-  const replay = idempotency.get(key);
-  return res.status(replay.status).set(replay.headers).json(replay.answer);
-}
+~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. If the server has run checks from earlier lessons, restart it, so the count starts at 25.
+
+Send the same create twice with the same key. Both answers are `HTTP/1.1 201 Created`, and the second answer has the same `Id` as the first:
+
+```pwsh
+curl.exe -i -X POST http://localhost:5000/loan-quotes -H "Content-Type: application/json" -H "Idempotency-Key: demo-1" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}'
+curl.exe -i -X POST http://localhost:5000/loan-quotes -H "Content-Type: application/json" -H "Idempotency-Key: demo-1" -d '{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}'
 ```
 
-* `req.get` returns `undefined` when the client sent no key.
-* The saved answer is sent back exactly as it was first sent.
+Now count the quotes. The two sends added one quote between them, so `TotalCount` is `26`:
 
-Send the request above, with the header `Idempotency-Key: lesson-key-1`. Send it again. The two answers have the same `Id`, and the list's `TotalCount` goes up by one, not two.
+```pwsh
+curl.exe -s "http://localhost:5000/loan-quotes?pageSize=1"
+```
+
+## Check it automatically
+
+The check file has forty-six tests. Three are new.
+
+* The forty-fourth checks that a retry with the same key creates one quote.
+* The forty-fifth checks that a retry gets the same status and `Location`.
+* The forty-sixth checks that posts without a key each create a quote.
+
+The other forty-three are the checks from Caching and Conditional Requests. The checks add quotes when they need them, so they don't depend on how many quotes the server starts with.
+
+@csharp
+Run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that starts with `Passed!` and says `Passed: 46`.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `46 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 46`.
+
 ~~~

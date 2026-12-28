@@ -24,6 +24,7 @@ This is the final specification for the loan calculator.
 * Quote: `Id`, `Amount`, `AnnualRate`, `TermMonths`, `MonthlyPayment`, and `Status`. The server sets `Id`, `MonthlyPayment`, and `Status`. `Status` is `Open` when the quote is created, and `Accepted` after an acceptance.
 * Payment result: `MonthlyPayment` (decimal, rounded to cents).
 * Caching: a quote answer and a list answer carry `Cache-Control: max-age=60` and an `ETag`. A `GET` with an `If-None-Match` equal to the current ETag answers `304 Not Modified` with no body. An accept with an `If-Match` that doesn't match the quote's current ETag answers `412 Precondition Failed`, after the 404 check and before the 409 check. An accept answer carries `Cache-Control: no-cache`.
+* Idempotency: a create (`POST /loan-quotes`) and an accept (`POST /loan-quotes/{id}/acceptance`) take an optional `Idempotency-Key` header. The first answer is saved under the key. A retry with the same key gets the saved status, headers, and body back, and creates nothing. A create's key is for that create, and an accept's key is for that quote only. A reused key whose create request differs in amount, rate, or term answers `422 Unprocessable Entity` and changes nothing. A blank key answers `400 Bad Request`. On an accept, a replay is checked before the 404, `If-Match`, and 409 checks. A replayed create is checked before the create limit, so it doesn't count against it. Saved answers are kept in memory and never expire.
 * List page: `Page` (the page number), `PageSize`, `TotalCount` (the number of items in the whole list, not just the page), and `Next`, the relative address of the next page such as `/loan-quotes?sort=Amount&page=2&pageSize=10`. `Next` is `null` on the last page. A cursor answer (one that takes `after`) sets `Page` to `null`, and its `Next` carries `after` in place of `page`.
 * Payment schedule: a `Payments` array with one row per payment. Each row has `PaymentNumber` (integer), `Payment`, `Interest`, `Principal`, and `RemainingBalance` (decimal, rounded to cents). The last row's `RemainingBalance` is 0.00.
 
@@ -46,6 +47,8 @@ This is the final specification for the loan calculator.
 * 405 Method Not Allowed: the route exists, but not for this method.
 * 409 Conflict: the request is valid, but the quote's current state doesn't allow it. Accepting a quote twice, or changing an accepted quote, answers 409.
 * 415 Unsupported Media Type: the Content-Type isn't `application/json`.
+* 422 Unprocessable Entity: a reused `Idempotency-Key` came with a different request.
+* 429 Too Many Requests: a client has made its allowed creates in the current window. The answer has a `Retry-After` header with the number of seconds to wait. Each client may make 20 creates in each 60-second window, and the `CREATE_LIMIT` environment variable changes the 20. A client is named by its `X-Client-Id` header, and a client without one is named `anonymous`.
 * 500 Internal Server Error: an unexpected error. This is a bug.
 
 ## Storage

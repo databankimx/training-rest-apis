@@ -4,7 +4,7 @@
 
 * A create or an accept with an `Idempotency-Key` saves its answer under that key, and a retry with the same key gets the saved answer back.
 * A reused key whose request differs from the first one answers `422 Unprocessable Entity`.
-* Creates are limited to 20 in any 60-second window. Past that, the server answers `429 Too Many Requests` with a `Retry-After` header in seconds.
+* Each client may make 20 creates in any 60-second window, and the `CREATE_LIMIT` environment variable changes the 20. A client is named by its `X-Client-Id` header. Past its limit, the server answers `429 Too Many Requests` with a `Retry-After` header in seconds.
 * Replays are checked before the limit and before the ETag check, so a retry is never refused for a reason that doesn't apply to it.
 
 ## The rules to remember

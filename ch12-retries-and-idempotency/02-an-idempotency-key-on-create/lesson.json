@@ -2,7 +2,7 @@
   "title": "An Idempotency Key on Create",
   "runtime": "none",
   "minutes": 15,
-  "objective": "Save each create's answer under the client's key, and replay it for a retry instead of making a second quote.",
+  "objective": "Send an Idempotency-Key with a create, so a retry gets the first answer back and no second quote is made.",
   "prerequisites": [
     "The Retry That Makes Two Quotes"
   ],
@@ -16,13 +16,12 @@
       "method": "POST",
       "path": "/loan-quotes",
       "body": {
-        "RequestId": "lesson-1",
         "Amount": 10000,
         "AnnualRate": 0.06,
         "TermMonths": 12
       },
       "headers": {
-        "Idempotency-Key": "lesson-key-1"
+        "Idempotency-Key": "demo-1"
       }
     }
   }
