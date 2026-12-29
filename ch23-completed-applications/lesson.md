@@ -4,7 +4,7 @@ Chapters 15 to 22 built one loan calculator a step at a time. Each step has a sa
 
 This chapter gathers the finished version for each platform into one project. You open the project in Visual Studio or VS Code, build it, run it, and run its tests, the same way you would open any application you did not write yourself.
 
-The projects are in the `projects` folder of this chapter:
+The projects are in the `projects` folder at the root of the course, not inside this chapter:
 
 * `projects\express`: the Express host from Chapter 16, with the page from Chapter 22 and a test suite.
 * `projects\fastapi`: the FastAPI host.
@@ -22,6 +22,6 @@ Each project holds the same parts:
 
 Each platform step has the same order. You open the project, start the host, run the tests and the harness, and then read what changed from the lessons. The runner does not run these projects, so each step tells you what to type or click.
 
-Each project listens on `http://localhost:5000` unless you set `PORT` or `HOST`. Start the host in one terminal, and run the tests or the harness in a second terminal while the host is still running. The tests and the harness are clients, so they fail when the host is not running.
+Each project listens on port 5000 unless you set `PORT`, and each step names the address the host uses. Open the page at [http://localhost:5000](http://localhost:5000). The tests and the harness call `127.0.0.1` on port 5000. Start the host in one terminal, and run the tests or the harness in a second terminal while the host is still running. The tests and the harness are clients, so they fail when the host is not running.
 
 Each project is a complete application, so there are no complete-file sub-lessons in this chapter.

@@ -23,5 +23,5 @@ The team gains one project to open and one build to run. It gives up the separat
 A learner wants the Flask host on port 8080. Which environment variable starts the host on that port, and what happens to the tests and the harness if only the host changes?
 
 ~~~spoiler
-Setting PORT to 8080 before starting the host moves it, and the host reads that value without any code change. The harness reads BASE_URL, so setting BASE_URL to http://localhost:8080 lets it check the new port. The Python tests use port 5000 in their code, so they still fail until that address is changed or the host returns to port 5000.
+Setting PORT to 8080 before starting the host moves it, and the host reads that value without any code change. The harness reads BASE_URL, so setting BASE_URL to http://localhost:8080 lets it check the new port. The Python tests read BASE_URL too, so set it for them as well. If you leave it unset, they check port 5000 and fail while the host is on 8080.
 ~~~

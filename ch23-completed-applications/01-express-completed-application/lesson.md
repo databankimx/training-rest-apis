@@ -1,12 +1,12 @@
 # Express Completed Application
 
-This step opens the finished Express host in VS Code, runs it, and checks it. The host is the one from Chapter 16, with the page from Chapter 22 and the harness from Chapter 21.
+This step opens the finished Express host in VS Code, runs it, and checks it. The host is the Express host from The Express Host, with the page from Serve the Page and the checks from Express Console Harness.
 
 ## Open the project
 
-* Open VS Code, then choose File, Open Folder, and open `projects\express` in this chapter's folder.
+* Open VS Code, then choose File, Open Folder, and open the `projects\express` folder at the root of the course.
 * Open a terminal in VS Code with Terminal, New Terminal.
-* You will see `server.js`, `store.js`, `openapi.yaml`, `package.json`, the `static` folder, the `loancalculator` folder, the `tests` folder, and `harness.js`.
+* You will see `server.js`, `store.js`, `openapi.yaml`, `package.json`, `seed-quotes.json`, the `static` folder, the `loancalculator` folder, the `tests` folder, and `harness.js`.
 
 ## Install the packages
 
@@ -22,7 +22,7 @@ npm install
 npm start
 ```
 
-Leave this terminal running. Open `http://localhost:5000` in your browser. The page shows the form and the Location link, the same as the step in Chapter 22.
+Leave this terminal running. Open [http://localhost:5000](http://localhost:5000) in your browser. The page shows the form and the Location link, the same as the page in Serve the Page.
 
 ## Run the tests
 
@@ -32,7 +32,7 @@ Open a second terminal in VS Code with the plus button in the terminal panel. Th
 npm test
 ```
 
-You should see four tests pass. The tests check the description, the Swagger page, the read-one answer, and the create answer.
+The tests check the answers the host gives for the description, the read-one route, and the create route. The last lines of the output should show `# fail 0`.
 
 ## Run the harness
 
@@ -42,13 +42,13 @@ Still in the second terminal:
 npm run harness
 ```
 
-The harness prints twelve PASS lines and a final count. It checks the same answers as the harness in Chapter 21.
+The harness prints a PASS or FAIL line for each check, and then a final count. It checks the same answers as Express Console Harness.
 
 ## What changed from the lessons
 
 * `server.js` serves the page with `express.static` at `/static`, and sends `index.html` at `/`.
-* The host reads `PORT` and `HOST` from the environment, and listens on `localhost:5000` when they are not set.
-* `package.json` lists the three packages the host needs, and it defines `start`, `test`, and `harness` scripts, so you do not have to type the file names.
+* The host reads `PORT` and `HOST` from the environment. Without them, it listens on `127.0.0.1` and port `5000`.
+* `package.json` lists the packages the host needs, and it defines `start`, `test`, and `harness` scripts, so you do not have to type the file names.
 * The page's script uses relative addresses, such as `/loan-quotes`, because the host serves the page. That keeps CORS out of the project.
 
 ## Stop the host

@@ -1,12 +1,12 @@
 # MVC Completed Application
 
-This step opens the finished ASP.NET Core MVC host, builds it, runs it, and checks it. The host is the one from Chapter 19, with the page from Chapter 22 and the harness from Chapter 21. You need the .NET 10 SDK.
+This step opens the finished ASP.NET Core MVC host, builds it, runs it, and checks it. The host is the one from The ASP.NET Core MVC Host, with the page from Serve the Page and the checks from MVC Console Harness. You need the .NET 10 SDK.
 
 ## Open the project
 
 You can use Visual Studio or VS Code.
 
-* In Visual Studio, choose File, Open, Project/Solution, and open `projects\mvc\LoanCalculatorMvc.csproj` in this chapter's folder.
+* In Visual Studio, choose File, Open, Project/Solution, and open `projects\mvc\LoanCalculatorMvc.csproj` from the course root.
 * In VS Code, choose File, Open Folder, and open `projects\mvc`. Accept the prompt to add the required C# assets if it appears.
 
 ## Restore and build
@@ -28,7 +28,7 @@ In Visual Studio, press F5 or choose Debug, Start Without Debugging. In a termin
 dotnet run
 ```
 
-Leave the host running. Open `http://localhost:5000` in your browser. The page shows the form and the Location link.
+Leave the host running. Open [http://localhost:5000](http://localhost:5000) in your browser. The page shows the form and the Location link.
 
 ## Run the tests
 
@@ -48,13 +48,13 @@ The harness is a console program in `harness`. With the host running, run it fro
 dotnet run --project harness\Harness.csproj
 ```
 
-The harness prints twelve PASS lines and a final count.
+The harness prints a PASS or FAIL line for each check, and then a final count.
 
 ## What changed from the lessons
 
 * `Program.cs` serves the page at `/`, and it serves the `static` folder at `/static`.
-* The root action in `CoreController` was removed, so the page owns `/`. Two routes at the same address cause an `AmbiguousMatchException`, and the page does not load.
-* The host reads `PORT` and `HOST`, and listens on `localhost:5000` when they are not set.
+* The page owns the `/` address, so the controllers have no route there. The page loads from the static file instead.
+* The host reads `PORT` and `HOST`, and listens on `127.0.0.1` and port `5000` when they are not set.
 * The harness and the tests are separate projects, so the host project does not compile them.
 
 ## Stop the host

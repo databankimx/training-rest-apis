@@ -36,7 +36,7 @@ Which step must come first before you run the tests or the harness?
 ○ Build the test project, because the host does not read the tests.
 → The host does not depend on the test project at all.
 ○ Set the BASE_URL variable, because every project needs it before it starts.
-→ Only the harness reads BASE_URL. The host does not need it.
+→ Only the tests and the harness read BASE_URL. The host does not need it.
 ○ Open the page in a browser, because the tests read the page.
 → The tests call the API. They do not read the page.
 ```
