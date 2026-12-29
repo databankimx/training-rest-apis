@@ -604,4 +604,230 @@ test("the deployed host still answers /ping", async () => {
 });
 ```
 
+### `openapi.yaml`
+
+```javascript
+openapi: 3.1.0
+info:
+  title: Loan Calculator
+  version: "1.0"
+  description: Quotes for loans. Each quote has an Id, and you use that Id in its address.
+paths:
+  /ping:
+    get:
+      summary: Check that the calculator is online
+      responses:
+        "200":
+          description: One line of text with the time and the name of the API.
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "2026-12-29T13:00:00Z - Loan Calculator is online"
+  /test:
+    post:
+      summary: Send a RequestId in a JSON body and get it back
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestBase"
+            example:
+              RequestId: "123ABC"
+      responses:
+        "200":
+          description: The same RequestId, as a successful answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+              example:
+                RequestId: "123ABC"
+                Success: true
+                Errors: []
+        "400":
+          description: The body isn't a JSON object, or the RequestId is missing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+        "415":
+          description: The Content-Type isn't application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+  /test/{requestId}:
+    get:
+      summary: Send a RequestId in the address and get it back
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "123ABC"
+      responses:
+        "200":
+          description: The same RequestId, as a successful answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+        "400":
+          description: The RequestId is blank.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+  /loan-quotes:
+    post:
+      summary: Create a loan quote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanRequest"
+            example:
+              RequestId: "123ABC"
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "201":
+          description: The new quote. Location names its address.
+          headers:
+            Location:
+              description: The address of the new quote.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quote"
+              example:
+                RequestId: "123ABC"
+                Success: true
+                Errors: []
+                Id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                Amount: 10000
+                AnnualRate: 0.06
+                TermMonths: 12
+                MonthlyPayment: 860.66
+                Status: "Open"
+                TotalPaid: 10327.92
+        "400":
+          description: A loan term is missing or outside its limits. Each problem is listed in Errors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+        "415":
+          description: The Content-Type isn't application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+  /loan-quotes/{id}:
+    get:
+      summary: Read one loan quote
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: RequestId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The quote.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quote"
+        "400":
+          description: The RequestId in the query string is blank.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+        "404":
+          description: No quote has that Id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+components:
+  schemas:
+    RequestBase:
+      type: object
+      properties:
+        RequestId:
+          type: string
+          description: A value the caller chooses. The server sends it back unchanged.
+    ResponseBase:
+      type: object
+      required: [Success, Errors]
+      properties:
+        RequestId:
+          type: string
+        Success:
+          type: boolean
+        Errors:
+          type: array
+          items:
+            type: string
+    LoanRequest:
+      type: object
+      required: [Amount, AnnualRate, TermMonths]
+      properties:
+        RequestId:
+          type: string
+        Amount:
+          type: number
+          description: Greater than 0 and at most 10,000,000.
+        AnnualRate:
+          type: number
+          description: From 0 to 1.
+        TermMonths:
+          type: integer
+          description: From 1 to 600.
+    Quote:
+      type: object
+      required: [Success, Errors, Id, Amount, AnnualRate, TermMonths, MonthlyPayment, Status, TotalPaid]
+      properties:
+        RequestId:
+          type: string
+        Success:
+          type: boolean
+        Errors:
+          type: array
+          items:
+            type: string
+        Id:
+          type: string
+        Amount:
+          type: number
+        AnnualRate:
+          type: number
+        TermMonths:
+          type: integer
+        MonthlyPayment:
+          type: number
+          description: Rounded to cents.
+        Status:
+          type: string
+          enum: [Open, Accepted]
+        TotalPaid:
+          type: number
+          description: MonthlyPayment times TermMonths, rounded to cents.
+```
+
 ~~~

@@ -1,56 +1,60 @@
-"""Automatic check for this step. The server must already be running on port 5000."""
+"""Automatic checks for this step. The server must already be running; BASE_URL sets its address."""
 import json
-import re
+import os
 import urllib.error
 import urllib.request
 
-BASE = "http://localhost:5000"
+BASE = os.environ.get("BASE_URL", "http://localhost:5000")
+
+# The seed quote the store holds when the server starts.
+SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 
 
-def send(method, path, body=None, headers=None):
+def send(method, path, body=None, content_type="application/json"):
+    """Send one request. Returns (status, content type, text, headers)."""
     data = None
-    request_headers = dict(headers or {})
+    headers = {}
     if body is not None:
         data = body.encode("utf-8") if isinstance(body, str) else json.dumps(body).encode("utf-8")
-        request_headers.setdefault("Content-Type", "application/json")
-    request = urllib.request.Request(f"{BASE}{path}", data=data, method=method, headers=request_headers)
+        headers["Content-Type"] = content_type
+    request = urllib.request.Request(f"{BASE}{path}", data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            return response.status, response.read().decode("utf-8")
+            return response.status, response.headers.get("Content-Type", ""), response.read().decode("utf-8"), response.headers
     except urllib.error.HTTPError as error:
-        return error.code, error.read().decode("utf-8")
+        return error.code, error.headers.get("Content-Type", ""), error.read().decode("utf-8"), error.headers
 
 
-def answer_of(text):
-    return json.loads(text) if text else None
+def as_json(text):
+    return json.loads(text)
 
 
-def test_ping_answers_with_a_time_stamp_and_that_the_calculator_is_online():
-    status, text = send("GET", "/ping")
+def test_ping_answers_with_plain_text_and_the_online_message():
+    status, kind, text, _ = send("GET", "/ping")
     assert status == 200
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z - Loan Calculator is online", text)
+    assert "text/plain" in kind
+    assert text.endswith(" - Loan Calculator is online")
 
 
-def test_test_echoes_the_request_id_from_a_json_body():
-    status, text = send("POST", "/test", {"RequestId": "step-1"})
-    answer = answer_of(text)
+def test_post_test_sends_the_request_id_back():
+    status, _, text, _ = send("POST", "/test", {"RequestId": "123ABC"})
     assert status == 200
-    assert answer["RequestId"] == "step-1"
-    assert answer["Success"] is True
+    assert as_json(text) == {"RequestId": "123ABC", "Success": True, "Errors": []}
 
 
-def test_test_answers_415_when_the_body_isnt_json():
-    status, _ = send("POST", "/test", "RequestId=step-1", {"Content-Type": "text/plain"})
+def test_post_test_refuses_a_body_that_is_not_json_with_415():
+    status, _, text, _ = send("POST", "/test", "RequestId=123", content_type="text/plain")
     assert status == 415
+    assert as_json(text)["Success"] is False
 
 
-def test_test_answers_400_when_request_id_is_missing():
-    status, text = send("POST", "/test", {"Other": 1})
+def test_post_test_refuses_a_missing_request_id_with_400():
+    status, _, text, _ = send("POST", "/test", {})
     assert status == 400
-    assert answer_of(text)["Success"] is False
+    assert as_json(text)["Errors"] == ["RequestId is required."]
 
 
-def test_test_by_url_echoes_the_request_id_in_the_address():
-    status, text = send("GET", "/test/abc123")
+def test_get_test_by_url_sends_the_request_id_back():
+    status, _, text, _ = send("GET", "/test/xyz789")
     assert status == 200
-    assert answer_of(text)["RequestId"] == "abc123"
+    assert as_json(text) == {"RequestId": "xyz789", "Success": True, "Errors": []}

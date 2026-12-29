@@ -1,4 +1,4 @@
-# The Description and Swagger Page in Express
+# Swagger Page in Express
 
 A description tells a caller what the API does, which routes it has, and what each answer looks like. Express does not write one for you, so this step keeps the description in a file called `openapi.yaml` and serves it in two ways: as JSON at `/openapi.json`, and as a page you can read in a browser at `/docs`.
 

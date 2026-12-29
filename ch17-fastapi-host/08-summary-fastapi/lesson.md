@@ -1,51 +1,53 @@
 # Summary: The FastAPI Host
 
-## What you built
+FastAPI gives you a clear way to write a host. You declare each route with a decorator, you write the checks in one place in the order the contract sets, and FastAPI writes the description from the routes.
 
-* A host that answers Ping, Test, reading one quote, creating a quote, and the validation cases.
-* A description that FastAPI builds from its routes, limited by a table to the routes that are finished, and shown on a Swagger UI page at `/docs`.
-* A deployment step that runs the app with uvicorn and reads the port from the environment.
+## What the host does
 
-## The rules to remember
+* It answers Ping and Test, reads one quote, and creates a quote with 201 Created and a Location header.
+* It checks the Content-Type and the JSON before it looks at the values.
+* It sends every error in one shape, with every problem listed in `Errors`.
+* It serves the description at `/openapi.json` and the Swagger page at `/docs`.
+* It reads its address from PORT and HOST, so the same code runs on a server.
 
-* A bad body gets the contract's answer, which is 400 here, not FastAPI's default 422.
-* The description shows only the routes in the table, so add a route to the table only when it is finished.
-* Turning off `redirect_slashes` gives a plain 404 for an address with a slash at the end, as the contract asks.
-
-## Check yourself
+## Check your understanding
 
 ```quiz
-Why does this host turn off `redirect_slashes`?
-◉ So an address with a slash at the end gets a plain 404, as the contract asks.
-→ Right. Without the setting, FastAPI would send the caller to the address without the slash.
-○ So the Swagger page can be served at `/docs/`.
-→ The page's extra addresses are handled separately. The setting is about routes.
-○ So a body can arrive without a Content-Type header.
-→ The Content-Type check is written by hand. This setting does not change it.
-○ So the port can be 8000 on a real server.
-→ The port is chosen when the server starts, not by this setting.
+Which status does the host send when a create request has no JSON Content-Type?
+○ 400 Bad Request.
+→ 400 is for a body that is JSON but has a wrong or missing value, or that is not valid JSON.
+○ 404 Not Found.
+→ 404 means no quote has the Id in the address. It has nothing to do with the Content-Type.
+◉ 415 Unsupported Media Type.
+→ Right. The host checks the Content-Type before it reads the body as JSON.
+○ 201 Created.
+→ 201 is for a successful create, not for a body the host cannot read.
 ```
 
 ```quiz
-Why does a bad body get 400 instead of FastAPI's 422?
-○ The contract has no status code for a bad body.
-→ It does. The contract uses 400.
-○ FastAPI cannot send a 422.
-→ FastAPI sends 422 by default. This host chooses a different answer.
-◉ The contract asks for 400 with its own message, and the host maps each problem to it.
-→ Right. The host turns every problem into the contract's answer.
-○ 422 is only for create routes.
-→ This host uses 400 for every bad body, on every route that reads one.
+What does `view` add to a quote before the host sends it?
+○ A Location header.
+→ The Location header is set on the create route, not in `view`.
+○ A new Id.
+→ The store makes the Id in `store.add`, not `view`.
+○ The RequestId.
+→ The RequestId comes from the request, and `envelope` adds it.
+◉ TotalPaid.
+→ Right. `view` works out TotalPaid from the monthly payment and the term, rounded to the cent.
 ```
 
 ```quiz
-Why does the FastAPI description use a table of routes?
-○ FastAPI cannot describe a route that has no example.
-→ FastAPI can describe such a route. The table is about what is finished.
-◉ So the page doesn't show routes that you haven't finished documenting.
-→ Right. The table keeps unfinished routes off the page.
-○ So the description is smaller on the server.
-→ Size is not the reason. The table decides which routes the page shows.
-○ So the description can be served without uvicorn.
-→ The table has nothing to do with uvicorn.
+Where does the description at `/openapi.json` come from?
+○ From the stock sample in the Swagger library.
+→ That sample is the one the host must stop from answering first, so it never shows this API.
+○ From a database.
+→ This host keeps no database. It writes the description from its routes.
+◉ From the routes and the title that the code declares.
+→ Right. FastAPI reads each route and the title, and writes the description from them.
+○ From the Location header.
+→ The Location header is part of a create answer. It has nothing to do with the description.
 ```
+
+## Next
+
+The next chapter builds the same host in another framework. Its checks, routes, and answers are the same, and only the framework changes.

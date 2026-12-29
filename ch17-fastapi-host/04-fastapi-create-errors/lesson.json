@@ -2,7 +2,7 @@
   "title": "Errors on Create in FastAPI",
   "runtime": "none",
   "minutes": 22,
-  "objective": "Check the create body with a Pydantic model, and map its errors to the contract's 400, 415 and 422 answers.",
+  "objective": "Check the create body by hand, so bad bodies get 415 or 400 with every problem listed, as the other hosts do.",
   "prerequisites": [
     "Create a Quote in FastAPI"
   ],

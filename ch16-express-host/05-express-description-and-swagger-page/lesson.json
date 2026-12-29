@@ -1,5 +1,5 @@
 {
-  "title": "The Description and Swagger Page in Express",
+  "title": "Swagger Page in Express",
   "runtime": "none",
   "minutes": 20,
   "objective": "Serve the Express description at /openapi.json and show it on a Swagger UI page at /docs.",

@@ -1,4 +1,4 @@
-"""The FastAPI host for the loan calculator. This step adds Ping and Test only.
+"""The FastAPI host for the loan calculator, in Python. This step adds Ping and Test.
 
 Start it from your project folder with `python -m ch15_reference_server.app`.
 It listens on http://localhost:5000.
@@ -10,8 +10,7 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-# The title, version and description become the top of the page at /docs. redirect_slashes stays off, so /test/ is not sent on to /test.
-app = FastAPI(title="Loan Calculator", version="1.0", description="Quotes for loans. Each quote has an Id, and you use that Id in its address.", redirect_slashes=False)
+app = FastAPI()
 
 
 def is_json(request: Request) -> bool:
@@ -27,6 +26,26 @@ def rejected(status: int, request_id, errors: list) -> JSONResponse:
     return JSONResponse(body, status_code=status)
 
 
+async def read_body(request: Request):
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
+    if not is_json(request):
+        return None, rejected(415, None, ["The Content-Type must be application/json."])
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return None, rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return None, rejected(400, None, ["The body must be a JSON object."])
+    return body, None
+
+
+def test_answer(request_id) -> JSONResponse:
+    """The one answer both Test routes give: the same RequestId, back as a successful answer."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
 @app.get("/")
 def index():
     return PlainTextResponse("Loan Calculator reference server. Try GET /ping.")
@@ -38,30 +57,17 @@ def ping():
     return PlainTextResponse(f"{stamp} - Loan Calculator is online")
 
 
-# The one answer both Test endpoints give: the same RequestId, back as a successful response.
-def echo_answer(request_id):
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
-
-
-# The body is read by hand, so a body that isn't JSON gets the contract's 415 and 400 answers, not FastAPI's own 422.
 @app.post("/test")
 async def test(request: Request):
-    if not is_json(request):
-        return rejected(415, None, ["The Content-Type must be application/json."])
-    try:
-        body = json.loads(await request.body())
-    except ValueError:
-        return rejected(400, None, ["The body must be valid JSON."])
-    if not isinstance(body, dict):
-        return rejected(400, None, ["The body must be a JSON object."])
-    return echo_answer(body.get("RequestId"))
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    return test_answer(body.get("RequestId"))
 
 
 @app.get("/test/{request_id}")
 def test_by_url(request_id: str):
-    return echo_answer(request_id)
+    return test_answer(request_id)
 
 
 if __name__ == "__main__":

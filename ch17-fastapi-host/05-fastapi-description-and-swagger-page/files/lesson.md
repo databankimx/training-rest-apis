@@ -1,11 +1,195 @@
-# Complete Files for The Description and Swagger Page in FastAPI
+# Complete Files for Swagger Page in FastAPI
 
-Copy the files below into your project. They are complete, so each one replaces the copy you have from an earlier step.
-
-### `ch15_reference_server/app.py`
+~~~paths
+@all
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier lesson.
+### `tests\test.py`
 
 ```python
-"""The FastAPI host for the loan calculator. This step adds the description and the Swagger page.
+"""Automatic checks for this step. The server must already be running; BASE_URL sets its address."""
+import json
+import os
+import urllib.error
+import urllib.request
+
+BASE = os.environ.get("BASE_URL", "http://localhost:5000")
+
+# The seed quote the store holds when the server starts.
+SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+
+def send(method, path, body=None, content_type="application/json"):
+    """Send one request. Returns (status, content type, text, headers)."""
+    data = None
+    headers = {}
+    if body is not None:
+        data = body.encode("utf-8") if isinstance(body, str) else json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = content_type
+    request = urllib.request.Request(f"{BASE}{path}", data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.headers.get("Content-Type", ""), response.read().decode("utf-8"), response.headers
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers.get("Content-Type", ""), error.read().decode("utf-8"), error.headers
+
+
+def as_json(text):
+    return json.loads(text)
+
+
+def test_ping_answers_with_plain_text_and_the_online_message():
+    status, kind, text, _ = send("GET", "/ping")
+    assert status == 200
+    assert "text/plain" in kind
+    assert text.endswith(" - Loan Calculator is online")
+
+
+def test_post_test_sends_the_request_id_back():
+    status, _, text, _ = send("POST", "/test", {"RequestId": "123ABC"})
+    assert status == 200
+    assert as_json(text) == {"RequestId": "123ABC", "Success": True, "Errors": []}
+
+
+def test_post_test_refuses_a_body_that_is_not_json_with_415():
+    status, _, text, _ = send("POST", "/test", "RequestId=123", content_type="text/plain")
+    assert status == 415
+    assert as_json(text)["Success"] is False
+
+
+def test_post_test_refuses_a_missing_request_id_with_400():
+    status, _, text, _ = send("POST", "/test", {})
+    assert status == 400
+    assert as_json(text)["Errors"] == ["RequestId is required."]
+
+
+def test_get_test_by_url_sends_the_request_id_back():
+    status, _, text, _ = send("GET", "/test/xyz789")
+    assert status == 200
+    assert as_json(text) == {"RequestId": "xyz789", "Success": True, "Errors": []}
+
+
+def test_get_one_quote_returns_the_seed_quote_with_total_paid():
+    status, _, text, _ = send("GET", f"/loan-quotes/{SEED_ID}")
+    quote = as_json(text)
+    assert status == 200
+    assert quote["Id"] == SEED_ID
+    assert quote["Amount"] == 10000
+    assert quote["AnnualRate"] == 0.06
+    assert quote["TermMonths"] == 12
+    assert quote["MonthlyPayment"] == 860.66
+    assert quote["Status"] == "Open"
+    assert quote["TotalPaid"] == 10327.92
+    assert quote["Success"] is True
+
+
+def test_get_one_quote_echoes_a_request_id_from_the_query_string():
+    _, _, text, _ = send("GET", f"/loan-quotes/{SEED_ID}?RequestId=abc")
+    assert as_json(text)["RequestId"] == "abc"
+
+
+def test_get_one_quote_refuses_a_blank_request_id_with_400():
+    status, _, text, _ = send("GET", f"/loan-quotes/{SEED_ID}?RequestId=%20")
+    assert status == 400
+    assert as_json(text)["Errors"] == ["RequestId must be text that isn't blank."]
+
+
+def test_get_one_quote_answers_404_for_an_unknown_id():
+    status, _, text, _ = send("GET", "/loan-quotes/no-such-id")
+    assert status == 404
+    assert as_json(text)["Errors"] == ["No quote has the Id no-such-id."]
+
+
+def test_post_loan_quotes_creates_a_quote_with_201_and_a_location():
+    status, _, text, headers = send("POST", "/loan-quotes", {"RequestId": "make-1", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12})
+    quote = as_json(text)
+    assert status == 201
+    assert headers["Location"].startswith("/loan-quotes/")
+    assert quote["RequestId"] == "make-1"
+    assert quote["Status"] == "Open"
+    assert quote["MonthlyPayment"] == 860.66
+    assert quote["TotalPaid"] == 10327.92
+
+
+def test_the_quote_from_post_can_be_read_back_with_get():
+    _, _, text, _ = send("POST", "/loan-quotes", {"Amount": 5000, "AnnualRate": 0.05, "TermMonths": 24})
+    created = as_json(text)
+    status, _, read_text, _ = send("GET", f"/loan-quotes/{created['Id']}")
+    assert status == 200
+    assert as_json(read_text)["Amount"] == 5000
+
+
+def test_post_loan_quotes_refuses_a_body_that_is_not_json_with_415():
+    status, _, _, _ = send("POST", "/loan-quotes", "Amount=1", content_type="text/plain")
+    assert status == 415
+
+
+def test_post_loan_quotes_refuses_broken_json_with_400():
+    status, _, text, _ = send("POST", "/loan-quotes", "{ broken")
+    assert status == 400
+    assert as_json(text)["Errors"] == ["The body must be valid JSON."]
+
+
+def test_post_loan_quotes_refuses_a_json_array_with_400():
+    status, _, text, _ = send("POST", "/loan-quotes", [1, 2])
+    assert status == 400
+    assert as_json(text)["Errors"] == ["The body must be a JSON object."]
+
+
+def test_post_loan_quotes_reports_a_missing_term_with_400():
+    status, _, text, _ = send("POST", "/loan-quotes", {"Amount": 1000, "AnnualRate": 0.05})
+    assert status == 400
+    assert as_json(text)["Errors"] == ["TermMonths is required."]
+
+
+def test_post_loan_quotes_reports_a_term_that_is_not_a_whole_number():
+    status, _, text, _ = send("POST", "/loan-quotes", {"Amount": 1000, "AnnualRate": 0.05, "TermMonths": 1.5})
+    assert status == 400
+    assert "TermMonths must be a whole number." in as_json(text)["Errors"]
+
+
+def test_post_loan_quotes_reports_every_rule_that_fails():
+    status, _, text, _ = send("POST", "/loan-quotes", {"RequestId": "bad-1", "Amount": 0, "AnnualRate": 2, "TermMonths": 1000})
+    body = as_json(text)
+    assert status == 400
+    assert body["RequestId"] == "bad-1"
+    assert "Amount must be greater than 0." in body["Errors"]
+    assert "AnnualRate must be between 0 and 1." in body["Errors"]
+    assert "TermMonths must be between 1 and 600." in body["Errors"]
+
+
+def test_post_loan_quotes_refuses_a_blank_request_id_with_400():
+    status, _, text, _ = send("POST", "/loan-quotes", {"RequestId": "  ", "Amount": 1000, "AnnualRate": 0.05, "TermMonths": 12})
+    assert status == 400
+    assert as_json(text)["Errors"] == ["RequestId must be text that isn't blank."]
+
+
+def test_openapi_json_describes_the_five_routes():
+    status, _, text, _ = send("GET", "/openapi.json")
+    spec = as_json(text)
+    assert status == 200
+    assert spec["openapi"].startswith("3.")
+    for path in ["/ping", "/test", "/test/{request_id}", "/loan-quotes", "/loan-quotes/{quote_id}"]:
+        assert path in spec["paths"], f"missing {path}"
+
+
+def test_docs_serves_the_swagger_page_for_this_api():
+    status, kind, text, _ = send("GET", "/docs/")
+    assert status == 200
+    assert "text/html" in kind
+    assert "swagger" in text.lower()
+    assert "petstore" not in text.lower()
+```
+
+### `ch15_reference_server\__init__.py`
+
+```python
+"""The reference server for the loan calculator in Python. It grows one chapter at a time."""
+```
+
+### `ch15_reference_server\app.py`
+
+```python
+"""The FastAPI host for the loan calculator, in Python. This step adds Ping and Test.
 
 Start it from your project folder with `python -m ch15_reference_server.app`.
 It listens on http://localhost:5000.
@@ -15,61 +199,14 @@ from datetime import datetime, timezone
 
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, StrictFloat, StrictInt, ValidationError
 
-from ch15_reference_server import store
+from fastapi.openapi.docs import get_swagger_ui_html
 from loancalculator.payment import monthly_payment
 from loancalculator.validation import validate_terms
+from ch15_reference_server import store
 
-# The title, version and description become the top of the page at /docs. redirect_slashes stays off, so /test/ is not sent on to /test.
-app = FastAPI(title="Loan Calculator", version="1.0", description="Quotes for loans. Each quote has an Id, and you use that Id in its address.", redirect_slashes=False)
-
-
-# The example quote, as the read-one and create answers show it. The description uses it for the 200 and 201 answers.
-QUOTE_EXAMPLE = {"RequestId": None, "Success": True, "Errors": [], "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "TotalPaid": 10327.92, "Status": "Open"}
-
-# The example body for a create. FastAPI can't read it from the code, because the route takes the raw request, so it comes from openapi_extra.
-CREATE_EXAMPLE = {"RequestId": "lesson-1", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}
-CREATE_DOCS = {
-    "status_code": 201,
-    "responses": {201: {"description": "The quote was created. The Location header holds its address.", "content": {"application/json": {"example": QUOTE_EXAMPLE}}}},
-    "openapi_extra": {"requestBody": {"required": True, "content": {"application/json": {"example": CREATE_EXAMPLE}}}},
-}
-
-# What the description says a read-one answer can be.
-QUOTE_RESPONSES = {
-    200: {"description": "The quote.", "content": {"application/json": {"example": QUOTE_EXAMPLE}}},
-    404: {"description": "No quote has that Id."},
-}
-
-# The page describes only the routes this step covers. Other routes join the page in a later lesson.
-DOCUMENTED_ROUTES = {"/loan-quotes/{quote_id}": ["get"], "/loan-quotes": ["post"]}
-
-
-def documented_only():
-    if app.openapi_schema:
-        return app.openapi_schema
-    schema = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
-    schema["paths"] = {
-        path: {method: operation for method, operation in methods.items() if method in DOCUMENTED_ROUTES[path]}
-        for path, methods in schema["paths"].items()
-        if path in DOCUMENTED_ROUTES
-    }
-    app.openapi_schema = schema
-    return schema
-
-
-app.openapi = documented_only
-
-
-# FastAPI serves its Swagger UI page at /docs. With redirect_slashes off, /docs/ and /docs/index.html need their own answer, so they get the same page.
-@app.get("/docs/", include_in_schema=False)
-@app.get("/docs/index.html", include_in_schema=False)
-def docs_with_slash():
-    return get_swagger_ui_html(openapi_url="/openapi.json", title="Loan Calculator")
+app = FastAPI(title="Loan Calculator", version="1.0", description="Quotes for loans. Each quote has an Id, and you use that Id in its address.")
 
 
 def is_json(request: Request) -> bool:
@@ -85,6 +222,26 @@ def rejected(status: int, request_id, errors: list) -> JSONResponse:
     return JSONResponse(body, status_code=status)
 
 
+async def read_body(request: Request):
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
+    if not is_json(request):
+        return None, rejected(415, None, ["The Content-Type must be application/json."])
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return None, rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return None, rejected(400, None, ["The body must be a JSON object."])
+    return body, None
+
+
+def test_answer(request_id) -> JSONResponse:
+    """The one answer both Test routes give: the same RequestId, back as a successful answer."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
 @app.get("/")
 def index():
     return PlainTextResponse("Loan Calculator reference server. Try GET /ping.")
@@ -96,166 +253,365 @@ def ping():
     return PlainTextResponse(f"{stamp} - Loan Calculator is online")
 
 
-# The one answer both Test endpoints give: the same RequestId, back as a successful response.
-def echo_answer(request_id):
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
-
-
-# The body is read by hand, so a body that isn't JSON gets the contract's 415 and 400 answers, not FastAPI's own 422.
 @app.post("/test")
 async def test(request: Request):
-    if not is_json(request):
-        return rejected(415, None, ["The Content-Type must be application/json."])
-    try:
-        body = json.loads(await request.body())
-    except ValueError:
-        return rejected(400, None, ["The body must be valid JSON."])
-    if not isinstance(body, dict):
-        return rejected(400, None, ["The body must be a JSON object."])
-    return echo_answer(body.get("RequestId"))
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    return test_answer(body.get("RequestId"))
 
 
 @app.get("/test/{request_id}")
 def test_by_url(request_id: str):
-    return echo_answer(request_id)
+    return test_answer(request_id)
 
 
-# Adds TotalPaid, the monthly payment times the number of months. Every answer about a quote has it from now on.
-def with_total(quote: dict) -> dict:
-    return {**quote, "TotalPaid": round(quote["MonthlyPayment"] * quote["TermMonths"], 2)}
+def envelope(request_id, **data) -> dict:
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
 
 
-# Builds the envelope: RequestId, Success and Errors come first, then the answer's own fields.
-def answer(request_id, data: dict) -> dict:
-    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
+def view(quote: dict) -> dict:
+    """The quote as a caller sees it. TotalPaid is the monthly payment times the number of months, rounded to cents."""
+    shown = dict(quote)
+    shown["TotalPaid"] = round(float(quote["MonthlyPayment"]) * quote["TermMonths"], 2)
+    return shown
 
 
-# Reads one quote by the Id in its address. A quote that isn't there gets 404 with the same envelope.
-@app.get("/loan-quotes/{quote_id}", summary="Read one loan quote", responses=QUOTE_RESPONSES)
-def read_quote(quote_id: str):
-    quote = store.find(quote_id)
-    if quote is None:
-        return rejected(404, None, ["No quote has that Id."])
-    return JSONResponse(answer(None, with_total(quote)))
-
-
-# The shape of a create body. StrictInt and StrictFloat refuse a number written as text, such as "10000".
-class LoanRequest(BaseModel):
-    RequestId: str
-    Amount: StrictInt | StrictFloat
-    AnnualRate: StrictInt | StrictFloat
-    TermMonths: StrictInt
-
-
-# Finds the RequestId in a body that may be broken, so the error answer can still echo it. Returns None when there isn't one.
-def request_id_of(raw: bytes):
-    try:
-        body = json.loads(raw)
-    except ValueError:
+def read_query_request_id(request: Request, errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, but a blank one is refused."""
+    if "RequestId" not in request.query_params:
         return None
-    if isinstance(body, dict) and isinstance(body.get("RequestId"), str) and body["RequestId"].strip():
-        return body["RequestId"]
+    value = request.query_params["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
     return None
 
 
-# Turns FastAPI's type errors into the contract's messages. Each message says what to fix.
-def contract_messages(error: ValidationError) -> list[str]:
-    messages = []
-    for item in error.errors():
-        field = str(item["loc"][0]) if item["loc"] else ""
-        if item["type"] == "json_invalid":
-            return ["The body must be valid JSON."]
-        if not field:
-            return ["The body must be a JSON object."]
-        if field == "RequestId":
-            messages.append("RequestId is required.")
-        elif item["type"] == "missing":
-            messages.append(f"{field} is required.")
-        elif field == "TermMonths" and isinstance(item["input"], (int, float)) and not isinstance(item["input"], bool):
-            messages.append("TermMonths must be a whole number.")
-        else:
-            messages.append(f"{field} must be a number.")
-    return list(dict.fromkeys(messages))
-
-
-# Creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
-@app.post("/loan-quotes", **CREATE_DOCS)
-async def create_quote(request: Request):
-    raw = await request.body()
-    if not is_json(request):
-        return rejected(415, None, ["The Content-Type must be application/json."])
-    try:
-        loan = LoanRequest.model_validate_json(raw)
-    except ValidationError as error:
-        return rejected(400, request_id_of(raw), contract_messages(error))
-    if loan.RequestId.strip() == "":
-        return rejected(400, None, ["RequestId is required."])
-    errors = validate_terms(loan.Amount, loan.AnnualRate, loan.TermMonths)
+@app.get("/loan-quotes/{quote_id}")
+def get_quote(quote_id: str, request: Request):
+    errors = []
+    request_id = read_query_request_id(request, errors)
     if errors:
-        return rejected(422, loan.RequestId, errors)
-    payment = float(monthly_payment(loan.Amount, loan.AnnualRate, loan.TermMonths))
-    quote = store.add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment)
+        return rejected(400, None, errors)
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    return JSONResponse(envelope(request_id, **view(quote)))
+
+
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def check_terms(body: dict, required: bool) -> list:
+    """Checks that each term that's present is a number. When required is True, a missing term also adds its message."""
+    errors = []
+    for name in ("Amount", "AnnualRate", "TermMonths"):
+        if name not in body:
+            if required:
+                errors.append(f"{name} is required.")
+            continue
+        value = body[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            errors.append(f"{name} must be a number.")
+        elif name == "TermMonths" and not isinstance(value, int):
+            errors.append("TermMonths must be a whole number.")
+    return errors
+
+
+@app.post("/loan-quotes")
+async def create_quote(request: Request):
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    errors = check_terms(body, required=True)
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
     headers = {"Location": f"/loan-quotes/{quote['Id']}"}
-    return JSONResponse(answer(loan.RequestId, with_total(quote)), status_code=201, headers=headers)
+    return JSONResponse(envelope(request_id, **view(quote)), status_code=201, headers=headers)
+
+
+# FastAPI serves its Swagger page at /docs and the description at /openapi.json. These two addresses answer the page too, so a browser that asks for them gets the same page.
+@app.get("/docs/", include_in_schema=False)
+@app.get("/docs/index.html", include_in_schema=False)
+def docs_with_slash():
+    return get_swagger_ui_html(openapi_url="/openapi.json", title="Loan Calculator")
 
 
 if __name__ == "__main__":
     uvicorn.run(app, host="localhost", port=5000)
 ```
 
-### `ch15_reference_server/store.py`
+### `ch15_reference_server\seed-quotes.json`
+
+```python
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
+```
+
+### `ch15_reference_server\store.py`
 
 ```python
 """The in-memory store for loan quotes. It lives as long as the server process does."""
+import json
 import uuid
+from pathlib import Path
 
 # The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
 SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-# Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-_quotes: dict[str, dict] = {
-    "7c9e6679-7425-40de-944b-e07fc1f90ae7": {"Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000001": {"Id": "00000000-0000-4000-8000-000000000001", "Amount": 5000, "AnnualRate": 0.03, "TermMonths": 12, "MonthlyPayment": 423.47, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000002": {"Id": "00000000-0000-4000-8000-000000000002", "Amount": 7500, "AnnualRate": 0.035, "TermMonths": 24, "MonthlyPayment": 324.02, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000003": {"Id": "00000000-0000-4000-8000-000000000003", "Amount": 10000, "AnnualRate": 0.04, "TermMonths": 36, "MonthlyPayment": 295.24, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000004": {"Id": "00000000-0000-4000-8000-000000000004", "Amount": 12500, "AnnualRate": 0.045, "TermMonths": 48, "MonthlyPayment": 285.04, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000005": {"Id": "00000000-0000-4000-8000-000000000005", "Amount": 15000, "AnnualRate": 0.05, "TermMonths": 60, "MonthlyPayment": 283.07, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000006": {"Id": "00000000-0000-4000-8000-000000000006", "Amount": 17500, "AnnualRate": 0.055, "TermMonths": 12, "MonthlyPayment": 1502.14, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000007": {"Id": "00000000-0000-4000-8000-000000000007", "Amount": 20000, "AnnualRate": 0.06, "TermMonths": 24, "MonthlyPayment": 886.41, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000008": {"Id": "00000000-0000-4000-8000-000000000008", "Amount": 22500, "AnnualRate": 0.065, "TermMonths": 36, "MonthlyPayment": 689.6, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000009": {"Id": "00000000-0000-4000-8000-000000000009", "Amount": 25000, "AnnualRate": 0.03, "TermMonths": 48, "MonthlyPayment": 553.36, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000010": {"Id": "00000000-0000-4000-8000-000000000010", "Amount": 27500, "AnnualRate": 0.035, "TermMonths": 60, "MonthlyPayment": 500.27, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000011": {"Id": "00000000-0000-4000-8000-000000000011", "Amount": 30000, "AnnualRate": 0.04, "TermMonths": 12, "MonthlyPayment": 2554.5, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000012": {"Id": "00000000-0000-4000-8000-000000000012", "Amount": 32500, "AnnualRate": 0.045, "TermMonths": 24, "MonthlyPayment": 1418.55, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000013": {"Id": "00000000-0000-4000-8000-000000000013", "Amount": 35000, "AnnualRate": 0.05, "TermMonths": 36, "MonthlyPayment": 1048.98, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000014": {"Id": "00000000-0000-4000-8000-000000000014", "Amount": 37500, "AnnualRate": 0.055, "TermMonths": 48, "MonthlyPayment": 872.12, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000015": {"Id": "00000000-0000-4000-8000-000000000015", "Amount": 40000, "AnnualRate": 0.06, "TermMonths": 60, "MonthlyPayment": 773.31, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000016": {"Id": "00000000-0000-4000-8000-000000000016", "Amount": 42500, "AnnualRate": 0.065, "TermMonths": 12, "MonthlyPayment": 3667.6, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000017": {"Id": "00000000-0000-4000-8000-000000000017", "Amount": 45000, "AnnualRate": 0.03, "TermMonths": 24, "MonthlyPayment": 1934.15, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000018": {"Id": "00000000-0000-4000-8000-000000000018", "Amount": 47500, "AnnualRate": 0.035, "TermMonths": 36, "MonthlyPayment": 1391.85, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000019": {"Id": "00000000-0000-4000-8000-000000000019", "Amount": 50000, "AnnualRate": 0.04, "TermMonths": 48, "MonthlyPayment": 1128.95, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000020": {"Id": "00000000-0000-4000-8000-000000000020", "Amount": 52500, "AnnualRate": 0.045, "TermMonths": 60, "MonthlyPayment": 978.76, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000021": {"Id": "00000000-0000-4000-8000-000000000021", "Amount": 55000, "AnnualRate": 0.05, "TermMonths": 12, "MonthlyPayment": 4708.41, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000022": {"Id": "00000000-0000-4000-8000-000000000022", "Amount": 57500, "AnnualRate": 0.055, "TermMonths": 24, "MonthlyPayment": 2535.5, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000023": {"Id": "00000000-0000-4000-8000-000000000023", "Amount": 60000, "AnnualRate": 0.06, "TermMonths": 36, "MonthlyPayment": 1825.32, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000024": {"Id": "00000000-0000-4000-8000-000000000024", "Amount": 62500, "AnnualRate": 0.065, "TermMonths": 48, "MonthlyPayment": 1482.18, "Status": "Open"},
-}
-_acceptances: dict[str, str] = {
-    "00000000-0000-4000-8000-000000000005": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000010": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000015": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000020": "2026-11-30T15:00:00Z",
-}
+# The quotes the store holds when the server starts. They come from seed-quotes.json, so every lesson starts from the same data.
+SEED_FILE = Path(__file__).parent / "seed-quotes.json"
+_quotes: dict[str, dict] = {quote["Id"]: quote for quote in json.loads(SEED_FILE.read_text(encoding="utf-8"))}
 
 
 def all_quotes() -> list[dict]:
-    # Sorted by Id, so every request sees the same order. A page is only meaningful if the order is fixed.
-    return sorted(_quotes.values(), key=lambda quote: quote["Id"])
+    return list(_quotes.values())
 
 
 def find(quote_id: str) -> dict | None:
     return _quotes.get(quote_id)
+
+
+def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict:
+    quote = {
+        "Id": quote_id,
+        "Amount": amount,
+        "AnnualRate": annual_rate,
+        "TermMonths": term_months,
+        "MonthlyPayment": payment,
+        "Status": _quotes[quote_id]["Status"],
+    }
+    _quotes[quote_id] = quote
+    return quote
+
+
+def remove(quote_id: str) -> bool:
+    return _quotes.pop(quote_id, None) is not None
+
+
+def accept(quote_id: str) -> dict:
+    quote = {**_quotes[quote_id], "Status": "Accepted"}
+    _quotes[quote_id] = quote
+    return quote
 
 
 def add(amount, annual_rate, term_months, payment: float) -> dict:
@@ -270,31 +626,6 @@ def add(amount, annual_rate, term_months, payment: float) -> dict:
     }
     _quotes[quote_id] = quote
     return quote
-
-
-def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict | None:
-    existing = _quotes.get(quote_id)
-    if existing is None:
-        return None
-    updated = {**existing, "Amount": amount, "AnnualRate": annual_rate, "TermMonths": term_months, "MonthlyPayment": payment}
-    _quotes[quote_id] = updated
-    return updated
-
-
-def remove(quote_id: str) -> bool:
-    _acceptances.pop(quote_id, None)
-    return _quotes.pop(quote_id, None) is not None
-
-
-def accept(quote_id: str, accepted_at: str) -> None:
-    _quotes[quote_id] = {**_quotes[quote_id], "Status": "Accepted"}
-    _acceptances[quote_id] = accepted_at
-
-
-def accepted_at(quote_id: str) -> str | None:
-    return _acceptances.get(quote_id)
 ```
 
-### `ch15_reference_server/__init__.py`
-
-This file is empty.
+~~~

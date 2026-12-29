@@ -5215,4 +5215,34 @@ test("the docs page answers with a trailing slash", async () => {
 });
 ```
 
+### `openapi.yaml`
+
+```javascript
+openapi: 3.1.0
+info:
+  title: Loan Calculator
+  version: "1.0"
+  description: Quotes for loans. Each quote has an Id, and you use that Id in its address.
+paths:
+  /loan-quotes/{quoteId}:
+    get:
+      summary: Read one loan quote
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          description: The Id the server gave the quote.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The quote.
+          content:
+            application/json:
+              schema:
+                type: object
+        "404":
+          description: No quote has that Id.
+```
+
 ~~~
