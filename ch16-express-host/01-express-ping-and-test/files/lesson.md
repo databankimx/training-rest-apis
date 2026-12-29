@@ -8,7 +8,7 @@ Copy the files below into your project. Each file is complete, so it replaces th
 ```javascript
 // The reference server for the loan calculator in JavaScript, built on Express.
 // Start it from your project folder with `node server.js`.
-// It listens on http://localhost:5000.
+// It listens on http://127.0.0.1:5000.
 
 import express from "express";
 
@@ -76,8 +76,8 @@ app.post("/test", (req, res) => {
 
 app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
 
-app.listen(5000, "localhost", () => {
-  console.log("Now listening on http://localhost:5000");
+app.listen(5000, "127.0.0.1", () => {
+  console.log("Now listening on http://127.0.0.1:5000");
 });
 ```
 
@@ -88,7 +88,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 // The server must already be running at this address.
-const BASE = process.env.BASE_URL ?? "http://localhost:5000";
+const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5000";
 
 // Send one request and return the status, the content type and the body.
 async function send(method, path, body, contentType = "application/json") {

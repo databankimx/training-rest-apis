@@ -1,6 +1,6 @@
 # Deploying the Express Host
 
-So far the host has listened on `localhost` and port 5000. That is right for your own machine, but a real server needs a different address and a port that it chooses. This step reads both from the environment, so the same code runs on your computer and on a server without any changes.
+So far the host has listened on `127.0.0.1` and port 5000. That is right for your own machine, but a real server needs a different address and a port that it chooses. This step reads both from the environment, so the same code runs on your computer and on a server without any changes.
 
 The complete files for this step are in the Complete files lesson after this one.
 
@@ -8,7 +8,7 @@ The complete files for this step are in the Complete files lesson after this one
 
 ```javascript
 const PORT = Number(process.env.PORT ?? 5000);
-const HOST = process.env.HOST ?? "localhost";
+const HOST = process.env.HOST ?? "127.0.0.1";
 
 app.listen(PORT, HOST, () => {
   console.log(`Now listening on http://${HOST}:${PORT}`);

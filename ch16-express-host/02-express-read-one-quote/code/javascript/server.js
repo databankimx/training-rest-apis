@@ -1,6 +1,6 @@
 // The reference server for the loan calculator in JavaScript, built on Express.
 // Start it from your project folder with `node server.js`.
-// It listens on http://localhost:5000.
+// It listens on http://127.0.0.1:5000.
 
 import express from "express";
 import { findQuote } from "./store.js";
@@ -99,6 +99,6 @@ app.get("/loan-quotes/:id", (req, res) => {
   res.json(answer(requestId, view(quote)));
 });
 
-app.listen(5000, "localhost", () => {
-  console.log("Now listening on http://localhost:5000");
+app.listen(5000, "127.0.0.1", () => {
+  console.log("Now listening on http://127.0.0.1:5000");
 });

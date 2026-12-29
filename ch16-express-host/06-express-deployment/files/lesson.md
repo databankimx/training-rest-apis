@@ -8,7 +8,7 @@ Copy the files below into your project. Each file is complete, so it replaces th
 ```javascript
 // The reference server for the loan calculator in JavaScript, built on Express.
 // Start it from your project folder with `node server.js`.
-// It listens on http://localhost:5000 unless PORT or HOST is set.
+// It listens on http://127.0.0.1:5000 unless PORT or HOST is set.
 
 import { readFileSync } from "node:fs";
 import express from "express";
@@ -155,9 +155,9 @@ app.get("/openapi.json", (req, res) => res.json(openapiDocument));
 app.get(["/docs", "/docs/", "/docs/index.html"], swaggerUi.setup(openapiDocument));
 app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapiDocument));
 
-// PORT and HOST come from the environment on a real server. Without them, the host uses localhost and port 5000.
+// PORT and HOST come from the environment on a real server. Without them, the host uses 127.0.0.1 and port 5000.
 const PORT = Number(process.env.PORT ?? 5000);
-const HOST = process.env.HOST ?? "localhost";
+const HOST = process.env.HOST ?? "127.0.0.1";
 
 app.listen(PORT, HOST, () => {
   console.log(`Now listening on http://${HOST}:${PORT}`);
@@ -436,7 +436,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 // The server must already be running at this address.
-const BASE = process.env.BASE_URL ?? "http://localhost:5000";
+const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5000";
 
 // Send one request and return the status, the content type and the body.
 async function send(method, path, body, contentType = "application/json") {

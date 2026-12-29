@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 // The server must already be running at this address.
-const BASE = process.env.BASE_URL ?? "http://localhost:5000";
+const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5000";
 
 // Send one request and return the status, the content type and the body.
 async function send(method, path, body, contentType = "application/json") {
