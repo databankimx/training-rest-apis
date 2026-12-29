@@ -3,7 +3,7 @@ using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.Core;
 using LoanCalculator;
 
-// Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+// Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 static APIGatewayProxyResponse Respond(int status, string? requestId, List<string> errors, decimal? payment = null)
 {
     var answer = new Dictionary<string, object?> { ["RequestId"] = requestId, ["Success"] = status == 200, ["Errors"] = errors };
@@ -51,7 +51,7 @@ static APIGatewayProxyResponse Handler(APIGatewayProxyRequest request, ILambdaCo
     List<string> errors = Validation.ValidateTerms(amount, annualRate, termMonths);
     if (errors.Count > 0)
     {
-        return Respond(422, requestId, errors);
+        return Respond(400, requestId, errors);
     }
     decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
     return Respond(200, requestId, new List<string>(), payment);
@@ -72,7 +72,7 @@ var results = new List<bool>
 {
     Check("saved terms answer 200", ok.StatusCode == 200),
     Check("the payment is 860.66", ok.Body.Contains("\"MonthlyPayment\":860.66")),
-    Check("a loan rule answers 422", Handler(Make("{\"Amount\":-5,\"AnnualRate\":0.06,\"TermMonths\":12}"), null!).StatusCode == 422),
+    Check("a loan rule answers 400", Handler(Make("{\"Amount\":-5,\"AnnualRate\":0.06,\"TermMonths\":12}"), null!).StatusCode == 400),
     Check("a missing term answers 400", Handler(Make("{\"Amount\":10000,\"AnnualRate\":0.06}"), null!).StatusCode == 400),
     Check("text that is not JSON answers 400", Handler(Make("not json"), null!).StatusCode == 400),
 };

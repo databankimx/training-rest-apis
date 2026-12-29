@@ -1,4 +1,4 @@
-# Complete Files for 02 what an invocation receives
+# Complete Files for What an Invocation Receives
 
 Copy these files into the step's run, in place of the earlier version. Each file is the same as the one the runner uses.
 

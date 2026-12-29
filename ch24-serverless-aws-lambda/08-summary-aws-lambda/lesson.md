@@ -2,7 +2,7 @@
 
 ## What the chapter built
 
-* The calculation action from Chapter 8 as a handler, in C#, Python and JavaScript.
+* The calculation action from The Calculation as an Action as a handler, in C#, Python and JavaScript.
 * A handler that reads the saved API Gateway event, checks the terms, and returns a response with a status code, headers and a string body.
 * Saved-event checks that run the handler without AWS, an account, or a server.
 
@@ -16,7 +16,7 @@
 ## Check yourself
 
 ```quiz
-Why can't the quote store from Chapter 7 be a dictionary inside a Lambda function?
+Why can't the quote store from Storing Resources in Memory be a dictionary inside a Lambda function?
 ○ Because a dictionary is too small to hold a quote.
 → Size is not the problem. The copies don't share memory.
 ○ Because Lambda functions can't store any data.

@@ -4,7 +4,7 @@ from loancalculator.payment import monthly_payment
 from loancalculator.validation import validate_terms
 
 
-# Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+# Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 def respond(status, request_id, errors, payment=None):
     answer = {"RequestId": request_id, "Success": status == 200, "Errors": errors}
     if payment is not None:
@@ -27,7 +27,7 @@ def handler(event, context):
 
     errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
-        return respond(422, request_id, errors)
+        return respond(400, request_id, errors)
 
     payment = monthly_payment(body["Amount"], body["AnnualRate"], int(body["TermMonths"]))
     return respond(200, request_id, [], payment=float(payment))
@@ -46,7 +46,7 @@ saved = {"RequestId": "lesson-1", "Amount": 10000, "AnnualRate": 0.06, "TermMont
 results = [
     check("saved terms answer 200", handler({"body": json.dumps(saved)}, None)["statusCode"] == 200),
     check("the payment is 860.66", json.loads(handler({"body": json.dumps(saved)}, None)["body"])["MonthlyPayment"] == 860.66),
-    check("a loan rule answers 422", handler({"body": json.dumps({"Amount": -5, "AnnualRate": 0.06, "TermMonths": 12})}, None)["statusCode"] == 422),
+    check("a loan rule answers 400", handler({"body": json.dumps({"Amount": -5, "AnnualRate": 0.06, "TermMonths": 12})}, None)["statusCode"] == 400),
     check("a missing term answers 400", handler({"body": json.dumps({"Amount": 10000, "AnnualRate": 0.06})}, None)["statusCode"] == 400),
     check("text that is not JSON answers 400", handler({"body": "not json"}, None)["statusCode"] == 400),
 ]

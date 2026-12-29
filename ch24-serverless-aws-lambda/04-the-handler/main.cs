@@ -3,7 +3,7 @@ using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.Core;
 using LoanCalculator;
 
-// Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+// Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 static APIGatewayProxyResponse Respond(int status, string? requestId, List<string> errors, decimal? payment = null)
 {
     var answer = new Dictionary<string, object?> { ["RequestId"] = requestId, ["Success"] = status == 200, ["Errors"] = errors };
@@ -51,13 +51,13 @@ static APIGatewayProxyResponse Handler(APIGatewayProxyRequest request, ILambdaCo
     List<string> errors = Validation.ValidateTerms(amount, annualRate, termMonths);
     if (errors.Count > 0)
     {
-        return Respond(422, requestId, errors);
+        return Respond(400, requestId, errors);
     }
     decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
     return Respond(200, requestId, new List<string>(), payment);
 }
 
-// Run the handler with the saved event, the same request the Chapter 8 action received.
+// Run the handler with the saved event, the same request the calculation action received.
 var request = new APIGatewayProxyRequest
 {
     HttpMethod = "POST",

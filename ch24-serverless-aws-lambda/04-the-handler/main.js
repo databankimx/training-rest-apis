@@ -1,7 +1,7 @@
 import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
 
-// Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+// Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 function respond(status, requestId, errors, payment) {
   const answer = { RequestId: requestId, Success: status === 200, Errors: errors };
   if (payment !== undefined) answer.MonthlyPayment = payment;
@@ -26,13 +26,13 @@ export async function handler(event) {
   }
 
   const errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
-  if (errors.length > 0) return respond(422, requestId, errors);
+  if (errors.length > 0) return respond(400, requestId, errors);
 
   const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths));
   return respond(200, requestId, [], payment);
 }
 
-// Run the handler with the saved event, the same request the Chapter 8 action received.
+// Run the handler with the saved event, the same request the calculation action received.
 const event = {
   httpMethod: "POST",
   path: "/calculate-payment",

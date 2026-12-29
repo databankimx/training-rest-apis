@@ -1,4 +1,4 @@
-# Complete Files for 04 the handler
+# Complete Files for The Handler
 
 Copy these files into the step's run, in place of the earlier version. Each file is the same as the one the runner uses.
 
@@ -10,7 +10,7 @@ using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.Core;
 using LoanCalculator;
 
-// Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+// Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 static APIGatewayProxyResponse Respond(int status, string? requestId, List<string> errors, decimal? payment = null)
 {
     var answer = new Dictionary<string, object?> { ["RequestId"] = requestId, ["Success"] = status == 200, ["Errors"] = errors };
@@ -58,13 +58,13 @@ static APIGatewayProxyResponse Handler(APIGatewayProxyRequest request, ILambdaCo
     List<string> errors = Validation.ValidateTerms(amount, annualRate, termMonths);
     if (errors.Count > 0)
     {
-        return Respond(422, requestId, errors);
+        return Respond(400, requestId, errors);
     }
     decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
     return Respond(200, requestId, new List<string>(), payment);
 }
 
-// Run the handler with the saved event, the same request the Chapter 8 action received.
+// Run the handler with the saved event, the same request the calculation action received.
 var request = new APIGatewayProxyRequest
 {
     HttpMethod = "POST",
@@ -82,7 +82,7 @@ Console.WriteLine(response.Body);
 import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
 
-// Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+// Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 function respond(status, requestId, errors, payment) {
   const answer = { RequestId: requestId, Success: status === 200, Errors: errors };
   if (payment !== undefined) answer.MonthlyPayment = payment;
@@ -107,13 +107,13 @@ export async function handler(event) {
   }
 
   const errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
-  if (errors.length > 0) return respond(422, requestId, errors);
+  if (errors.length > 0) return respond(400, requestId, errors);
 
   const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths));
   return respond(200, requestId, [], payment);
 }
 
-// Run the handler with the saved event, the same request the Chapter 8 action received.
+// Run the handler with the saved event, the same request the calculation action received.
 const event = {
   httpMethod: "POST",
   path: "/calculate-payment",
@@ -133,7 +133,7 @@ from loancalculator.payment import monthly_payment
 from loancalculator.validation import validate_terms
 
 
-# Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+# Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 def respond(status, request_id, errors, payment=None):
     answer = {"RequestId": request_id, "Success": status == 200, "Errors": errors}
     if payment is not None:
@@ -156,13 +156,13 @@ def handler(event, context):
 
     errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
-        return respond(422, request_id, errors)
+        return respond(400, request_id, errors)
 
     payment = monthly_payment(body["Amount"], body["AnnualRate"], int(body["TermMonths"]))
     return respond(200, request_id, [], payment=float(payment))
 
 
-# Run the handler with the saved event, the same request the Chapter 8 action received.
+# Run the handler with the saved event, the same request the calculation action received.
 event = {
     "httpMethod": "POST",
     "path": "/calculate-payment",

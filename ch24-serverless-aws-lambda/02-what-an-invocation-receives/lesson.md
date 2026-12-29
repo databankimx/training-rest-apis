@@ -17,6 +17,19 @@ event = {
 * `body` holds the request body as a string. It is not a parsed object, so the function must parse it.
 * `requestContext` holds information from API Gateway, such as the stage and the request id.
 
-Run the step. The code prints the method, the path, the content type, and the names of the fields in the body. Each line shows a field the handler will read.
+## Try it
+
+Choose Python in the lesson runner, then click **Run**. The code prints the method, the path, the content type, and the names of the fields in the body. Each line shows a field the handler will read.
+
+If you prefer a terminal, open PowerShell 7 in this step's folder and run the two commands below. The first line points Python at the shared loan library, which the runner does for you.
+
+```pwsh
+$env:PYTHONPATH = "..\..\samples\python"
+python main.py
+```
 
 The full event is in `samples\events\calculate-payment.json`. The step copies its content into the code, so the runner can run the step without any other file.
+
+## Check it automatically
+
+This step only prints what the event holds, so it has no automatic check. The step named Testing with a Saved Event adds checks that run by themselves.

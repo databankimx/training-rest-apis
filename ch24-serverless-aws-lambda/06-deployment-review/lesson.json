@@ -1,8 +1,8 @@
 {
   "title": "Deployment Review: AWS Lambda",
   "runtime": "none",
-  "minutes": 15,
-  "objective": "Describe what a real AWS deployment adds: the API Gateway route, the function's settings, its packaging, and what the in-process checks leave out.",
+  "minutes": 30,
+  "objective": "Describe the AWS setup for the handler, its network path, its costs, and the limits to plan for.",
   "prerequisites": [
     "Testing with a Saved Event"
   ]

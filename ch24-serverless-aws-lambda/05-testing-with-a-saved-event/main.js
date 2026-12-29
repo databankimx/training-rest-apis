@@ -1,7 +1,7 @@
 import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
 
-// Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+// Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 function respond(status, requestId, errors, payment) {
   const answer = { RequestId: requestId, Success: status === 200, Errors: errors };
   if (payment !== undefined) answer.MonthlyPayment = payment;
@@ -26,7 +26,7 @@ export async function handler(event) {
   }
 
   const errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
-  if (errors.length > 0) return respond(422, requestId, errors);
+  if (errors.length > 0) return respond(400, requestId, errors);
 
   const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths));
   return respond(200, requestId, [], payment);
@@ -43,7 +43,7 @@ function check(name, passed) {
 const okResponse = await handler({ body: JSON.stringify(saved) });
 check("saved terms answer 200", okResponse.statusCode === 200);
 check("the payment is 860.66", JSON.parse(okResponse.body).MonthlyPayment === 860.66);
-check("a loan rule answers 422", (await handler({ body: JSON.stringify({ Amount: -5, AnnualRate: 0.06, TermMonths: 12 }) })).statusCode === 422);
+check("a loan rule answers 400", (await handler({ body: JSON.stringify({ Amount: -5, AnnualRate: 0.06, TermMonths: 12 }) })).statusCode === 400);
 check("a missing term answers 400", (await handler({ body: JSON.stringify({ Amount: 10000, AnnualRate: 0.06 }) })).statusCode === 400);
 check("text that is not JSON answers 400", (await handler({ body: "not json" })).statusCode === 400);
 console.log(`${results.filter(Boolean).length} of ${results.length} checks passed`);

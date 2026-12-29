@@ -4,7 +4,7 @@ from loancalculator.payment import monthly_payment
 from loancalculator.validation import validate_terms
 
 
-# Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+# Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 def respond(status, request_id, errors, payment=None):
     answer = {"RequestId": request_id, "Success": status == 200, "Errors": errors}
     if payment is not None:
@@ -27,13 +27,13 @@ def handler(event, context):
 
     errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
-        return respond(422, request_id, errors)
+        return respond(400, request_id, errors)
 
     payment = monthly_payment(body["Amount"], body["AnnualRate"], int(body["TermMonths"]))
     return respond(200, request_id, [], payment=float(payment))
 
 
-# Run the handler with the saved event, the same request the Chapter 8 action received.
+# Run the handler with the saved event, the same request the calculation action received.
 event = {
     "httpMethod": "POST",
     "path": "/calculate-payment",
