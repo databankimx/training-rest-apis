@@ -1,51 +1,53 @@
 # Summary: The Express Host
 
-## What you built
+Express gives you a small, clear way to write a host. You name each route, and you write the checks yourself, in one place, in the same order the contract sets.
 
-* A host that answers Ping, Test, reading one quote, creating a quote, and the validation cases.
-* A description written by hand in `openapi.yaml`, served at `/openapi.json` and shown on a Swagger UI page at `/docs`.
-* A deployment step that reads `PORT` and `HOST`, and that runs in production mode when `NODE_ENV` says so.
+## What the host does
 
-## The rules to remember
+* It answers Ping and Test, reads one quote, and creates a quote with 201 Created and a Location header.
+* It checks the Content-Type and the JSON before it looks at the values.
+* It sends every error in one shape, with every problem listed in `Errors`.
+* It serves the description at `/openapi.json` and the Swagger page at `/docs`.
+* It reads its address from PORT and HOST, so the same code runs on a server.
 
-* A description written by hand is a promise, so it has to match the routes the host really answers.
-* Keep every answer the contract requires, including the ones the framework would not give by default.
-* Test the host with the same requests the other hosts get, so a difference shows up as a failure.
-
-## Check yourself
+## Check your understanding
 
 ```quiz
-Why does the Express description need checking after every change?
-○ Express rewrites the file every time the host starts.
-→ Express serves the file as written. It doesn't rewrite it.
-○ The Swagger page cannot show a route that has a body.
-→ It can. The file has to describe the route.
-◉ Nothing generates the file, so it is only as complete as the person who wrote it.
-→ Right. A route missing from the file is missing from the page.
-○ The file must match the code of the other hosts.
-→ It must match this host's routes. Each host has its own description.
+Which status does the host send when a create request has no JSON Content-Type?
+○ 400 Bad Request.
+→ 400 is for a body that is JSON but has a wrong or missing value, or that is not valid JSON.
+◉ 415 Unsupported Media Type.
+→ Right. The host checks the Content-Type before it reads the body as JSON.
+○ 404 Not Found.
+→ 404 means no quote has the Id in the address. It has nothing to do with the Content-Type.
+○ 201 Created.
+→ 201 is for a successful create, not for a body the host cannot read.
 ```
 
 ```quiz
-What does production mode change in Express?
-○ The routes the host answers.
-→ The routes stay the same in both modes.
-◉ It turns off the detailed error messages.
-→ Right. Set `NODE_ENV` on the real server.
-○ The JSON bodies the host returns.
-→ The bodies stay the same in both modes.
-○ The port the host listens on.
-→ The port comes from `PORT`, not from this setting.
+What does `view` add to a quote before the host sends it?
+○ A Location header.
+→ The Location header is set on the create route, not in `view`.
+○ A new Id.
+→ The store makes the Id in `addQuote`, not `view`.
+○ The RequestId.
+→ The RequestId comes from the request, and `answer` adds it.
+◉ TotalPaid.
+→ Right. `view` works out TotalPaid from the monthly payment and the term, rounded to the cent.
 ```
 
 ```quiz
-Which part of the contract must match exactly on every host?
-○ The order of the functions in the code.
-→ The layout of the code is the host's own choice.
-○ The name of the file that holds the description.
-→ File names are not part of the contract.
-○ The text of every error message, word for word.
-→ The messages must mean the same thing, but the wording can differ.
-◉ The routes, the JSON bodies, and the status codes.
-→ Right. A client written for one host must work with every other host.
+Where does the Swagger page get its description?
+○ From the stock sample in the Swagger library.
+→ That sample is the one the host must stop from answering first, so it never shows this API.
+○ From a database.
+→ This host keeps no database. It reads the description from a file.
+◉ From `openapi.yaml`, read when the host starts.
+→ Right. The host parses the file once and serves it at `/openapi.json` and on the Swagger page.
+○ From the Location header.
+→ The Location header is part of a create answer. It has nothing to do with the description.
 ```
+
+## Next
+
+The next chapter builds the same host in another framework. Its checks, routes, and answers are the same, and only the framework changes.

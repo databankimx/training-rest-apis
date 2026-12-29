@@ -4,7 +4,7 @@
   "minutes": 15,
   "objective": "Start an ASP.NET Core Minimal API host with Ping and Test, and send the same requests as the other hosts.",
   "prerequisites": [
-    "Deploying the ASP.NET Core MVC Host"
+    "What a Host May Change"
   ],
   "server": {
     "ready": "http://localhost:5000/ping",

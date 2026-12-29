@@ -1,23 +1,54 @@
-// The Express host for the loan calculator. This step adds Ping and Test only.
+// The reference server for the loan calculator in JavaScript, built on Express.
 // Start it from your project folder with `node server.js`.
 // It listens on http://localhost:5000.
+
 import express from "express";
 
 const app = express();
 
-// Read every body as text, so the checks can run before any parsing.
+// Read every body as text, so the checks can run before any JSON is parsed.
 app.use(express.text({ type: () => true, limit: "1mb" }));
 
+// True when the request says its body is JSON.
 function isJson(req) {
   return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
 }
 
+// Every error answer has the same shape: RequestId when the request had one, Success set to false, and Errors.
 function rejected(res, status, requestId, errors) {
   const body = {};
   if (requestId !== null) body.RequestId = requestId;
   body.Success = false;
   body.Errors = errors;
   res.status(status).json(body);
+}
+
+// Read the body as JSON. If the content type or the JSON is wrong, send the error answer and return null.
+function readBody(req, res) {
+  if (!isJson(req)) {
+    rejected(res, 415, null, ["The Content-Type must be application/json."]);
+    return null;
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    rejected(res, 400, null, ["The body must be valid JSON."]);
+    return null;
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    rejected(res, 400, null, ["The body must be a JSON object."]);
+    return null;
+  }
+  return body;
+}
+
+// The one answer both Test routes give: the same RequestId, back as a successful answer.
+function testAnswer(res, requestId) {
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
 }
 
 app.get("/", (req, res) => {
@@ -29,28 +60,10 @@ app.get("/ping", (req, res) => {
   res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
 });
 
-// The one answer both Test endpoints give: the same RequestId, back as a successful response.
-function testAnswer(res, requestId) {
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
-  res.json({ RequestId: requestId, Success: true, Errors: [] });
-}
-
 app.post("/test", (req, res) => {
-  if (!isJson(req)) {
-    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
-  }
-  let body;
-  try {
-    body = JSON.parse(req.body ?? "");
-  } catch {
-    return rejected(res, 400, null, ["The body must be valid JSON."]);
-  }
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    return rejected(res, 400, null, ["The body must be a JSON object."]);
-  }
-  return testAnswer(res, body.RequestId);
+  const body = readBody(req, res);
+  if (body === null) return;
+  testAnswer(res, body.RequestId);
 });
 
 app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));

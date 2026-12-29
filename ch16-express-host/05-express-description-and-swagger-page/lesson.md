@@ -1,35 +1,72 @@
 # The Description and Swagger Page in Express
 
-Express has no generator in this course, so its description is written by hand in `openapi.yaml`. This step loads that file, serves it at `/openapi.json`, and shows it on a Swagger UI page at `/docs`.
+A description tells a caller what the API does, which routes it has, and what each answer looks like. Express does not write one for you, so this step keeps the description in a file called `openapi.yaml` and serves it in two ways: as JSON at `/openapi.json`, and as a page you can read in a browser at `/docs`.
 
-The description is the same one you wrote in Chapter 14, with the read-one route and the create route. Open the [Swagger page](http://localhost:5000/docs) in a browser after you start the server.
+The description is a shorter version of the one from Describing the API. It covers only the five routes this host answers, which are Ping, Test, read one quote, create a quote, and the Test route by address. The host serves it in a new way.
 
 The complete files for this step are in the Complete files lesson after this one.
 
-## Load the file
+## Read the file
 
 ```javascript
+import { readFileSync } from "node:fs";
+import { parse } from "yaml";
+
 const openapiDocument = parse(readFileSync(new URL("./openapi.yaml", import.meta.url), "utf8"));
+```
+
+* `readFileSync` reads the file from disk. The `new URL` part finds the file next to `server.js`, whichever folder the host starts from.
+* `parse` turns the YAML text into a JavaScript object. YAML is a readable format, and JSON is the format the host sends.
+* The result is read once, when the host starts.
+
+## Serve it as JSON
+
+```javascript
 app.get("/openapi.json", (req, res) => res.json(openapiDocument));
 ```
 
-* `readFileSync` reads `openapi.yaml` from the folder that holds `server.js`.
-* `parse` turns the YAML text into an object, so the server can send it as JSON.
-* The route answers GET `/openapi.json` with the description.
+Any tool that reads OpenAPI, such as a code generator or a test runner, can read this address.
 
-## Serve the page
+## Serve the Swagger page
 
 ```javascript
+import swaggerUi from "swagger-ui-express";
+
 app.get(["/docs", "/docs/", "/docs/index.html"], swaggerUi.setup(openapiDocument));
 app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapiDocument));
 ```
 
-* `swaggerUi.setup` builds the page from the description.
-* The first line answers each address a browser might use with the page. Without it, `/docs/index.html` would show the stock page that ships with the package, which points at a sample petstore description.
-* `swaggerUi.serve` provides the page's own files, such as its styles and scripts.
+* `swagger-ui-express` brings a page that reads an OpenAPI description and shows it as a set of routes you can try.
+* The page has one stock description built in, a sample from a different API. Browsers ask for `/docs/index.html` in some cases, so the first line answers all three addresses with this host's description before the stock page can answer.
+* The second line serves the page's own files, such as its scripts and styles, and points them at this description.
 
-## Check it
+## What openapi.yaml holds
 
-Open the Swagger page at `/docs`. You should see the title "Loan Calculator", the two routes and the two schemas.
+The file has three parts:
 
-Check the create route on the page. Its example body should send to the server and get 201 back.
+* `paths` lists every route, with its method, its parameters, and the answers it can give.
+* `components` holds the shapes that routes share, such as `Quote` and `ResponseBase`.
+* `info` gives the title and the version of the API.
+
+Each `$ref` points to a shape in `components`, so the shape is written once and used in many places.
+
+## Try it
+
+You can start the host in either of two ways:
+
+* Run `node server.js` in a pwsh window in your project folder.
+* Click the **Start server** button in the lesson runner.
+
+Then open these addresses in a browser:
+
+* [http://localhost:5000/openapi.json](http://localhost:5000/openapi.json) shows the description as JSON.
+* [http://localhost:5000/docs](http://localhost:5000/docs) shows the Swagger page. Open the POST route for loan quotes and try the example body.
+
+## Check it automatically
+
+You can run the tests in either of two ways, with the host running:
+
+* Run `node --test tests/test.js` in a second pwsh window in your project folder.
+* Click the **Test** button in the lesson runner.
+
+The tests check that the JSON lists the five routes, and that the page is the one for this API and not the stock sample.

@@ -2,7 +2,7 @@
   "title": "Errors on Create in Express",
   "runtime": "none",
   "minutes": 18,
-  "objective": "Add the answers for bad bodies to the create route: 415, 400 and 422.",
+  "objective": "Add the checks to the create route so that bad bodies get 415 or 400, with every problem listed.",
   "prerequisites": [
     "Create a Quote in Express"
   ],

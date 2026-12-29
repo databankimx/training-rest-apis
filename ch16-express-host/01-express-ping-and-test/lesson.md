@@ -1,74 +1,125 @@
 # Ping and Test in Express
 
-Express is a small host for JavaScript. Each route is one line that names a method, a path, and the function that answers it. This step starts the host and gives it the two routes you have used since Chapter 1: Ping and Test.
+Express is a small framework for JavaScript web hosts. In Express, each route is one line that names a method, a path, and the function that answers it. This step builds the smallest useful host: it answers the two routes you already know from Ping, Test, and HTTP.
 
 The complete file for this step is in the Complete files lesson after this one.
 
-## The app and its body reader
+## Start the app
 
 ```javascript
 import express from "express";
 
 const app = express();
-
 app.use(express.text({ type: () => true, limit: "1mb" }));
 ```
 
 * `express()` creates the host. Every route you add after it belongs to this host.
-* `express.text` reads each request body as plain text. The checks run on that text first, so a body that isn't JSON gets a clear message instead of a crash.
-* `limit` refuses a body larger than 1 MB.
+* `express.text` reads each request body as plain text first. The checks look at that text before anything is parsed, so a body that is not JSON gets a clear answer instead of a crash.
+* `limit: "1mb"` refuses a body larger than 1 megabyte.
+
+## The helpers
+
+Every route in this step uses the same three helpers. They do the work that the framework leaves to you.
+
+```javascript
+function isJson(req) {
+  return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
+}
+
+function rejected(res, status, requestId, errors) {
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  body.Success = false;
+  body.Errors = errors;
+  res.status(status).json(body);
+}
+
+function testAnswer(res, requestId) {
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+}
+```
+
+* `isJson` checks the Content-Type header. If the caller did not say it is sending JSON, the body is not read as JSON.
+* `rejected` builds every error answer in the same shape. It leaves out `RequestId` when the caller did not send one.
+* `testAnswer` sends back the RequestId, or refuses a RequestId that is missing or blank.
 
 ## Ping
 
 ```javascript
+app.get("/", (req, res) => {
+  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
+});
+
 app.get("/ping", (req, res) => {
   const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
 });
 ```
 
-* `app.get` answers GET requests to `/ping`.
-* `toISOString` gives the time in UTC. The `replace` takes off the milliseconds, so the stamp matches the other hosts.
-* `res.type` sets the Content-Type to text/plain, and `send` writes the text.
+* `app.get` answers GET requests. The first argument is the path and the second is the function.
+* `new Date().toISOString()` gives the time in UTC. The `replace` removes the milliseconds so the stamp is shorter.
+* `res.type("text/plain")` sets the Content-Type header, and `send` writes the text.
+* The `/` route is a small hello, so a browser opened on the server's address shows something useful.
 
 ## Test
 
 ```javascript
-app.post("/test", (req, res) => {
+function readBody(req, res) {
   if (!isJson(req)) {
-    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
+    rejected(res, 415, null, ["The Content-Type must be application/json."]);
+    return null;
   }
   let body;
   try {
     body = JSON.parse(req.body ?? "");
   } catch {
-    return rejected(res, 400, null, ["The body must be valid JSON."]);
+    rejected(res, 400, null, ["The body must be valid JSON."]);
+    return null;
   }
-  // ...the object check and the RequestId check follow.
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    rejected(res, 400, null, ["The body must be a JSON object."]);
+    return null;
+  }
+  return body;
+}
+
+app.post("/test", (req, res) => {
+  const body = readBody(req, res);
+  if (body === null) return;
+  testAnswer(res, body.RequestId);
 });
 ```
 
-* The first check is the Content-Type. A body that isn't JSON gets 415, Unsupported Media Type.
-* `JSON.parse` turns the text into a value. If the text isn't valid JSON, the server answers 400.
-* The rest of the function checks that the body is an object with a RequestId, and then sends the answer.
+* `readBody` does the checks in order. It refuses a wrong Content-Type with 415, broken JSON with 400, and a body that is not an object with 400.
+* A `null` return means "I already sent an answer", so the route stops.
+* The route takes the RequestId from the body and hands it to `testAnswer`.
 
-## Test by URL
+## Test by address
 
 ```javascript
 app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
 ```
 
-* `:requestId` in the path is a placeholder. Express puts whatever the caller sends there into `req.params`.
-* Both Test routes use the same `testAnswer` function, so they give the same answer.
+* `:requestId` is a placeholder in the path. Express puts whatever the caller sends into `req.params.requestId`.
+* Both Test routes use the same `testAnswer` function, so they always agree.
 
-## Check it
+## Try it
 
-Send GET `/ping`. You should see a time stamp and the words "Loan Calculator is online."
+You can start the host in either of two ways:
 
-Then send POST `/test` with this body:
+* Run `node server.js` in a pwsh window in your project folder.
+* Click the **Start server** button in the lesson runner.
 
-```json
-{ "RequestId": "step-1" }
-```
+Open [http://localhost:5000/ping](http://localhost:5000/ping) in a browser. You should see a time stamp and the words "Loan Calculator is online."
 
-The answer should echo `step-1` with `Success` set to true.
+## Check it automatically
+
+You can run the tests in either of two ways, with the host running:
+
+* Run `node --test tests/test.js` in a second pwsh window in your project folder.
+* Click the **Test** button in the lesson runner.
+
+The tests should all pass. If one fails, read its message first. It names the request that went wrong and what the host sent back.

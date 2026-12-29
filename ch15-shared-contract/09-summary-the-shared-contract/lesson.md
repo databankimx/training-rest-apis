@@ -15,6 +15,18 @@
 * How its port and address are set at deployment.
 * How its files are arranged.
 
+## Where to go next
+
+Learning more than one host is worthwhile. Each framework shows a different way to route, validate, and describe the same contract, and comparing them makes the contract's rules easier to see. You don't have to do them all in order, though. You can go straight to the host chapter that matches your design:
+
+* The Express Host: a JavaScript host, where each route is one line.
+* The FastAPI Host: a Python host that builds its description from routes and models.
+* The Flask Host: a Python host with checks written by hand and a description from flask-smorest.
+* The ASP.NET Core MVC Host: a controller-based C# host, with a Swashbuckle description.
+* The ASP.NET Core Minimal API Host: a C# host where each route is one call.
+
+Each host chapter needs only this chapter before it, so start with the one that matches the stack your team uses.
+
 ## Check yourself
 
 ```quiz

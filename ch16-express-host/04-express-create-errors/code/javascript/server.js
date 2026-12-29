@@ -1,20 +1,23 @@
-// The Express host for the loan calculator. This step adds the error answers to the create route.
+// The reference server for the loan calculator in JavaScript, built on Express.
 // Start it from your project folder with `node server.js`.
 // It listens on http://localhost:5000.
+
 import express from "express";
 import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
-import { findQuote, addQuote } from "./store.js";
+import { addQuote, findQuote } from "./store.js";
 
 const app = express();
 
-// Read every body as text, so the checks can run before any parsing.
+// Read every body as text, so the checks can run before any JSON is parsed.
 app.use(express.text({ type: () => true, limit: "1mb" }));
 
+// True when the request says its body is JSON.
 function isJson(req) {
   return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
 }
 
+// Every error answer has the same shape: RequestId when the request had one, Success set to false, and Errors.
 function rejected(res, status, requestId, errors) {
   const body = {};
   if (requestId !== null) body.RequestId = requestId;
@@ -23,61 +26,7 @@ function rejected(res, status, requestId, errors) {
   res.status(status).json(body);
 }
 
-app.get("/", (req, res) => {
-  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
-});
-
-app.get("/ping", (req, res) => {
-  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
-});
-
-// The one answer both Test endpoints give: the same RequestId, back as a successful response.
-function testAnswer(res, requestId) {
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
-  res.json({ RequestId: requestId, Success: true, Errors: [] });
-}
-
-app.post("/test", (req, res) => {
-  if (!isJson(req)) {
-    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
-  }
-  let body;
-  try {
-    body = JSON.parse(req.body ?? "");
-  } catch {
-    return rejected(res, 400, null, ["The body must be valid JSON."]);
-  }
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    return rejected(res, 400, null, ["The body must be a JSON object."]);
-  }
-  return testAnswer(res, body.RequestId);
-});
-
-app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
-
-// Adds TotalPaid, the monthly payment times the number of months. Every answer about a quote has it from now on.
-function withTotal(quote) {
-  return { ...quote, TotalPaid: Math.round(quote.MonthlyPayment * quote.TermMonths * 100) / 100 };
-}
-
-// Builds the envelope: RequestId, Success and Errors come first, then the answer's own fields.
-function answer(requestId, data) {
-  return { RequestId: requestId, Success: true, Errors: [], ...data };
-}
-
-// Reads one quote by the Id in its address. A quote that isn't there gets 404 with the same envelope.
-app.get("/loan-quotes/:quoteId", (req, res) => {
-  const quote = findQuote(req.params.quoteId);
-  if (quote === null) {
-    return rejected(res, 404, null, ["No quote has that Id."]);
-  }
-  res.json(answer(null, withTotal(quote)));
-});
-
-// Reads a JSON object with a RequestId. Returns the object, or null after it has written the error answer.
+// Read the body as JSON. If the content type or the JSON is wrong, send the error answer and return null.
 function readBody(req, res) {
   if (!isJson(req)) {
     rejected(res, 415, null, ["The Content-Type must be application/json."]);
@@ -94,36 +43,98 @@ function readBody(req, res) {
     rejected(res, 400, null, ["The body must be a JSON object."]);
     return null;
   }
-  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
-    rejected(res, 400, null, ["RequestId is required."]);
-    return null;
-  }
   return body;
 }
 
-// Checks that each loan term is present and is a number. Each missing or wrong term adds its message.
-function checkTerms(body) {
+// The one answer both Test routes give: the same RequestId, back as a successful answer.
+function testAnswer(res, requestId) {
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+}
+
+app.get("/", (req, res) => {
+  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
+});
+
+app.get("/ping", (req, res) => {
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
+});
+
+app.post("/test", (req, res) => {
+  const body = readBody(req, res);
+  if (body === null) return;
+  testAnswer(res, body.RequestId);
+});
+
+app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
+
+// Every successful answer starts with RequestId when there is one, then Success and Errors, then the data.
+function answer(requestId, data) {
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  return { ...body, Success: true, Errors: [], ...data };
+}
+
+// The quote as a caller sees it. TotalPaid is the monthly payment times the number of months, rounded to cents.
+function view(quote) {
+  return { ...quote, TotalPaid: Number((quote.MonthlyPayment * quote.TermMonths).toFixed(2)) };
+}
+
+// A GET has no body, so its RequestId comes from the query string. It's optional, but a blank one is refused.
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+app.get("/loan-quotes/:id", (req, res) => {
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  res.json(answer(requestId, view(quote)));
+});
+
+// Each loan term must be present and a number. A missing or wrong term adds its own message.
+function checkTermsPresent(body) {
   const errors = [];
   for (const name of ["Amount", "AnnualRate", "TermMonths"]) {
+    const value = body[name];
     if (!(name in body)) errors.push(`${name} is required.`);
-    else if (typeof body[name] !== "number") errors.push(`${name} must be a number.`);
-    else if (name === "TermMonths" && !Number.isInteger(body[name])) errors.push("TermMonths must be a whole number.");
+    else if (typeof value !== "number") errors.push(`${name} must be a number.`);
+    else if (name === "TermMonths" && !Number.isInteger(value)) errors.push("TermMonths must be a whole number.");
   }
   return errors;
 }
 
-// Creates a quote. Bad JSON or missing terms get 400, and terms that break a loan rule get 422.
+// If the body has a RequestId, it must be text that isn't blank.
+function readRequestId(body, errors) {
+  if (!("RequestId" in body)) return null;
+  const value = body.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
 app.post("/loan-quotes", (req, res) => {
   const body = readBody(req, res);
   if (body === null) return;
-  const requestId = body.RequestId;
-  let errors = checkTerms(body);
-  if (errors.length > 0) return rejected(res, 400, requestId, errors);
-  errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
-  if (errors.length > 0) return rejected(res, 422, requestId, errors);
-  const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths).toString());
-  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, payment);
-  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(requestId, withTotal(quote)));
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Check that each term is present and a number. Check the rules only when the shapes are right.
+  let problems = checkTermsPresent(body);
+  if (problems.length === 0) problems = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (problems.length > 0) return rejected(res, 400, requestId, problems);
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(requestId, view(quote)));
 });
 
 app.listen(5000, "localhost", () => {
