@@ -12,7 +12,7 @@ The host says it allows the call with CORS headers:
 
 A JSON `POST` from another origin first sends an `OPTIONS` request, called a preflight. The host must answer it with the headers above, or the browser sends no `POST` at all. Each host in this step answers `OPTIONS` with those headers.
 
-Run opens this step's page from its file. The script adds a line that shows the page's protocol, `file:`, and the form from step 5 works the same way. Without the headers, the form would fail, and the browser's console would show a CORS error.
+Run opens this step's page from its file. The script adds a line that shows the page's protocol, `file:`, and the form from Show the Errors works the same way. Without the headers, the form would fail, and the browser's console would show a CORS error.
 
 These headers allow any origin. That suits a training host on your own computer. A real API would name the origins it trusts.
 

@@ -1,7 +1,7 @@
 {
   "title": "Show the Errors",
   "minutes": 15,
-  "objective": "Show the Errors list from a 400 or 422 answer on the page, so the learner sees the contract's messages.",
+  "objective": "Show the Errors list from a 400 answer on the page, so the learner sees the contract's messages.",
   "prerequisites": [
     "Create a Quote"
   ],

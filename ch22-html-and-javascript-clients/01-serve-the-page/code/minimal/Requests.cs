@@ -7,28 +7,6 @@ namespace LoanCalculator.Ch15.Minimal;
 // so one response reports every problem.
 public static class Requests
 {
-    // Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
-    public static List<string> CheckTerms(JsonElement body)
-    {
-        var errors = new List<string>();
-        foreach (string name in new[] { "Amount", "AnnualRate", "TermMonths" })
-        {
-            if (!body.TryGetProperty(name, out var value))
-            {
-                errors.Add($"{name} is required.");
-            }
-            else if (value.ValueKind != JsonValueKind.Number)
-            {
-                errors.Add($"{name} must be a number.");
-            }
-            else if (name == "TermMonths" && !value.TryGetInt32(out _))
-            {
-                errors.Add("TermMonths must be a whole number.");
-            }
-        }
-        return errors;
-    }
-
     public static bool IsJson(HttpRequest request) =>
         request.ContentType is not null
         && request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
@@ -55,7 +33,23 @@ public static class Requests
         }
     }
 
-    // RequestId must be a string that isn't empty or only spaces.
+    // RequestId is optional in a body. When the body has one, it must be a string that isn't empty or only spaces.
+    // Returns null when there is none, or when it fails, and adds the message in the second case.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
+
+    // The Test endpoints require RequestId: it must be a string that isn't empty or only spaces.
     public static string? ReadRequestId(JsonElement body, List<string> errors)
     {
         if (body.TryGetProperty("RequestId", out var element)

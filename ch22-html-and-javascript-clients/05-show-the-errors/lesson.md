@@ -2,7 +2,7 @@
 
 When the host rejects a request, it still answers with the same JSON shape: `RequestId`, `Success` and `Errors`. The page can show those messages to the learner instead of a bare status code.
 
-Try the form with a negative amount. The host answers 422 Unprocessable Entity with the message for the rule that failed.
+Try the form with a negative amount. The host answers 400 Bad Request, and its `Errors` list has the message for the rule that failed: `Amount must be greater than 0.`
 
 Your script changes the answer in two ways:
 

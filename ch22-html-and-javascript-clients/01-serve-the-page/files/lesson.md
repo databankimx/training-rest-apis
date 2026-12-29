@@ -2,8 +2,6 @@
 
 Copy the files below into your project. They are complete, so each one replaces the copy you have from an earlier step. Each host has its own folder, and its files are named from that folder.
 
-The page itself is `static/index.html`. Every host folder has the same copy.
-
 ### `static/index.html (the same in every host folder)`
 
 ```html
@@ -41,181 +39,37 @@ The page itself is `static/index.html`. Every host folder has the same copy.
 document.getElementById("status").textContent = "The page is served by the host, and your script is running.";
 ```
 
-### `express/openapi.yaml`
-
-```yaml
-openapi: 3.1.0
-info:
-  title: Loan Calculator
-  version: "1.0"
-  description: Quotes for loans. Each quote has an Id, and you use that Id in its address.
-paths:
-  /loan-quotes/{quoteId}:
-    get:
-      summary: Read one loan quote
-      parameters:
-        - name: quoteId
-          in: path
-          required: true
-          description: The Id the server gave the quote.
-          schema:
-            type: string
-      responses:
-        "200":
-          description: The quote.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/QuoteAnswer"
-              example:
-                RequestId: null
-                Success: true
-                Errors: []
-                Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
-                Amount: 10000
-                AnnualRate: 0.06
-                TermMonths: 12
-                MonthlyPayment: 860.66
-                TotalPaid: 10327.92
-                Status: Open
-        "404":
-          description: No quote has that Id.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorAnswer"
-  /loan-quotes:
-    post:
-      summary: Create a loan quote
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/LoanRequest"
-            example:
-              RequestId: lesson-1
-              Amount: 10000
-              AnnualRate: 0.06
-              TermMonths: 12
-      responses:
-        "201":
-          description: The quote was created. The Location header holds its address.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/QuoteAnswer"
-              example:
-                RequestId: lesson-1
-                Success: true
-                Errors: []
-                Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
-                Amount: 10000
-                AnnualRate: 0.06
-                TermMonths: 12
-                MonthlyPayment: 860.66
-                TotalPaid: 10327.92
-                Status: Open
-        "400":
-          description: A term is missing or has the wrong type.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorAnswer"
-        "422":
-          description: The terms are well formed, but a rule rejects them.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorAnswer"
-components:
-  schemas:
-    QuoteAnswer:
-      type: object
-      required: [RequestId, Success, Errors, Id, Amount, AnnualRate, TermMonths, MonthlyPayment, TotalPaid, Status]
-      properties:
-        RequestId:
-          type: ["string", "null"]
-        Success:
-          type: boolean
-        Errors:
-          type: array
-          items:
-            type: string
-        Id:
-          type: string
-        Amount:
-          type: number
-        AnnualRate:
-          type: number
-        TermMonths:
-          type: integer
-        MonthlyPayment:
-          type: number
-        TotalPaid:
-          type: number
-        Status:
-          type: string
-          enum: [Open, Accepted]
-    LoanRequest:
-      type: object
-      required: [RequestId, Amount, AnnualRate, TermMonths]
-      properties:
-        RequestId:
-          type: string
-        Amount:
-          type: number
-        AnnualRate:
-          type: number
-        TermMonths:
-          type: integer
-    ErrorAnswer:
-      type: object
-      required: [RequestId, Success, Errors]
-      properties:
-        RequestId:
-          type: ["string", "null"]
-        Success:
-          type: boolean
-          const: false
-        Errors:
-          type: array
-          items:
-            type: string
-```
-
 ### `express/server.js`
 
 ```javascript
-// The Express host for the loan calculator. This step reads its address from the environment, so it can run on a real server.
-// Start it from your project folder with `node server.js`.
-// It listens on http://localhost:5000.
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+// The reference server for the loan calculator in JavaScript, built on Express.
+// Start it from your project folder with `node server.js`.
+// It listens on http://127.0.0.1:5000 unless PORT or HOST is set.
+
+import { readFileSync } from "node:fs";
 import express from "express";
 import swaggerUi from "swagger-ui-express";
 import { parse } from "yaml";
 import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
-import { findQuote, addQuote } from "./store.js";
+import { addQuote, findQuote } from "./store.js";
 
 const app = express();
 
-// The description, written by hand in openapi.yaml. It is served as JSON at /openapi.json.
-const openapiDocument = parse(readFileSync(new URL("./openapi.yaml", import.meta.url), "utf8"));
-app.get("/openapi.json", (req, res) => res.json(openapiDocument));
+// The page in the static folder: index.html at / and its scripts under /static.
+const STATIC = fileURLToPath(new URL("./static", import.meta.url));
+app.use("/static", express.static(STATIC));
 
-// The Swagger UI page reads the description and shows it. Each address a browser might use gets the page.
-app.get(["/docs", "/docs/", "/docs/index.html"], swaggerUi.setup(openapiDocument));
-app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapiDocument));
-
-// Read every body as text, so the checks can run before any parsing.
+// Read every body as text, so the checks can run before any JSON is parsed.
 app.use(express.text({ type: () => true, limit: "1mb" }));
 
+// True when the request says its body is JSON.
 function isJson(req) {
   return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
 }
 
+// Every error answer has the same shape: RequestId when the request had one, Success set to false, and Errors.
 function rejected(res, status, requestId, errors) {
   const body = {};
   if (requestId !== null) body.RequestId = requestId;
@@ -224,63 +78,7 @@ function rejected(res, status, requestId, errors) {
   res.status(status).json(body);
 }
 
-// The page in the static folder: index.html at / and its scripts under /static.
-app.use("/static", express.static(fileURLToPath(new URL("./static", import.meta.url))));
-app.get("/", (req, res) => {
-  res.sendFile("index.html", { root: fileURLToPath(new URL("./static", import.meta.url)) });
-});
-
-app.get("/ping", (req, res) => {
-  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
-});
-
-// The one answer both Test endpoints give: the same RequestId, back as a successful response.
-function testAnswer(res, requestId) {
-  if (typeof requestId !== "string" || requestId.trim() === "") {
-    return rejected(res, 400, null, ["RequestId is required."]);
-  }
-  res.json({ RequestId: requestId, Success: true, Errors: [] });
-}
-
-app.post("/test", (req, res) => {
-  if (!isJson(req)) {
-    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
-  }
-  let body;
-  try {
-    body = JSON.parse(req.body ?? "");
-  } catch {
-    return rejected(res, 400, null, ["The body must be valid JSON."]);
-  }
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    return rejected(res, 400, null, ["The body must be a JSON object."]);
-  }
-  return testAnswer(res, body.RequestId);
-});
-
-app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
-
-// Adds TotalPaid, the monthly payment times the number of months. Every answer about a quote has it from now on.
-function withTotal(quote) {
-  return { ...quote, TotalPaid: Math.round(quote.MonthlyPayment * quote.TermMonths * 100) / 100 };
-}
-
-// Builds the envelope: RequestId, Success and Errors come first, then the answer's own fields.
-function answer(requestId, data) {
-  return { RequestId: requestId, Success: true, Errors: [], ...data };
-}
-
-// Reads one quote by the Id in its address. A quote that isn't there gets 404 with the same envelope.
-app.get("/loan-quotes/:quoteId", (req, res) => {
-  const quote = findQuote(req.params.quoteId);
-  if (quote === null) {
-    return rejected(res, 404, null, ["No quote has that Id."]);
-  }
-  res.json(answer(null, withTotal(quote)));
-});
-
-// Reads a JSON object with a RequestId. Returns the object, or null after it has written the error answer.
+// Read the body as JSON. If the content type or the JSON is wrong, send the error answer and return null.
 function readBody(req, res) {
   if (!isJson(req)) {
     rejected(res, 415, null, ["The Content-Type must be application/json."]);
@@ -297,74 +95,114 @@ function readBody(req, res) {
     rejected(res, 400, null, ["The body must be a JSON object."]);
     return null;
   }
-  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
-    rejected(res, 400, null, ["RequestId is required."]);
-    return null;
-  }
   return body;
 }
 
-// Checks that each loan term is present and is a number. Each missing or wrong term adds its message.
-function checkTerms(body) {
+// The one answer both Test routes give: the same RequestId, back as a successful answer.
+function testAnswer(res, requestId) {
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+}
+
+app.get("/", (req, res) => {
+  res.sendFile("index.html", { root: STATIC });
+});
+
+app.get("/ping", (req, res) => {
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
+});
+
+app.post("/test", (req, res) => {
+  const body = readBody(req, res);
+  if (body === null) return;
+  testAnswer(res, body.RequestId);
+});
+
+app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
+
+// Every successful answer starts with RequestId when there is one, then Success and Errors, then the data.
+function answer(requestId, data) {
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  return { ...body, Success: true, Errors: [], ...data };
+}
+
+// The quote as a caller sees it. TotalPaid is the monthly payment times the number of months, rounded to cents.
+function view(quote) {
+  return { ...quote, TotalPaid: Number((quote.MonthlyPayment * quote.TermMonths).toFixed(2)) };
+}
+
+// A GET has no body, so its RequestId comes from the query string. It's optional, but a blank one is refused.
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+app.get("/loan-quotes/:id", (req, res) => {
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  res.json(answer(requestId, view(quote)));
+});
+
+// Each loan term must be present and a number. A missing or wrong term adds its own message.
+function checkTermsPresent(body) {
   const errors = [];
   for (const name of ["Amount", "AnnualRate", "TermMonths"]) {
+    const value = body[name];
     if (!(name in body)) errors.push(`${name} is required.`);
-    else if (typeof body[name] !== "number") errors.push(`${name} must be a number.`);
-    else if (name === "TermMonths" && !Number.isInteger(body[name])) errors.push("TermMonths must be a whole number.");
+    else if (typeof value !== "number") errors.push(`${name} must be a number.`);
+    else if (name === "TermMonths" && !Number.isInteger(value)) errors.push("TermMonths must be a whole number.");
   }
   return errors;
 }
 
-// Creates a quote. Bad JSON or missing terms get 400, and terms that break a loan rule get 422.
+// If the body has a RequestId, it must be text that isn't blank.
+function readRequestId(body, errors) {
+  if (!("RequestId" in body)) return null;
+  const value = body.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
 app.post("/loan-quotes", (req, res) => {
   const body = readBody(req, res);
   if (body === null) return;
-  const requestId = body.RequestId;
-  let errors = checkTerms(body);
-  if (errors.length > 0) return rejected(res, 400, requestId, errors);
-  errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
-  if (errors.length > 0) return rejected(res, 422, requestId, errors);
-  const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths).toString());
-  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, payment);
-  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(requestId, withTotal(quote)));
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Check that each term is present and a number. Check the rules only when the shapes are right.
+  let problems = checkTermsPresent(body);
+  if (problems.length === 0) problems = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (problems.length > 0) return rejected(res, 400, requestId, problems);
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(requestId, view(quote)));
 });
 
-// A real server sets PORT and HOST. Without them, the host listens on http://localhost:5000, as in the lessons.
-const port = Number(process.env.PORT ?? 5000);
-const host = process.env.HOST ?? "localhost";
-app.listen(port, host, () => {
-  console.log(`Now listening on http://${host}:${port}`);
+// The description of the API, written by hand in openapi.yaml. It is served as JSON at /openapi.json.
+const openapiDocument = parse(readFileSync(new URL("./openapi.yaml", import.meta.url), "utf8"));
+app.get("/openapi.json", (req, res) => res.json(openapiDocument));
+// Register the page's addresses first, so a browser that asks for /docs/index.html gets this description, not the sample in swagger-ui-express.
+app.get(["/docs", "/docs/", "/docs/index.html"], swaggerUi.setup(openapiDocument));
+app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapiDocument));
+
+// PORT and HOST come from the environment on a real server. Without them, the host uses 127.0.0.1 and port 5000.
+const PORT = Number(process.env.PORT ?? 5000);
+const HOST = process.env.HOST ?? "127.0.0.1";
+
+app.listen(PORT, HOST, () => {
+  console.log(`Now listening on http://${HOST}:${PORT}`);
 });
-```
-
-### `express/static/index.html`
-
-```html
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Loan Calculator</title>
-  <style>
-    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 42rem; margin: 2.5rem auto; padding: 0 1.25rem; color: #1f2933; background: #f5f7fa; line-height: 1.5; }
-    h1 { font-size: 1.75rem; margin: 0 0 1rem; }
-    #status { background: #ffffff; border: 1px solid #d9e2ec; border-radius: 6px; padding: 1rem 1.25rem; }
-    form { display: flex; flex-direction: column; gap: 1rem; max-width: 22rem; margin: 1.5rem 0; }
-    label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; font-size: 0.95rem; }
-    input { box-sizing: border-box; width: 100%; padding: 0.55rem 0.7rem; font: inherit; font-weight: 400; color: #1f2933; background: #ffffff; border: 1px solid #bcccdc; border-radius: 4px; }
-    input:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
-    button { align-self: flex-start; padding: 0.6rem 1.1rem; font: inherit; font-weight: 600; color: #ffffff; background: #1f5fbf; border: 0; border-radius: 4px; cursor: pointer; }
-    button:hover { background: #184b99; }
-    ul { padding-left: 1.25rem; }
-    li { margin: 0.25rem 0; }
-  </style>
-</head>
-<body>
-  <h1>Loan Calculator</h1>
-  <p id="status">The page is loaded. Your script has not run yet.</p>
-  <script src="/static/main.js"></script>
-</body>
-</html>
 ```
 
 ### `express/store.js`
@@ -372,51 +210,43 @@ app.listen(port, host, () => {
 ```javascript
 // The in-memory store for loan quotes. It lives as long as the server process does.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
 const SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-// Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-const quotes = new Map([
-  ["7c9e6679-7425-40de-944b-e07fc1f90ae7", { Id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", Amount: 10000, AnnualRate: 0.06, TermMonths: 12, MonthlyPayment: 860.66, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000001", { Id: "00000000-0000-4000-8000-000000000001", Amount: 5000, AnnualRate: 0.03, TermMonths: 12, MonthlyPayment: 423.47, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000002", { Id: "00000000-0000-4000-8000-000000000002", Amount: 7500, AnnualRate: 0.035, TermMonths: 24, MonthlyPayment: 324.02, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000003", { Id: "00000000-0000-4000-8000-000000000003", Amount: 10000, AnnualRate: 0.04, TermMonths: 36, MonthlyPayment: 295.24, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000004", { Id: "00000000-0000-4000-8000-000000000004", Amount: 12500, AnnualRate: 0.045, TermMonths: 48, MonthlyPayment: 285.04, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000005", { Id: "00000000-0000-4000-8000-000000000005", Amount: 15000, AnnualRate: 0.05, TermMonths: 60, MonthlyPayment: 283.07, Status: "Accepted" }],
-  ["00000000-0000-4000-8000-000000000006", { Id: "00000000-0000-4000-8000-000000000006", Amount: 17500, AnnualRate: 0.055, TermMonths: 12, MonthlyPayment: 1502.14, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000007", { Id: "00000000-0000-4000-8000-000000000007", Amount: 20000, AnnualRate: 0.06, TermMonths: 24, MonthlyPayment: 886.41, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000008", { Id: "00000000-0000-4000-8000-000000000008", Amount: 22500, AnnualRate: 0.065, TermMonths: 36, MonthlyPayment: 689.6, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000009", { Id: "00000000-0000-4000-8000-000000000009", Amount: 25000, AnnualRate: 0.03, TermMonths: 48, MonthlyPayment: 553.36, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000010", { Id: "00000000-0000-4000-8000-000000000010", Amount: 27500, AnnualRate: 0.035, TermMonths: 60, MonthlyPayment: 500.27, Status: "Accepted" }],
-  ["00000000-0000-4000-8000-000000000011", { Id: "00000000-0000-4000-8000-000000000011", Amount: 30000, AnnualRate: 0.04, TermMonths: 12, MonthlyPayment: 2554.5, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000012", { Id: "00000000-0000-4000-8000-000000000012", Amount: 32500, AnnualRate: 0.045, TermMonths: 24, MonthlyPayment: 1418.55, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000013", { Id: "00000000-0000-4000-8000-000000000013", Amount: 35000, AnnualRate: 0.05, TermMonths: 36, MonthlyPayment: 1048.98, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000014", { Id: "00000000-0000-4000-8000-000000000014", Amount: 37500, AnnualRate: 0.055, TermMonths: 48, MonthlyPayment: 872.12, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000015", { Id: "00000000-0000-4000-8000-000000000015", Amount: 40000, AnnualRate: 0.06, TermMonths: 60, MonthlyPayment: 773.31, Status: "Accepted" }],
-  ["00000000-0000-4000-8000-000000000016", { Id: "00000000-0000-4000-8000-000000000016", Amount: 42500, AnnualRate: 0.065, TermMonths: 12, MonthlyPayment: 3667.6, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000017", { Id: "00000000-0000-4000-8000-000000000017", Amount: 45000, AnnualRate: 0.03, TermMonths: 24, MonthlyPayment: 1934.15, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000018", { Id: "00000000-0000-4000-8000-000000000018", Amount: 47500, AnnualRate: 0.035, TermMonths: 36, MonthlyPayment: 1391.85, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000019", { Id: "00000000-0000-4000-8000-000000000019", Amount: 50000, AnnualRate: 0.04, TermMonths: 48, MonthlyPayment: 1128.95, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000020", { Id: "00000000-0000-4000-8000-000000000020", Amount: 52500, AnnualRate: 0.045, TermMonths: 60, MonthlyPayment: 978.76, Status: "Accepted" }],
-  ["00000000-0000-4000-8000-000000000021", { Id: "00000000-0000-4000-8000-000000000021", Amount: 55000, AnnualRate: 0.05, TermMonths: 12, MonthlyPayment: 4708.41, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000022", { Id: "00000000-0000-4000-8000-000000000022", Amount: 57500, AnnualRate: 0.055, TermMonths: 24, MonthlyPayment: 2535.5, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000023", { Id: "00000000-0000-4000-8000-000000000023", Amount: 60000, AnnualRate: 0.06, TermMonths: 36, MonthlyPayment: 1825.32, Status: "Open" }],
-  ["00000000-0000-4000-8000-000000000024", { Id: "00000000-0000-4000-8000-000000000024", Amount: 62500, AnnualRate: 0.065, TermMonths: 48, MonthlyPayment: 1482.18, Status: "Open" }],
-]);
-const acceptances = new Map([
-  ["00000000-0000-4000-8000-000000000005", "2026-11-30T15:00:00Z"],
-  ["00000000-0000-4000-8000-000000000010", "2026-11-30T15:00:00Z"],
-  ["00000000-0000-4000-8000-000000000015", "2026-11-30T15:00:00Z"],
-  ["00000000-0000-4000-8000-000000000020", "2026-11-30T15:00:00Z"],
-]);
+// The quotes the store holds when the server starts. They come from seed-quotes.json, so every lesson starts from the same data.
+const seed = JSON.parse(readFileSync(new URL("./seed-quotes.json", import.meta.url), "utf8"));
+const quotes = new Map(seed.map((quote) => [quote.Id, quote]));
 
 export function allQuotes() {
-  // Sorted by Id, so every request sees the same order. A page is only meaningful if the order is fixed.
-  return [...quotes.values()].sort((a, b) => (a.Id < b.Id ? -1 : a.Id > b.Id ? 1 : 0));
+  return [...quotes.values()];
 }
 
-export function findQuote(quoteId) {
-  return quotes.get(quoteId) ?? null;
+export function findQuote(id) {
+  return quotes.get(id);
+}
+
+export function replaceQuote(id, amount, annualRate, termMonths, payment) {
+  const quote = {
+    Id: id,
+    Amount: amount,
+    AnnualRate: annualRate,
+    TermMonths: termMonths,
+    MonthlyPayment: payment,
+    Status: quotes.get(id).Status,
+  };
+  quotes.set(id, quote);
+  return quote;
+}
+
+export function removeQuote(id) {
+  return quotes.delete(id);
+}
+
+export function acceptQuote(id) {
+  const quote = { ...quotes.get(id), Status: "Accepted" };
+  quotes.set(id, quote);
+  return quote;
 }
 
 export function addQuote(amount, annualRate, termMonths, payment) {
@@ -431,40 +261,451 @@ export function addQuote(amount, annualRate, termMonths, payment) {
   quotes.set(quote.Id, quote);
   return quote;
 }
+```
 
-export function replaceQuote(quoteId, amount, annualRate, termMonths, payment) {
-  const existing = quotes.get(quoteId);
-  if (existing === undefined) return null;
-  const updated = { ...existing, Amount: amount, AnnualRate: annualRate, TermMonths: termMonths, MonthlyPayment: payment };
-  quotes.set(quoteId, updated);
-  return updated;
-}
+### `express/seed-quotes.json`
 
-export function removeQuote(quoteId) {
-  acceptances.delete(quoteId);
-  return quotes.delete(quoteId);
-}
+```json
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
+```
 
-export function acceptQuote(quoteId, stamp) {
-  quotes.set(quoteId, { ...quotes.get(quoteId), Status: "Accepted" });
-  acceptances.set(quoteId, stamp);
-}
+### `express/openapi.yaml`
 
-export function acceptedAt(quoteId) {
-  return acceptances.get(quoteId) ?? null;
-}
+```yaml
+openapi: 3.1.0
+info:
+  title: Loan Calculator
+  version: "1.0"
+  description: Quotes for loans. Each quote has an Id, and you use that Id in its address.
+paths:
+  /ping:
+    get:
+      summary: Check that the calculator is online
+      responses:
+        "200":
+          description: One line of text with the time and the name of the API.
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "2026-12-29T13:00:00Z - Loan Calculator is online"
+  /test:
+    post:
+      summary: Send a RequestId in a JSON body and get it back
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestBase"
+            example:
+              RequestId: "123ABC"
+      responses:
+        "200":
+          description: The same RequestId, as a successful answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+              example:
+                RequestId: "123ABC"
+                Success: true
+                Errors: []
+        "400":
+          description: The body isn't a JSON object, or the RequestId is missing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+        "415":
+          description: The Content-Type isn't application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+  /test/{requestId}:
+    get:
+      summary: Send a RequestId in the address and get it back
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "123ABC"
+      responses:
+        "200":
+          description: The same RequestId, as a successful answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+        "400":
+          description: The RequestId is blank.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+  /loan-quotes:
+    post:
+      summary: Create a loan quote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanRequest"
+            example:
+              RequestId: "123ABC"
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "201":
+          description: The new quote. Location names its address.
+          headers:
+            Location:
+              description: The address of the new quote.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quote"
+              example:
+                RequestId: "123ABC"
+                Success: true
+                Errors: []
+                Id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                Amount: 10000
+                AnnualRate: 0.06
+                TermMonths: 12
+                MonthlyPayment: 860.66
+                Status: "Open"
+                TotalPaid: 10327.92
+        "400":
+          description: A loan term is missing or outside its limits. Each problem is listed in Errors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+        "415":
+          description: The Content-Type isn't application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+  /loan-quotes/{id}:
+    get:
+      summary: Read one loan quote
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: RequestId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The quote.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quote"
+        "400":
+          description: The RequestId in the query string is blank.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+        "404":
+          description: No quote has that Id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseBase"
+components:
+  schemas:
+    RequestBase:
+      type: object
+      properties:
+        RequestId:
+          type: string
+          description: A value the caller chooses. The server sends it back unchanged.
+    ResponseBase:
+      type: object
+      required: [Success, Errors]
+      properties:
+        RequestId:
+          type: string
+        Success:
+          type: boolean
+        Errors:
+          type: array
+          items:
+            type: string
+    LoanRequest:
+      type: object
+      required: [Amount, AnnualRate, TermMonths]
+      properties:
+        RequestId:
+          type: string
+        Amount:
+          type: number
+          description: Greater than 0 and at most 10,000,000.
+        AnnualRate:
+          type: number
+          description: From 0 to 1.
+        TermMonths:
+          type: integer
+          description: From 1 to 600.
+    Quote:
+      type: object
+      required: [Success, Errors, Id, Amount, AnnualRate, TermMonths, MonthlyPayment, Status, TotalPaid]
+      properties:
+        RequestId:
+          type: string
+        Success:
+          type: boolean
+        Errors:
+          type: array
+          items:
+            type: string
+        Id:
+          type: string
+        Amount:
+          type: number
+        AnnualRate:
+          type: number
+        TermMonths:
+          type: integer
+        MonthlyPayment:
+          type: number
+          description: Rounded to cents.
+        Status:
+          type: string
+          enum: [Open, Accepted]
+        TotalPaid:
+          type: number
+          description: MonthlyPayment times TermMonths, rounded to cents.
 ```
 
 ### `fastapi/ch15_reference_server/__init__.py`
 
 ```python
-
+"""The reference server for the loan calculator in Python. It grows one chapter at a time."""
 ```
 
 ### `fastapi/ch15_reference_server/app.py`
 
 ```python
-"""The FastAPI host for the loan calculator. This step reads the address from the environment, for a real server.
+"""The FastAPI host for the loan calculator, in Python. This step adds Ping and Test.
 
 Start it from your project folder with `python -m ch15_reference_server.app`.
 It listens on http://localhost:5000.
@@ -475,66 +716,16 @@ from datetime import datetime, timezone
 
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StrictFloat, StrictInt, ValidationError
+from fastapi.responses import JSONResponse, PlainTextResponse
 
-from ch15_reference_server import store
+from fastapi.openapi.docs import get_swagger_ui_html
 from loancalculator.payment import monthly_payment
 from loancalculator.validation import validate_terms
+from ch15_reference_server import store
 
-# The title, version and description become the top of the page at /docs. redirect_slashes stays off, so /test/ is not sent on to /test.
-app = FastAPI(title="Loan Calculator", version="1.0", description="Quotes for loans. Each quote has an Id, and you use that Id in its address.", redirect_slashes=False)
-
-# The page in the static folder: index.html at / and its scripts under /static.
-STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-
-# The example quote, as the read-one and create answers show it. The description uses it for the 200 and 201 answers.
-QUOTE_EXAMPLE = {"RequestId": None, "Success": True, "Errors": [], "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "TotalPaid": 10327.92, "Status": "Open"}
-
-# The example body for a create. FastAPI can't read it from the code, because the route takes the raw request, so it comes from openapi_extra.
-CREATE_EXAMPLE = {"RequestId": "lesson-1", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}
-CREATE_DOCS = {
-    "status_code": 201,
-    "responses": {201: {"description": "The quote was created. The Location header holds its address.", "content": {"application/json": {"example": QUOTE_EXAMPLE}}}},
-    "openapi_extra": {"requestBody": {"required": True, "content": {"application/json": {"example": CREATE_EXAMPLE}}}},
-}
-
-# What the description says a read-one answer can be.
-QUOTE_RESPONSES = {
-    200: {"description": "The quote.", "content": {"application/json": {"example": QUOTE_EXAMPLE}}},
-    404: {"description": "No quote has that Id."},
-}
-
-# The page describes only the routes this step covers. Other routes join the page in a later lesson.
-DOCUMENTED_ROUTES = {"/loan-quotes/{quote_id}": ["get"], "/loan-quotes": ["post"]}
-
-
-def documented_only():
-    if app.openapi_schema:
-        return app.openapi_schema
-    schema = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
-    schema["paths"] = {
-        path: {method: operation for method, operation in methods.items() if method in DOCUMENTED_ROUTES[path]}
-        for path, methods in schema["paths"].items()
-        if path in DOCUMENTED_ROUTES
-    }
-    app.openapi_schema = schema
-    return schema
-
-
-app.openapi = documented_only
-
-
-# FastAPI serves its Swagger UI page at /docs. With redirect_slashes off, /docs/ and /docs/index.html need their own answer, so they get the same page.
-@app.get("/docs/", include_in_schema=False)
-@app.get("/docs/index.html", include_in_schema=False)
-def docs_with_slash():
-    return get_swagger_ui_html(openapi_url="/openapi.json", title="Loan Calculator")
+app = FastAPI(title="Loan Calculator", version="1.0", description="Quotes for loans. Each quote has an Id, and you use that Id in its address.")
 
 
 def is_json(request: Request) -> bool:
@@ -550,9 +741,34 @@ def rejected(status: int, request_id, errors: list) -> JSONResponse:
     return JSONResponse(body, status_code=status)
 
 
-@app.get("/")
+async def read_body(request: Request):
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
+    if not is_json(request):
+        return None, rejected(415, None, ["The Content-Type must be application/json."])
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return None, rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return None, rejected(400, None, ["The body must be a JSON object."])
+    return body, None
+
+
+def test_answer(request_id) -> JSONResponse:
+    """The one answer both Test routes give: the same RequestId, back as a successful answer."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
+# The page in the static folder: index.html at / and its scripts under /static.
+STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/", include_in_schema=False)
 def index():
-    return FileResponse(os.path.join(STATIC_DIR, "index.html"), media_type="text/html")
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
 
 @app.get("/ping")
@@ -561,167 +777,161 @@ def ping():
     return PlainTextResponse(f"{stamp} - Loan Calculator is online")
 
 
-# The one answer both Test endpoints give: the same RequestId, back as a successful response.
-def echo_answer(request_id):
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
-    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
-
-
-# The body is read by hand, so a body that isn't JSON gets the contract's 415 and 400 answers, not FastAPI's own 422.
 @app.post("/test")
 async def test(request: Request):
-    if not is_json(request):
-        return rejected(415, None, ["The Content-Type must be application/json."])
-    try:
-        body = json.loads(await request.body())
-    except ValueError:
-        return rejected(400, None, ["The body must be valid JSON."])
-    if not isinstance(body, dict):
-        return rejected(400, None, ["The body must be a JSON object."])
-    return echo_answer(body.get("RequestId"))
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    return test_answer(body.get("RequestId"))
 
 
 @app.get("/test/{request_id}")
 def test_by_url(request_id: str):
-    return echo_answer(request_id)
+    return test_answer(request_id)
 
 
-# Adds TotalPaid, the monthly payment times the number of months. Every answer about a quote has it from now on.
-def with_total(quote: dict) -> dict:
-    return {**quote, "TotalPaid": round(quote["MonthlyPayment"] * quote["TermMonths"], 2)}
+def envelope(request_id, **data) -> dict:
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
 
 
-# Builds the envelope: RequestId, Success and Errors come first, then the answer's own fields.
-def answer(request_id, data: dict) -> dict:
-    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
+def view(quote: dict) -> dict:
+    """The quote as a caller sees it. TotalPaid is the monthly payment times the number of months, rounded to cents."""
+    shown = dict(quote)
+    shown["TotalPaid"] = round(float(quote["MonthlyPayment"]) * quote["TermMonths"], 2)
+    return shown
 
 
-# Reads one quote by the Id in its address. A quote that isn't there gets 404 with the same envelope.
-@app.get("/loan-quotes/{quote_id}", summary="Read one loan quote", responses=QUOTE_RESPONSES)
-def read_quote(quote_id: str):
-    quote = store.find(quote_id)
-    if quote is None:
-        return rejected(404, None, ["No quote has that Id."])
-    return JSONResponse(answer(None, with_total(quote)))
-
-
-# The shape of a create body. StrictInt and StrictFloat refuse a number written as text, such as "10000".
-class LoanRequest(BaseModel):
-    RequestId: str
-    Amount: StrictInt | StrictFloat
-    AnnualRate: StrictInt | StrictFloat
-    TermMonths: StrictInt
-
-
-# Finds the RequestId in a body that may be broken, so the error answer can still echo it. Returns None when there isn't one.
-def request_id_of(raw: bytes):
-    try:
-        body = json.loads(raw)
-    except ValueError:
+def read_query_request_id(request: Request, errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, but a blank one is refused."""
+    if "RequestId" not in request.query_params:
         return None
-    if isinstance(body, dict) and isinstance(body.get("RequestId"), str) and body["RequestId"].strip():
-        return body["RequestId"]
+    value = request.query_params["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
     return None
 
 
-# Turns FastAPI's type errors into the contract's messages. Each message says what to fix.
-def contract_messages(error: ValidationError) -> list[str]:
-    messages = []
-    for item in error.errors():
-        field = str(item["loc"][0]) if item["loc"] else ""
-        if item["type"] == "json_invalid":
-            return ["The body must be valid JSON."]
-        if not field:
-            return ["The body must be a JSON object."]
-        if field == "RequestId":
-            messages.append("RequestId is required.")
-        elif item["type"] == "missing":
-            messages.append(f"{field} is required.")
-        elif field == "TermMonths" and isinstance(item["input"], (int, float)) and not isinstance(item["input"], bool):
-            messages.append("TermMonths must be a whole number.")
-        else:
-            messages.append(f"{field} must be a number.")
-    return list(dict.fromkeys(messages))
-
-
-# Creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
-@app.post("/loan-quotes", **CREATE_DOCS)
-async def create_quote(request: Request):
-    raw = await request.body()
-    if not is_json(request):
-        return rejected(415, None, ["The Content-Type must be application/json."])
-    try:
-        loan = LoanRequest.model_validate_json(raw)
-    except ValidationError as error:
-        return rejected(400, request_id_of(raw), contract_messages(error))
-    if loan.RequestId.strip() == "":
-        return rejected(400, None, ["RequestId is required."])
-    errors = validate_terms(loan.Amount, loan.AnnualRate, loan.TermMonths)
+@app.get("/loan-quotes/{quote_id}")
+def get_quote(quote_id: str, request: Request):
+    errors = []
+    request_id = read_query_request_id(request, errors)
     if errors:
-        return rejected(422, loan.RequestId, errors)
-    payment = float(monthly_payment(loan.Amount, loan.AnnualRate, loan.TermMonths))
-    quote = store.add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment)
+        return rejected(400, None, errors)
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    return JSONResponse(envelope(request_id, **view(quote)))
+
+
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def check_terms(body: dict, required: bool) -> list:
+    """Checks that each term that's present is a number. When required is True, a missing term also adds its message."""
+    errors = []
+    for name in ("Amount", "AnnualRate", "TermMonths"):
+        if name not in body:
+            if required:
+                errors.append(f"{name} is required.")
+            continue
+        value = body[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            errors.append(f"{name} must be a number.")
+        elif name == "TermMonths" and not isinstance(value, int):
+            errors.append("TermMonths must be a whole number.")
+    return errors
+
+
+@app.post("/loan-quotes")
+async def create_quote(request: Request):
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    errors = check_terms(body, required=True)
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
     headers = {"Location": f"/loan-quotes/{quote['Id']}"}
-    return JSONResponse(answer(loan.RequestId, with_total(quote)), status_code=201, headers=headers)
+    return JSONResponse(envelope(request_id, **view(quote)), status_code=201, headers=headers)
 
 
-# A real server sets PORT and HOST. Without them, the host listens on http://localhost:5000, as in the lessons.
+# FastAPI serves its Swagger page at /docs and the description at /openapi.json. These two addresses answer the page too, so a browser that asks for them gets the same page.
+@app.get("/docs/", include_in_schema=False)
+@app.get("/docs/index.html", include_in_schema=False)
+def docs_with_slash():
+    return get_swagger_ui_html(openapi_url="/openapi.json", title="Loan Calculator")
+
+
 if __name__ == "__main__":
-    uvicorn.run(app, host=os.environ.get("HOST", "localhost"), port=int(os.environ.get("PORT", "5000")))
+    # PORT and HOST come from the environment on a real server. Without them, the host uses localhost and port 5000.
+    port = int(os.environ.get("PORT", "5000"))
+    host = os.environ.get("HOST", "localhost")
+    uvicorn.run(app, host=host, port=port)
 ```
 
 ### `fastapi/ch15_reference_server/store.py`
 
 ```python
 """The in-memory store for loan quotes. It lives as long as the server process does."""
+import json
 import uuid
+from pathlib import Path
 
 # The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
 SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-# Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-_quotes: dict[str, dict] = {
-    "7c9e6679-7425-40de-944b-e07fc1f90ae7": {"Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000001": {"Id": "00000000-0000-4000-8000-000000000001", "Amount": 5000, "AnnualRate": 0.03, "TermMonths": 12, "MonthlyPayment": 423.47, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000002": {"Id": "00000000-0000-4000-8000-000000000002", "Amount": 7500, "AnnualRate": 0.035, "TermMonths": 24, "MonthlyPayment": 324.02, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000003": {"Id": "00000000-0000-4000-8000-000000000003", "Amount": 10000, "AnnualRate": 0.04, "TermMonths": 36, "MonthlyPayment": 295.24, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000004": {"Id": "00000000-0000-4000-8000-000000000004", "Amount": 12500, "AnnualRate": 0.045, "TermMonths": 48, "MonthlyPayment": 285.04, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000005": {"Id": "00000000-0000-4000-8000-000000000005", "Amount": 15000, "AnnualRate": 0.05, "TermMonths": 60, "MonthlyPayment": 283.07, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000006": {"Id": "00000000-0000-4000-8000-000000000006", "Amount": 17500, "AnnualRate": 0.055, "TermMonths": 12, "MonthlyPayment": 1502.14, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000007": {"Id": "00000000-0000-4000-8000-000000000007", "Amount": 20000, "AnnualRate": 0.06, "TermMonths": 24, "MonthlyPayment": 886.41, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000008": {"Id": "00000000-0000-4000-8000-000000000008", "Amount": 22500, "AnnualRate": 0.065, "TermMonths": 36, "MonthlyPayment": 689.6, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000009": {"Id": "00000000-0000-4000-8000-000000000009", "Amount": 25000, "AnnualRate": 0.03, "TermMonths": 48, "MonthlyPayment": 553.36, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000010": {"Id": "00000000-0000-4000-8000-000000000010", "Amount": 27500, "AnnualRate": 0.035, "TermMonths": 60, "MonthlyPayment": 500.27, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000011": {"Id": "00000000-0000-4000-8000-000000000011", "Amount": 30000, "AnnualRate": 0.04, "TermMonths": 12, "MonthlyPayment": 2554.5, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000012": {"Id": "00000000-0000-4000-8000-000000000012", "Amount": 32500, "AnnualRate": 0.045, "TermMonths": 24, "MonthlyPayment": 1418.55, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000013": {"Id": "00000000-0000-4000-8000-000000000013", "Amount": 35000, "AnnualRate": 0.05, "TermMonths": 36, "MonthlyPayment": 1048.98, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000014": {"Id": "00000000-0000-4000-8000-000000000014", "Amount": 37500, "AnnualRate": 0.055, "TermMonths": 48, "MonthlyPayment": 872.12, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000015": {"Id": "00000000-0000-4000-8000-000000000015", "Amount": 40000, "AnnualRate": 0.06, "TermMonths": 60, "MonthlyPayment": 773.31, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000016": {"Id": "00000000-0000-4000-8000-000000000016", "Amount": 42500, "AnnualRate": 0.065, "TermMonths": 12, "MonthlyPayment": 3667.6, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000017": {"Id": "00000000-0000-4000-8000-000000000017", "Amount": 45000, "AnnualRate": 0.03, "TermMonths": 24, "MonthlyPayment": 1934.15, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000018": {"Id": "00000000-0000-4000-8000-000000000018", "Amount": 47500, "AnnualRate": 0.035, "TermMonths": 36, "MonthlyPayment": 1391.85, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000019": {"Id": "00000000-0000-4000-8000-000000000019", "Amount": 50000, "AnnualRate": 0.04, "TermMonths": 48, "MonthlyPayment": 1128.95, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000020": {"Id": "00000000-0000-4000-8000-000000000020", "Amount": 52500, "AnnualRate": 0.045, "TermMonths": 60, "MonthlyPayment": 978.76, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000021": {"Id": "00000000-0000-4000-8000-000000000021", "Amount": 55000, "AnnualRate": 0.05, "TermMonths": 12, "MonthlyPayment": 4708.41, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000022": {"Id": "00000000-0000-4000-8000-000000000022", "Amount": 57500, "AnnualRate": 0.055, "TermMonths": 24, "MonthlyPayment": 2535.5, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000023": {"Id": "00000000-0000-4000-8000-000000000023", "Amount": 60000, "AnnualRate": 0.06, "TermMonths": 36, "MonthlyPayment": 1825.32, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000024": {"Id": "00000000-0000-4000-8000-000000000024", "Amount": 62500, "AnnualRate": 0.065, "TermMonths": 48, "MonthlyPayment": 1482.18, "Status": "Open"},
-}
-_acceptances: dict[str, str] = {
-    "00000000-0000-4000-8000-000000000005": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000010": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000015": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000020": "2026-11-30T15:00:00Z",
-}
+# The quotes the store holds when the server starts. They come from seed-quotes.json, so every lesson starts from the same data.
+SEED_FILE = Path(__file__).parent / "seed-quotes.json"
+_quotes: dict[str, dict] = {quote["Id"]: quote for quote in json.loads(SEED_FILE.read_text(encoding="utf-8"))}
 
 
 def all_quotes() -> list[dict]:
-    # Sorted by Id, so every request sees the same order. A page is only meaningful if the order is fixed.
-    return sorted(_quotes.values(), key=lambda quote: quote["Id"])
+    return list(_quotes.values())
 
 
 def find(quote_id: str) -> dict | None:
     return _quotes.get(quote_id)
+
+
+def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict:
+    quote = {
+        "Id": quote_id,
+        "Amount": amount,
+        "AnnualRate": annual_rate,
+        "TermMonths": term_months,
+        "MonthlyPayment": payment,
+        "Status": _quotes[quote_id]["Status"],
+    }
+    _quotes[quote_id] = quote
+    return quote
+
+
+def remove(quote_id: str) -> bool:
+    return _quotes.pop(quote_id, None) is not None
+
+
+def accept(quote_id: str) -> dict:
+    quote = {**_quotes[quote_id], "Status": "Accepted"}
+    _quotes[quote_id] = quote
+    return quote
 
 
 def add(amount, annual_rate, term_months, payment: float) -> dict:
@@ -736,59 +946,213 @@ def add(amount, annual_rate, term_months, payment: float) -> dict:
     }
     _quotes[quote_id] = quote
     return quote
-
-
-def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict | None:
-    existing = _quotes.get(quote_id)
-    if existing is None:
-        return None
-    updated = {**existing, "Amount": amount, "AnnualRate": annual_rate, "TermMonths": term_months, "MonthlyPayment": payment}
-    _quotes[quote_id] = updated
-    return updated
-
-
-def remove(quote_id: str) -> bool:
-    _acceptances.pop(quote_id, None)
-    return _quotes.pop(quote_id, None) is not None
-
-
-def accept(quote_id: str, accepted_at: str) -> None:
-    _quotes[quote_id] = {**_quotes[quote_id], "Status": "Accepted"}
-    _acceptances[quote_id] = accepted_at
-
-
-def accepted_at(quote_id: str) -> str | None:
-    return _acceptances.get(quote_id)
 ```
 
-### `fastapi/static/index.html`
+### `fastapi/ch15_reference_server/seed-quotes.json`
 
-```html
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Loan Calculator</title>
-  <style>
-    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 42rem; margin: 2.5rem auto; padding: 0 1.25rem; color: #1f2933; background: #f5f7fa; line-height: 1.5; }
-    h1 { font-size: 1.75rem; margin: 0 0 1rem; }
-    #status { background: #ffffff; border: 1px solid #d9e2ec; border-radius: 6px; padding: 1rem 1.25rem; }
-    form { display: flex; flex-direction: column; gap: 1rem; max-width: 22rem; margin: 1.5rem 0; }
-    label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; font-size: 0.95rem; }
-    input { box-sizing: border-box; width: 100%; padding: 0.55rem 0.7rem; font: inherit; font-weight: 400; color: #1f2933; background: #ffffff; border: 1px solid #bcccdc; border-radius: 4px; }
-    input:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
-    button { align-self: flex-start; padding: 0.6rem 1.1rem; font: inherit; font-weight: 600; color: #ffffff; background: #1f5fbf; border: 0; border-radius: 4px; cursor: pointer; }
-    button:hover { background: #184b99; }
-    ul { padding-left: 1.25rem; }
-    li { margin: 0.25rem 0; }
-  </style>
-</head>
-<body>
-  <h1>Loan Calculator</h1>
-  <p id="status">The page is loaded. Your script has not run yet.</p>
-  <script src="/static/main.js"></script>
-</body>
-</html>
+```json
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
 ```
 
 ### `flask/ch15_reference_server/__init__.py`
@@ -800,7 +1164,7 @@ def accepted_at(quote_id: str) -> str | None:
 ### `flask/ch15_reference_server/app.py`
 
 ```python
-"""The Flask host for the loan calculator. This step reads the address from the environment, for a real server.
+"""The Flask host for the loan calculator, in Python. This step reads the address from the environment.
 
 Start it from your project folder with `python -m ch15_reference_server.app`.
 It listens on http://localhost:5000.
@@ -809,7 +1173,7 @@ import json
 import os
 from datetime import datetime, timezone
 
-from flask import Flask, Response, redirect, request, send_from_directory
+from flask import Flask, Response, redirect, request
 from flask_smorest import Api, Blueprint
 
 from loancalculator.payment import monthly_payment
@@ -817,16 +1181,24 @@ from loancalculator.validation import validate_terms
 
 from ch15_reference_server import store
 
+import os
+from flask import send_from_directory
+
 app = Flask(__name__, static_folder=None)
 
 # The page in the static folder: index.html at / and its scripts under /static.
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 
-# The title, version and description become the top of the page at /docs. The page loads its scripts from jsDelivr, as the FastAPI page does.
+
+@app.get("/static/<path:filename>")
+def static_file(filename):
+    return send_from_directory(STATIC_DIR, filename)
+
+# The title, version and description become the top of the page at /docs.
 app.config.update(
     API_TITLE="Loan Calculator",
     API_VERSION="1.0",
-    OPENAPI_VERSION="3.0.3",
+    OPENAPI_VERSION="3.1.0",
     API_DESCRIPTION="Quotes for loans. Each quote has an Id, and you use that Id in its address.",
     OPENAPI_URL_PREFIX="/",
     OPENAPI_SWAGGER_UI_PATH="/docs",
@@ -834,16 +1206,23 @@ app.config.update(
 )
 api = Api(app)
 
-# The loan quote routes live on a blueprint, because flask-smorest describes only the routes on blueprints.
+# flask-smorest describes only the routes on blueprints, so every route in this host lives on one of these two.
+host = Blueprint("host", __name__, description="Ping, Test, and the start page.")
 loan_quotes = Blueprint("loan-quotes", __name__, description="Read and create loan quotes.")
+
+# A response that is text is 200 with this content type. The example bodies below are what the Swagger page shows.
+TEST_BODY = {"requestBody": {"required": True, "content": {"application/json": {"example": {"RequestId": "lesson-1"}}}}}
+ERROR_SCHEMA = {"application/json": {"example": {"Success": False, "Errors": ["RequestId is required."]}}}
+QUOTE_EXAMPLE = {"Success": True, "Errors": [], "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "TotalPaid": 10327.92, "Status": "Open"}
+CREATE_EXAMPLE = {"RequestId": "lesson-1", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}
 
 
 def is_json() -> bool:
     return request.headers.get("Content-Type", "").lower().startswith("application/json")
 
 
-def json_response(body: dict, status: int = 200, headers: dict | None = None) -> Response:
-    return Response(json.dumps(body), status=status, mimetype="application/json", headers=headers)
+def json_response(body: dict, status: int = 200) -> Response:
+    return Response(json.dumps(body), status=status, mimetype="application/json")
 
 
 def rejected(status: int, request_id, errors: list) -> Response:
@@ -855,80 +1234,8 @@ def rejected(status: int, request_id, errors: list) -> Response:
     return json_response(body, status)
 
 
-# The envelope every answer shares: the RequestId, Success, and the Errors list, then the answer's own data.
-def answer(request_id, data: dict) -> dict:
-    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
-
-
-# Adds TotalPaid, the monthly payment times the number of months. A caller that doesn't read the field doesn't notice it.
-def with_total(quote: dict) -> dict:
-    return {**quote, "TotalPaid": round(quote["MonthlyPayment"] * quote["TermMonths"], 2)}
-
-
-@app.get("/")
-def index():
-    return send_from_directory(STATIC_DIR, "index.html")
-
-
-@app.get("/static/<path:filename>")
-def static_file(filename):
-    return send_from_directory(STATIC_DIR, filename)
-
-
-@app.get("/ping")
-def ping():
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return Response(f"{stamp} - Loan Calculator is online", mimetype="text/plain")
-
-
-# The one answer both Test endpoints give: the same RequestId, back as a successful response.
-def echo_answer(request_id):
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
-    return json_response(answer(request_id, {}))
-
-
-# The body is read by hand, so a body that isn't JSON gets the contract's 415 and 400 answers.
-@app.post("/test")
-def test():
-    if not is_json():
-        return rejected(415, None, ["The Content-Type must be application/json."])
-    try:
-        body = json.loads(request.get_data())
-    except ValueError:
-        return rejected(400, None, ["The body must be valid JSON."])
-    if not isinstance(body, dict):
-        return rejected(400, None, ["The body must be a JSON object."])
-    return echo_answer(body.get("RequestId"))
-
-
-@app.get("/test/<request_id>")
-def test_by_url(request_id: str):
-    return echo_answer(request_id)
-
-
-# The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
-QUOTE_EXAMPLE = {"RequestId": None, "Success": True, "Errors": [], "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "TotalPaid": 10327.92, "Status": "Open"}
-CREATE_EXAMPLE = {"RequestId": "lesson-1", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}
-
-
-@loan_quotes.route("/loan-quotes/<quote_id>", methods=["GET"])
-@loan_quotes.doc(
-    summary="Read one loan quote",
-    responses={
-        200: {"description": "The quote.", "content": {"application/json": {"example": QUOTE_EXAMPLE}}},
-        404: {"description": "No quote has that Id."},
-    },
-)
-def get_quote(quote_id: str):
-    quote = store.find(quote_id)
-    if quote is None:
-        return rejected(404, None, ["No quote has that Id."])
-    return json_response(answer(None, with_total(quote)))
-
-
-# Reads a JSON object that has a RequestId. Returns (body, None), or (None, the error answer).
 def read_body():
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
     if not is_json():
         return None, rejected(415, None, ["The Content-Type must be application/json."])
     try:
@@ -937,66 +1244,145 @@ def read_body():
         return None, rejected(400, None, ["The body must be valid JSON."])
     if not isinstance(body, dict):
         return None, rejected(400, None, ["The body must be a JSON object."])
-    request_id = body.get("RequestId")
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return None, rejected(400, None, ["RequestId is required."])
     return body, None
 
 
-# Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
-def check_terms(body: dict) -> list:
+def test_answer(request_id) -> Response:
+    """The one answer both Test routes give: the same RequestId, back as a successful response."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return json_response({"RequestId": request_id, "Success": True, "Errors": []})
+
+
+@host.route("/", methods=["GET"])
+@host.doc(summary="The start page", responses={200: {"description": "A line of text that says to try the ping address."}})
+def start_page():
+    return send_from_directory(STATIC_DIR, "index.html")
+
+
+
+
+@host.route("/ping", methods=["GET"])
+@host.doc(summary="Check that the calculator is online", responses={200: {"description": "One line of text with the time and the name of the API.", "content": {"text/plain": {"schema": {"type": "string"}}}}})
+def ping():
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return Response(f"{stamp} - Loan Calculator is online", mimetype="text/plain")
+
+
+@host.route("/test", methods=["POST"])
+@host.doc(summary="Send a RequestId in a JSON body and get it back", **TEST_BODY, responses={200: {"description": "The same RequestId, as a successful answer."}, 400: {"description": "The body isn't a JSON object, or the RequestId is missing.", "content": ERROR_SCHEMA}, 415: {"description": "The Content-Type isn't application/json.", "content": ERROR_SCHEMA}})
+def test():
+    body, error = read_body()
+    if error is not None:
+        return error
+    return test_answer(body.get("RequestId"))
+
+
+@host.route("/test/<request_id>", methods=["GET"])
+@host.doc(summary="Send a RequestId in the address and get it back", responses={200: {"description": "The same RequestId, as a successful answer."}, 400: {"description": "The RequestId is blank.", "content": ERROR_SCHEMA}})
+def test_by_url(request_id: str):
+    return test_answer(request_id)
+
+
+def envelope(request_id, **data) -> dict:
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
+
+
+def view(quote: dict) -> dict:
+    """The quote as a caller sees it. TotalPaid is the monthly payment times the number of months, rounded to cents."""
+    shown = dict(quote)
+    shown["TotalPaid"] = round(float(quote["MonthlyPayment"]) * quote["TermMonths"], 2)
+    return shown
+
+
+def read_query_request_id(errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, but a blank one is refused."""
+    if "RequestId" not in request.args:
+        return None
+    value = request.args["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def check_terms(body: dict, required: bool) -> list:
+    """Checks that each term that's present is a number. When required is True, a missing term also adds its message."""
     errors = []
     for name in ("Amount", "AnnualRate", "TermMonths"):
         if name not in body:
-            errors.append(f"{name} is required.")
-        elif isinstance(body[name], bool) or not isinstance(body[name], (int, float)):
+            if required:
+                errors.append(f"{name} is required.")
+            continue
+        value = body[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             errors.append(f"{name} must be a number.")
-        elif name == "TermMonths" and not isinstance(body[name], int):
+        elif name == "TermMonths" and not isinstance(value, int):
             errors.append("TermMonths must be a whole number.")
     return errors
 
 
-# Creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
+@loan_quotes.route("/loan-quotes/<quote_id>", methods=["GET"])
+@loan_quotes.doc(summary="Read one loan quote", responses={200: {"description": "The quote.", "content": {"application/json": {"example": QUOTE_EXAMPLE}}}, 400: {"description": "The RequestId in the query string is blank.", "content": ERROR_SCHEMA}, 404: {"description": "No quote has that Id.", "content": ERROR_SCHEMA}})
+def get_quote(quote_id: str):
+    errors = []
+    request_id = read_query_request_id(errors)
+    if errors:
+        return rejected(400, None, errors)
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    return json_response(envelope(request_id, **view(quote)))
+
+
 @loan_quotes.route("/loan-quotes", methods=["POST"])
-@loan_quotes.doc(
-    summary="Create a loan quote",
-    requestBody={"required": True, "content": {"application/json": {"example": CREATE_EXAMPLE}}},
-    responses={
-        201: {"description": "The quote was created. The Location header holds its address.", "content": {"application/json": {"example": QUOTE_EXAMPLE}}},
-        400: {"description": "A term is missing or the wrong type, or the body is not a JSON object with a RequestId."},
-        415: {"description": "The Content-Type is not application/json."},
-        422: {"description": "The terms break a loan rule."},
-    },
-)
+@loan_quotes.doc(summary="Create a loan quote", requestBody={"required": True, "content": {"application/json": {"example": CREATE_EXAMPLE}}}, responses={201: {"description": "The new quote. The Location header holds its address.", "content": {"application/json": {"example": QUOTE_EXAMPLE}}}, 400: {"description": "A loan term is missing or outside its limits. Each problem is listed in Errors.", "content": ERROR_SCHEMA}, 415: {"description": "The Content-Type isn't application/json.", "content": ERROR_SCHEMA}})
 def create_quote():
     body, error = read_body()
     if error is not None:
         return error
-    request_id = body["RequestId"]
-    errors = check_terms(body)
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    errors = check_terms(body, required=True)
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
         return rejected(400, request_id, errors)
-    errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
-    if errors:
-        return rejected(422, request_id, errors)
-    payment = float(monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"]))
-    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], payment)
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
     headers = {"Location": f"/loan-quotes/{quote['Id']}"}
-    return json_response(answer(request_id, with_total(quote)), 201, headers)
+    return Response(json.dumps(envelope(request_id, **view(quote))), status=201, mimetype="application/json", headers=headers)
 
 
-# The blueprint joins the app after its routes are defined, so the description sees all of them.
+# The blueprints join the app after their routes are defined, so the description sees all of them.
+api.register_blueprint(host)
 api.register_blueprint(loan_quotes)
 
 
-# flask-smorest serves the page at /docs. The other two addresses send the caller on to it, so there is one page to keep.
+# flask-smorest serves the page at /docs. The other two addresses send a browser on to it, so there is one page to keep.
 @app.get("/docs/")
 @app.get("/docs/index.html")
 def docs_redirect():
     return redirect("/docs", code=301)
 
 
-# A real server sets PORT and HOST. Without them, the host listens on http://localhost:5000, as in the lessons.
+# PORT and HOST come from the environment on a real server. Without them, the host uses localhost and port 5000.
 if __name__ == "__main__":
     app.run(host=os.environ.get("HOST", "localhost"), port=int(os.environ.get("PORT", "5000")))
 ```
@@ -1005,53 +1391,46 @@ if __name__ == "__main__":
 
 ```python
 """The in-memory store for loan quotes. It lives as long as the server process does."""
+import json
 import uuid
+from pathlib import Path
 
 # The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
 SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-# Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-_quotes: dict[str, dict] = {
-    "7c9e6679-7425-40de-944b-e07fc1f90ae7": {"Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000001": {"Id": "00000000-0000-4000-8000-000000000001", "Amount": 5000, "AnnualRate": 0.03, "TermMonths": 12, "MonthlyPayment": 423.47, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000002": {"Id": "00000000-0000-4000-8000-000000000002", "Amount": 7500, "AnnualRate": 0.035, "TermMonths": 24, "MonthlyPayment": 324.02, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000003": {"Id": "00000000-0000-4000-8000-000000000003", "Amount": 10000, "AnnualRate": 0.04, "TermMonths": 36, "MonthlyPayment": 295.24, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000004": {"Id": "00000000-0000-4000-8000-000000000004", "Amount": 12500, "AnnualRate": 0.045, "TermMonths": 48, "MonthlyPayment": 285.04, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000005": {"Id": "00000000-0000-4000-8000-000000000005", "Amount": 15000, "AnnualRate": 0.05, "TermMonths": 60, "MonthlyPayment": 283.07, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000006": {"Id": "00000000-0000-4000-8000-000000000006", "Amount": 17500, "AnnualRate": 0.055, "TermMonths": 12, "MonthlyPayment": 1502.14, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000007": {"Id": "00000000-0000-4000-8000-000000000007", "Amount": 20000, "AnnualRate": 0.06, "TermMonths": 24, "MonthlyPayment": 886.41, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000008": {"Id": "00000000-0000-4000-8000-000000000008", "Amount": 22500, "AnnualRate": 0.065, "TermMonths": 36, "MonthlyPayment": 689.6, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000009": {"Id": "00000000-0000-4000-8000-000000000009", "Amount": 25000, "AnnualRate": 0.03, "TermMonths": 48, "MonthlyPayment": 553.36, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000010": {"Id": "00000000-0000-4000-8000-000000000010", "Amount": 27500, "AnnualRate": 0.035, "TermMonths": 60, "MonthlyPayment": 500.27, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000011": {"Id": "00000000-0000-4000-8000-000000000011", "Amount": 30000, "AnnualRate": 0.04, "TermMonths": 12, "MonthlyPayment": 2554.5, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000012": {"Id": "00000000-0000-4000-8000-000000000012", "Amount": 32500, "AnnualRate": 0.045, "TermMonths": 24, "MonthlyPayment": 1418.55, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000013": {"Id": "00000000-0000-4000-8000-000000000013", "Amount": 35000, "AnnualRate": 0.05, "TermMonths": 36, "MonthlyPayment": 1048.98, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000014": {"Id": "00000000-0000-4000-8000-000000000014", "Amount": 37500, "AnnualRate": 0.055, "TermMonths": 48, "MonthlyPayment": 872.12, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000015": {"Id": "00000000-0000-4000-8000-000000000015", "Amount": 40000, "AnnualRate": 0.06, "TermMonths": 60, "MonthlyPayment": 773.31, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000016": {"Id": "00000000-0000-4000-8000-000000000016", "Amount": 42500, "AnnualRate": 0.065, "TermMonths": 12, "MonthlyPayment": 3667.6, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000017": {"Id": "00000000-0000-4000-8000-000000000017", "Amount": 45000, "AnnualRate": 0.03, "TermMonths": 24, "MonthlyPayment": 1934.15, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000018": {"Id": "00000000-0000-4000-8000-000000000018", "Amount": 47500, "AnnualRate": 0.035, "TermMonths": 36, "MonthlyPayment": 1391.85, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000019": {"Id": "00000000-0000-4000-8000-000000000019", "Amount": 50000, "AnnualRate": 0.04, "TermMonths": 48, "MonthlyPayment": 1128.95, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000020": {"Id": "00000000-0000-4000-8000-000000000020", "Amount": 52500, "AnnualRate": 0.045, "TermMonths": 60, "MonthlyPayment": 978.76, "Status": "Accepted"},
-    "00000000-0000-4000-8000-000000000021": {"Id": "00000000-0000-4000-8000-000000000021", "Amount": 55000, "AnnualRate": 0.05, "TermMonths": 12, "MonthlyPayment": 4708.41, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000022": {"Id": "00000000-0000-4000-8000-000000000022", "Amount": 57500, "AnnualRate": 0.055, "TermMonths": 24, "MonthlyPayment": 2535.5, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000023": {"Id": "00000000-0000-4000-8000-000000000023", "Amount": 60000, "AnnualRate": 0.06, "TermMonths": 36, "MonthlyPayment": 1825.32, "Status": "Open"},
-    "00000000-0000-4000-8000-000000000024": {"Id": "00000000-0000-4000-8000-000000000024", "Amount": 62500, "AnnualRate": 0.065, "TermMonths": 48, "MonthlyPayment": 1482.18, "Status": "Open"},
-}
-_acceptances: dict[str, str] = {
-    "00000000-0000-4000-8000-000000000005": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000010": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000015": "2026-11-30T15:00:00Z",
-    "00000000-0000-4000-8000-000000000020": "2026-11-30T15:00:00Z",
-}
+# The quotes the store holds when the server starts. They come from seed-quotes.json, so every lesson starts from the same data.
+SEED_FILE = Path(__file__).parent / "seed-quotes.json"
+_quotes: dict[str, dict] = {quote["Id"]: quote for quote in json.loads(SEED_FILE.read_text(encoding="utf-8"))}
 
 
 def all_quotes() -> list[dict]:
-    # Sorted by Id, so every request sees the same order. A page is only meaningful if the order is fixed.
-    return sorted(_quotes.values(), key=lambda quote: quote["Id"])
+    return list(_quotes.values())
 
 
 def find(quote_id: str) -> dict | None:
     return _quotes.get(quote_id)
+
+
+def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict:
+    quote = {
+        "Id": quote_id,
+        "Amount": amount,
+        "AnnualRate": annual_rate,
+        "TermMonths": term_months,
+        "MonthlyPayment": payment,
+        "Status": _quotes[quote_id]["Status"],
+    }
+    _quotes[quote_id] = quote
+    return quote
+
+
+def remove(quote_id: str) -> bool:
+    return _quotes.pop(quote_id, None) is not None
+
+
+def accept(quote_id: str) -> dict:
+    quote = {**_quotes[quote_id], "Status": "Accepted"}
+    _quotes[quote_id] = quote
+    return quote
 
 
 def add(amount, annual_rate, term_months, payment: float) -> dict:
@@ -1066,344 +1445,245 @@ def add(amount, annual_rate, term_months, payment: float) -> dict:
     }
     _quotes[quote_id] = quote
     return quote
-
-
-def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict | None:
-    existing = _quotes.get(quote_id)
-    if existing is None:
-        return None
-    updated = {**existing, "Amount": amount, "AnnualRate": annual_rate, "TermMonths": term_months, "MonthlyPayment": payment}
-    _quotes[quote_id] = updated
-    return updated
-
-
-def remove(quote_id: str) -> bool:
-    _acceptances.pop(quote_id, None)
-    return _quotes.pop(quote_id, None) is not None
-
-
-def accept(quote_id: str, accepted_at: str) -> None:
-    _quotes[quote_id] = {**_quotes[quote_id], "Status": "Accepted"}
-    _acceptances[quote_id] = accepted_at
-
-
-def accepted_at(quote_id: str) -> str | None:
-    return _acceptances.get(quote_id)
 ```
 
-### `flask/static/index.html`
+### `flask/ch15_reference_server/seed-quotes.json`
 
-```html
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Loan Calculator</title>
-  <style>
-    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 42rem; margin: 2.5rem auto; padding: 0 1.25rem; color: #1f2933; background: #f5f7fa; line-height: 1.5; }
-    h1 { font-size: 1.75rem; margin: 0 0 1rem; }
-    #status { background: #ffffff; border: 1px solid #d9e2ec; border-radius: 6px; padding: 1rem 1.25rem; }
-    form { display: flex; flex-direction: column; gap: 1rem; max-width: 22rem; margin: 1.5rem 0; }
-    label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; font-size: 0.95rem; }
-    input { box-sizing: border-box; width: 100%; padding: 0.55rem 0.7rem; font: inherit; font-weight: 400; color: #1f2933; background: #ffffff; border: 1px solid #bcccdc; border-radius: 4px; }
-    input:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
-    button { align-self: flex-start; padding: 0.6rem 1.1rem; font: inherit; font-weight: 600; color: #ffffff; background: #1f5fbf; border: 0; border-radius: 4px; cursor: pointer; }
-    button:hover { background: #184b99; }
-    ul { padding-left: 1.25rem; }
-    li { margin: 0.25rem 0; }
-  </style>
-</head>
-<body>
-  <h1>Loan Calculator</h1>
-  <p id="status">The page is loaded. Your script has not run yet.</p>
-  <script src="/static/main.js"></script>
-</body>
-</html>
-```
-
-### `mvc/Controllers/ApiControllerBase.cs`
-
-```csharp
-using LoanCalculator;
-using Microsoft.AspNetCore.Mvc;
-
-namespace LoanCalculator.Ch15.Mvc.Controllers;
-
-// The shared responses for every controller. Each error answer is a response base with Success set to false.
-public abstract class ApiControllerBase : ControllerBase
-{
-    protected IActionResult Rejected(int status, string? requestId, List<string> errors) =>
-        StatusCode(status, new ResponseBase { RequestId = requestId, Success = false, Errors = errors });
-
-    protected IActionResult RejectUnsupportedType() =>
-        Rejected(415, null, new List<string> { "The Content-Type must be application/json." });
-}
-```
-
-### `mvc/Controllers/CoreController.cs`
-
-```csharp
-using System.Globalization;
-using LoanCalculator;
-using Microsoft.AspNetCore.Mvc;
-
-namespace LoanCalculator.Ch15.Mvc.Controllers;
-
-// Ping, and the two Test endpoints. Both Test endpoints give the same answer.
-public sealed class CoreController : ApiControllerBase
-{
-    [HttpGet("ping")]
-    public ContentResult Ping()
-    {
-        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-        return Content($"{stamp} - Loan Calculator is online", "text/plain");
-    }
-
-    [HttpPost("test")]
-    public async Task<IActionResult> Test()
-    {
-        if (!Requests.IsJson(Request))
-        {
-            return RejectUnsupportedType();
-        }
-        var errors = new List<string>();
-        var body = await Requests.ReadBodyAsync(Request, errors);
-        if (body is null)
-        {
-            return Rejected(400, null, errors);
-        }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
-        if (errors.Count > 0)
-        {
-            return Rejected(400, requestId, errors);
-        }
-        return Answer(requestId);
-    }
-
-    [HttpGet("test/{requestId}")]
-    public IActionResult TestByUrl(string requestId) => Answer(requestId);
-
-    // The one answer both Test endpoints give: the same RequestId, back as a successful response.
-    private IActionResult Answer(string? requestId)
-    {
-        if (string.IsNullOrWhiteSpace(requestId))
-        {
-            return Rejected(400, null, new List<string> { "RequestId is required." });
-        }
-        return Ok(new ResponseBase { RequestId = requestId, Success = true });
-    }
-}
-```
-
-### `mvc/Controllers/QuotesController.cs`
-
-```csharp
-using System.Text.Json;
-using LoanCalculator;
-using Microsoft.AspNetCore.Mvc;
-
-namespace LoanCalculator.Ch15.Mvc.Controllers;
-
-// The loan quote endpoints. The quotes live in QuoteStore, so they last only as long as the server runs.
-public sealed class QuotesController : ApiControllerBase
-{
-    // The terms a create body carries. The record's constructor matches the property names in the body.
-    public sealed record CreateBody(string RequestId, decimal Amount, decimal AnnualRate, int TermMonths);
-
-    // Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
-    private static List<string> CheckTerms(JsonElement body)
-    {
-        var errors = new List<string>();
-        foreach (string name in new[] { "Amount", "AnnualRate", "TermMonths" })
-        {
-            if (!body.TryGetProperty(name, out var value))
-            {
-                errors.Add($"{name} is required.");
-            }
-            else if (value.ValueKind != JsonValueKind.Number)
-            {
-                errors.Add($"{name} must be a number.");
-            }
-            else if (name == "TermMonths" && !value.TryGetInt32(out _))
-            {
-                errors.Add("TermMonths must be a whole number.");
-            }
-        }
-        return errors;
-    }
-
-    // POST /loan-quotes creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
-    [HttpPost("loan-quotes")]
-    [ProducesResponseType(201)]
-    [ProducesResponseType(400)]
-    [ProducesResponseType(415)]
-    [ProducesResponseType(422)]
-    public async Task<IActionResult> CreateQuote()
-    {
-        if (!Requests.IsJson(Request))
-        {
-            return RejectUnsupportedType();
-        }
-        var errors = new List<string>();
-        var body = await Requests.ReadBodyAsync(Request, errors);
-        if (body is null)
-        {
-            return Rejected(400, null, errors);
-        }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
-        if (errors.Count > 0)
-        {
-            return Rejected(400, null, errors);
-        }
-        errors.AddRange(CheckTerms(body.Value));
-        if (errors.Count > 0)
-        {
-            return Rejected(400, requestId, errors);
-        }
-        CreateBody loan = body.Value.Deserialize<CreateBody>()!;
-        errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
-        if (errors.Count > 0)
-        {
-            return Rejected(422, requestId, errors);
-        }
-        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
-        Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
-        Response.Headers["Location"] = $"/loan-quotes/{quote.Id}";
-        return StatusCode(201, Answer(requestId, quote));
-    }
-
-    // GET /loan-quotes/{id} answers with the quote and its TotalPaid, or 404 when no quote has that Id.
-    [HttpGet("loan-quotes/{id}")]
-    [ProducesResponseType(200)]
-    [ProducesResponseType(404)]
-    public IActionResult GetQuote(string id)
-    {
-        Quote? quote = QuoteStore.Find(id);
-        if (quote is null)
-        {
-            return Rejected(404, null, new List<string> { "No quote has that Id." });
-        }
-        return Ok(Answer(null, quote));
-    }
-
-    // The answer for a quote: the response base first, then the quote's own fields.
-    private static object Answer(string? requestId, Quote quote)
-    {
-        decimal totalPaid = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
-        return new
-        {
-            RequestId = requestId,
-            Success = true,
-            Errors = new List<string>(),
-            quote.Id,
-            quote.Amount,
-            quote.AnnualRate,
-            quote.TermMonths,
-            quote.MonthlyPayment,
-            quote.Status,
-            TotalPaid = totalPaid,
-        };
-    }
-}
-```
-
-### `mvc/ExamplesFilter.cs`
-
-```csharp
-using System.Text.Json.Nodes;
-using Microsoft.OpenApi;
-using Swashbuckle.AspNetCore.SwaggerGen;
-
-namespace LoanCalculator.Ch15.Mvc;
-
-// Adds an example to the read-one route's 200 response, and a request body with an example to the create route.
-public sealed class ExamplesFilter : IOperationFilter
-{
-    public void Apply(OpenApiOperation operation, OperationFilterContext context)
-    {
-        if (context.ApiDescription.HttpMethod == "POST" && context.ApiDescription.RelativePath == "loan-quotes")
-        {
-            AddCreateBody(operation);
-            return;
-        }
-        if (context.ApiDescription.HttpMethod != "GET" || context.ApiDescription.RelativePath != "loan-quotes/{id}")
-        {
-            return;
-        }
-        if (operation.Responses is null || !operation.Responses.TryGetValue("200", out var answer) || answer.Content is null)
-        {
-            return;
-        }
-        // The example can be set only on the concrete media type class, not on the interface it is read through.
-        if (!answer.Content.TryGetValue("application/json", out var media) || media is not OpenApiMediaType concrete)
-        {
-            return;
-        }
-        concrete.Example = new JsonObject
-        {
-            ["Id"] = "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-            ["Amount"] = 10000,
-            ["AnnualRate"] = 0.06,
-            ["TermMonths"] = 12,
-            ["MonthlyPayment"] = 860.66,
-            ["TotalPaid"] = 10327.92,
-            ["Status"] = "Open",
-        };
-    }
-
-    // The create route reads its body by hand, so the page needs this to show a body to send.
-    private static void AddCreateBody(OpenApiOperation operation)
-    {
-        // Content starts out null, so the dictionary is created with the body.
-        var body = new OpenApiRequestBody
-        {
-            Required = true,
-            Content = new Dictionary<string, IOpenApiMediaType>
-            {
-                ["application/json"] = new OpenApiMediaType
-                {
-                    Example = new JsonObject
-                    {
-                        ["RequestId"] = "lesson-1",
-                        ["Amount"] = 10000,
-                        ["AnnualRate"] = 0.06,
-                        ["TermMonths"] = 12,
-                    },
-                },
-            },
-        };
-        operation.RequestBody = body;
-    }
-}
+```json
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
 ```
 
 ### `mvc/Program.cs`
 
 ```csharp
-using LoanCalculator;
-using LoanCalculator.Ch15.Mvc;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.OpenApi;
 
-// The MVC host with its description. A real server sets PORT and HOST. Without them, it listens on http://localhost:5000, the address the lessons use.
+// The reference server for the loan calculator on ASP.NET Core MVC, with controllers.
+// Start it with `dotnet run` from the project folder. It listens on http://127.0.0.1:5000 unless PORT or HOST is set.
 var builder = WebApplication.CreateBuilder(args);
+// PORT and HOST come from the environment on a real server. Without them, the host uses 127.0.0.1 and port 5000.
+string host = Environment.GetEnvironmentVariable("HOST") ?? "127.0.0.1";
 string port = Environment.GetEnvironmentVariable("PORT") ?? "5000";
-string host = Environment.GetEnvironmentVariable("HOST") ?? "localhost";
 builder.WebHost.UseUrls($"http://{host}:{port}");
-
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(options =>
-{
-    options.SwaggerDoc("openapi", new OpenApiInfo { Title = "Loan Calculator", Version = "1.0", Description = "Quotes for loans. Each quote has an Id, and you use that Id in its address." });
-    options.OperationFilter<ExamplesFilter>();
-    // This step covers the read-one and create routes. The other routes join the page in a later lesson.
-    options.DocInclusionPredicate((name, api) => (api.HttpMethod == "GET" && api.RelativePath == "loan-quotes/{id}") || (api.HttpMethod == "POST" && api.RelativePath == "loan-quotes"));
-});
 
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
     // Send property names exactly as they are written in C#.
     options.JsonSerializerOptions.PropertyNamingPolicy = null;
+});
+
+// Swagger writes the description from the routes and the ProducesResponseType attributes on them.
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("openapi", new OpenApiInfo
+    {
+        Title = "Loan Calculator",
+        Version = "1.0",
+        Description = "Quotes for loans. Each quote has an Id, and you use that Id in its address.",
+    });
 });
 
 var app = builder.Build();
@@ -1412,13 +1692,15 @@ var app = builder.Build();
 string staticFolder = Path.Combine(app.Environment.ContentRootPath, "static");
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(staticFolder), RequestPath = "/static" });
 app.MapGet("/", () => Results.File(Path.Combine(staticFolder, "index.html"), "text/html"));
+app.MapControllers();
+// Serve the description as JSON at /openapi.json.
 app.UseSwagger(options => options.RouteTemplate = "{documentName}.json");
+// Swagger UI reads the description and shows it at /docs.
 app.UseSwaggerUI(options =>
 {
-    options.SwaggerEndpoint("/openapi.json", "Loan Quote API");
+    options.SwaggerEndpoint("/openapi.json", "Loan Calculator");
     options.RoutePrefix = "docs";
 });
-app.MapControllers();
 app.Run();
 ```
 
@@ -1426,6 +1708,8 @@ app.Run();
 
 ```csharp
 using System.Collections.Concurrent;
+using System.IO;
+using System.Text.Json;
 
 namespace LoanCalculator.Ch15.Mvc;
 
@@ -1438,47 +1722,39 @@ public static class QuoteStore
 {
     // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
     public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-    // Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-    private static readonly ConcurrentDictionary<string, Quote> quotes = new(new[]
-    {
-        new KeyValuePair<string, Quote>("7c9e6679-7425-40de-944b-e07fc1f90ae7", new Quote("7c9e6679-7425-40de-944b-e07fc1f90ae7", 10000m, 0.06m, 12, 860.66m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000001", new Quote("00000000-0000-4000-8000-000000000001", 5000m, 0.03m, 12, 423.47m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000002", new Quote("00000000-0000-4000-8000-000000000002", 7500m, 0.035m, 24, 324.02m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000003", new Quote("00000000-0000-4000-8000-000000000003", 10000m, 0.04m, 36, 295.24m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000004", new Quote("00000000-0000-4000-8000-000000000004", 12500m, 0.045m, 48, 285.04m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000005", new Quote("00000000-0000-4000-8000-000000000005", 15000m, 0.05m, 60, 283.07m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000006", new Quote("00000000-0000-4000-8000-000000000006", 17500m, 0.055m, 12, 1502.14m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000007", new Quote("00000000-0000-4000-8000-000000000007", 20000m, 0.06m, 24, 886.41m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000008", new Quote("00000000-0000-4000-8000-000000000008", 22500m, 0.065m, 36, 689.6m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000009", new Quote("00000000-0000-4000-8000-000000000009", 25000m, 0.03m, 48, 553.36m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000010", new Quote("00000000-0000-4000-8000-000000000010", 27500m, 0.035m, 60, 500.27m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000011", new Quote("00000000-0000-4000-8000-000000000011", 30000m, 0.04m, 12, 2554.5m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000012", new Quote("00000000-0000-4000-8000-000000000012", 32500m, 0.045m, 24, 1418.55m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000013", new Quote("00000000-0000-4000-8000-000000000013", 35000m, 0.05m, 36, 1048.98m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000014", new Quote("00000000-0000-4000-8000-000000000014", 37500m, 0.055m, 48, 872.12m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000015", new Quote("00000000-0000-4000-8000-000000000015", 40000m, 0.06m, 60, 773.31m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000016", new Quote("00000000-0000-4000-8000-000000000016", 42500m, 0.065m, 12, 3667.6m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000017", new Quote("00000000-0000-4000-8000-000000000017", 45000m, 0.03m, 24, 1934.15m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000018", new Quote("00000000-0000-4000-8000-000000000018", 47500m, 0.035m, 36, 1391.85m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000019", new Quote("00000000-0000-4000-8000-000000000019", 50000m, 0.04m, 48, 1128.95m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000020", new Quote("00000000-0000-4000-8000-000000000020", 52500m, 0.045m, 60, 978.76m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000021", new Quote("00000000-0000-4000-8000-000000000021", 55000m, 0.05m, 12, 4708.41m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000022", new Quote("00000000-0000-4000-8000-000000000022", 57500m, 0.055m, 24, 2535.5m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000023", new Quote("00000000-0000-4000-8000-000000000023", 60000m, 0.06m, 36, 1825.32m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000024", new Quote("00000000-0000-4000-8000-000000000024", 62500m, 0.065m, 48, 1482.18m, "Open")),
-    });
-    private static readonly ConcurrentDictionary<string, string> acceptances = new(new[]
-    {
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000005", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000010", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000015", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000020", "2026-11-30T15:00:00Z"),
-    });
+    private static readonly ConcurrentDictionary<string, Quote> quotes = new(
+        LoadSeed().Select(quote => new KeyValuePair<string, Quote>(quote.Id, quote)));
 
-    // Sorted by Id, so every request sees the same order. A dictionary doesn't keep an order of its own.
-    public static IReadOnlyList<Quote> All() => quotes.Values.OrderBy(quote => quote.Id, StringComparer.Ordinal).ToList();
+    // The quotes the store holds when the program starts. They come from seed-quotes.json, which is copied next to the program.
+    private static List<Quote> LoadSeed()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "seed-quotes.json");
+        return JsonSerializer.Deserialize<List<Quote>>(File.ReadAllText(path))!;
+    }
+    // The time each accepted quote was accepted, in UTC, keyed by quote Id. The acceptance read answers with it.
+    public static readonly ConcurrentDictionary<string, string> AcceptedAt = new();
 
-    public static Quote? Find(string quoteId) => quotes.TryGetValue(quoteId, out var quote) ? quote : null;
+    public static IReadOnlyList<Quote> All() => quotes.Values.ToList();
+
+    public static Quote? Find(string id) => quotes.TryGetValue(id, out var quote) ? quote : null;
+
+    public static Quote Replace(string id, decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var existing = quotes[id];
+        var quote = new Quote(id, amount, annualRate, termMonths, payment, existing.Status);
+        quotes[id] = quote;
+        return quote;
+    }
+
+    public static bool Remove(string id) => quotes.TryRemove(id, out _);
+
+    public static Quote Accept(string id)
+    {
+        var accepted = quotes[id] with { Status = "Accepted" };
+        quotes[id] = accepted;
+        AcceptedAt[id] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        return accepted;
+    }
 
     public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
     {
@@ -1486,34 +1762,6 @@ public static class QuoteStore
         quotes[quote.Id] = quote;
         return quote;
     }
-
-    public static Quote? Replace(string quoteId, decimal amount, decimal annualRate, int termMonths, decimal payment)
-    {
-        if (!quotes.TryGetValue(quoteId, out var existing))
-        {
-            return null;
-        }
-        var updated = existing with { Amount = amount, AnnualRate = annualRate, TermMonths = termMonths, MonthlyPayment = payment };
-        quotes[quoteId] = updated;
-        return updated;
-    }
-
-    public static bool Remove(string quoteId)
-    {
-        acceptances.TryRemove(quoteId, out _);
-        return quotes.TryRemove(quoteId, out _);
-    }
-
-    public static void Accept(string quoteId, string acceptedAt)
-    {
-        if (quotes.TryGetValue(quoteId, out var quote))
-        {
-            quotes[quoteId] = quote with { Status = "Accepted" };
-        }
-        acceptances[quoteId] = acceptedAt;
-    }
-
-    public static string? AcceptedAt(string quoteId) => acceptances.TryGetValue(quoteId, out var stamp) ? stamp : null;
 }
 ```
 
@@ -1555,7 +1803,23 @@ public static class Requests
         }
     }
 
-    // RequestId must be a string that isn't empty or only spaces.
+    // RequestId is optional in a body. When the body has one, it must be a string that isn't empty or only spaces.
+    // Returns null when there is none, or when it fails, and adds the message in the second case.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
+
+    // The Test endpoints require RequestId: it must be a string that isn't empty or only spaces.
     public static string? ReadRequestId(JsonElement body, List<string> errors)
     {
         if (body.TryGetProperty("RequestId", out var element)
@@ -1570,117 +1834,456 @@ public static class Requests
 }
 ```
 
-### `mvc/static/index.html`
+### `mvc/seed-quotes.json`
 
-```html
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Loan Calculator</title>
-  <style>
-    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 42rem; margin: 2.5rem auto; padding: 0 1.25rem; color: #1f2933; background: #f5f7fa; line-height: 1.5; }
-    h1 { font-size: 1.75rem; margin: 0 0 1rem; }
-    #status { background: #ffffff; border: 1px solid #d9e2ec; border-radius: 6px; padding: 1rem 1.25rem; }
-    form { display: flex; flex-direction: column; gap: 1rem; max-width: 22rem; margin: 1.5rem 0; }
-    label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; font-size: 0.95rem; }
-    input { box-sizing: border-box; width: 100%; padding: 0.55rem 0.7rem; font: inherit; font-weight: 400; color: #1f2933; background: #ffffff; border: 1px solid #bcccdc; border-radius: 4px; }
-    input:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
-    button { align-self: flex-start; padding: 0.6rem 1.1rem; font: inherit; font-weight: 600; color: #ffffff; background: #1f5fbf; border: 0; border-radius: 4px; cursor: pointer; }
-    button:hover { background: #184b99; }
-    ul { padding-left: 1.25rem; }
-    li { margin: 0.25rem 0; }
-  </style>
-</head>
-<body>
-  <h1>Loan Calculator</h1>
-  <p id="status">The page is loaded. Your script has not run yet.</p>
-  <script src="/static/main.js"></script>
-</body>
-</html>
+```json
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
 ```
 
-### `minimal/Answers.cs`
+### `mvc/Controllers/ApiControllerBase.cs`
 
 ```csharp
 using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
 
-namespace LoanCalculator.Ch15.Minimal;
+namespace LoanCalculator.Ch15.Mvc.Controllers;
 
-// The answers every route shares. Each error answer is a response base with Success set to false.
-public static class Answers
+// The shared answers for every controller. Each error answer is a response base with Success set to false.
+public abstract class ApiControllerBase : ControllerBase
 {
-    public static IResult Rejected(int status, string? requestId, List<string> errors) =>
-        Results.Json(new ResponseBase { RequestId = requestId, Success = false, Errors = errors }, statusCode: status);
+    protected IActionResult Rejected(int status, string? requestId, List<string> errors) =>
+        StatusCode(status, new ResponseBase { RequestId = requestId, Success = false, Errors = errors });
 
-    public static IResult UnsupportedType() =>
+    protected IActionResult RejectUnsupportedType() =>
         Rejected(415, null, new List<string> { "The Content-Type must be application/json." });
+}
+```
 
-    // The answer for a quote: the response base first, then the quote's own fields, with TotalPaid.
-    public static object ForQuote(string? requestId, Quote quote)
+### `mvc/Controllers/CoreController.cs`
+
+```csharp
+using System.Globalization;
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
+
+namespace LoanCalculator.Ch15.Mvc.Controllers;
+
+// Ping, and the two Test routes. Both Test routes give the same answer.
+public sealed class CoreController : ApiControllerBase
+{
+
+    [HttpGet("ping")]
+    [ProducesResponseType(200)]
+    public ContentResult Ping()
     {
-        decimal totalPaid = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
-        return new
-        {
-            RequestId = requestId,
-            Success = true,
-            Errors = new List<string>(),
-            quote.Id,
-            quote.Amount,
-            quote.AnnualRate,
-            quote.TermMonths,
-            quote.MonthlyPayment,
-            quote.Status,
-            TotalPaid = totalPaid,
-        };
+        string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        return Content($"{stamp} - Loan Calculator is online", "text/plain");
     }
 
+    [HttpPost("test")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(415)]
+    public async Task<IActionResult> Test()
+    {
+        if (!Requests.IsJson(Request))
+        {
+            return RejectUnsupportedType();
+        }
+        var errors = new List<string>();
+        var body = await Requests.ReadBodyAsync(Request, errors);
+        if (body is null)
+        {
+            return Rejected(400, null, errors);
+        }
+        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        return Answer(requestId);
+    }
+
+    [HttpGet("test/{requestId}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    public IActionResult TestByUrl(string requestId) => Answer(requestId);
+
     // The one answer both Test routes give: the same RequestId, back as a successful response.
-    public static IResult Echo(string? requestId)
+    private IActionResult Answer(string? requestId)
     {
         if (string.IsNullOrWhiteSpace(requestId))
         {
             return Rejected(400, null, new List<string> { "RequestId is required." });
         }
-        return Results.Json(new ResponseBase { RequestId = requestId, Success = true });
+        return Ok(new ResponseBase { RequestId = requestId, Success = true });
     }
 }
 ```
 
-### `minimal/CreateBody.cs`
+### `mvc/Controllers/QuotesController.cs`
 
 ```csharp
-namespace LoanCalculator.Ch15.Minimal;
+using System.Text.Json;
+using LoanCalculator;
+using Microsoft.AspNetCore.Mvc;
 
-// The terms and the RequestId a create body carries. The constructor's parameter names match the names in the JSON.
-public sealed record CreateBody(string RequestId, decimal Amount, decimal AnnualRate, int TermMonths);
+namespace LoanCalculator.Ch15.Mvc.Controllers;
+
+// The loan quote routes. The quotes live in the store, so they last only as long as the server runs.
+public sealed class QuotesController : ApiControllerBase
+{
+    // The answer every quote route sends: the RequestId when there is one, then Success and Errors, then the quote's fields.
+    private static Dictionary<string, object?> Answer(string? requestId, Quote quote)
+    {
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
+        {
+            answer["RequestId"] = requestId;
+        }
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Id"] = quote.Id;
+        answer["Amount"] = quote.Amount;
+        answer["AnnualRate"] = quote.AnnualRate;
+        answer["TermMonths"] = quote.TermMonths;
+        answer["MonthlyPayment"] = quote.MonthlyPayment;
+        answer["Status"] = quote.Status;
+        // TotalPaid is the monthly payment times the number of months, rounded to the cent.
+        answer["TotalPaid"] = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
+        return answer;
+    }
+
+    [HttpGet("loan-quotes/{id}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(404)]
+    public IActionResult GetQuote(string id)
+    {
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        Quote? quote = QuoteStore.Find(id);
+        if (quote is null)
+        {
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
+        }
+        return StatusCode(200, Answer(requestId, quote));
+    }
+
+    // Checks that each term is present and is a number. A missing term, or one of the wrong type, adds its message.
+    private static List<string> CheckTerms(JsonElement body)
+    {
+        var errors = new List<string>();
+        foreach (string name in new[] { "Amount", "AnnualRate", "TermMonths" })
+        {
+            if (!body.TryGetProperty(name, out var value))
+            {
+                errors.Add($"{name} is required.");
+                continue;
+            }
+            if (value.ValueKind != JsonValueKind.Number)
+            {
+                errors.Add($"{name} must be a number.");
+            }
+            else if (name == "TermMonths" && !value.TryGetInt32(out _))
+            {
+                errors.Add("TermMonths must be a whole number.");
+            }
+        }
+        return errors;
+    }
+
+    // Reads the body and the optional RequestId. Returns the error answer itself when something is wrong.
+    private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
+    {
+        if (!Requests.IsJson(Request))
+        {
+            return (null, null, RejectUnsupportedType());
+        }
+        var errors = new List<string>();
+        var body = await Requests.ReadBodyAsync(Request, errors);
+        if (body is null)
+        {
+            return (null, null, Rejected(400, null, errors));
+        }
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
+        if (errors.Count > 0)
+        {
+            return (null, null, Rejected(400, null, errors));
+        }
+        return (body, requestId, null);
+    }
+
+    [HttpPost("loan-quotes")]
+    [ProducesResponseType(201)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(415)]
+    public async Task<IActionResult> CreateQuote()
+    {
+        var (body, requestId, error) = await ReadRequest();
+        if (error is not null)
+        {
+            return error;
+        }
+        // Check that each term is present and is a number. Then check the rules, but only when the shapes are right.
+        var errors = CheckTerms(body!.Value);
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        JsonElement terms = body.Value;
+        decimal amount = terms.GetProperty("Amount").GetDecimal();
+        decimal annualRate = terms.GetProperty("AnnualRate").GetDecimal();
+        int termMonths = terms.GetProperty("TermMonths").GetInt32();
+        errors = Validation.ValidateTerms(amount, annualRate, termMonths);
+        if (errors.Count > 0)
+        {
+            return Rejected(400, requestId, errors);
+        }
+        decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+        Quote quote = QuoteStore.Add(amount, annualRate, termMonths, payment);
+        Response.Headers.Location = $"/loan-quotes/{quote.Id}";
+        return StatusCode(201, Answer(requestId, quote));
+    }
+}
 ```
 
 ### `minimal/Program.cs`
 
 ```csharp
+using Microsoft.Extensions.FileProviders;
 using System.Globalization;
-using System.Text.Json;
+using Microsoft.OpenApi;
 using LoanCalculator;
 using LoanCalculator.Ch15.Minimal;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.OpenApi;
 
-// The Minimal API host. A real server sets PORT and HOST. Without them, it listens on http://localhost:5000, the address the lessons use.
+// The Minimal API host, with its description. It listens on http://127.0.0.1:5000 unless PORT or HOST is set.
 var builder = WebApplication.CreateBuilder(args);
+// PORT and HOST come from the environment on a real server. Without them, the host uses 127.0.0.1 and port 5000.
+string host = Environment.GetEnvironmentVariable("HOST") ?? "127.0.0.1";
 string port = Environment.GetEnvironmentVariable("PORT") ?? "5000";
-string host = Environment.GetEnvironmentVariable("HOST") ?? "localhost";
 builder.WebHost.UseUrls($"http://{host}:{port}");
 
-// Send property names exactly as they are written in C#, the same as the MVC host does.
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
 
-// The description names the API. Swashbuckle builds it from the routes the app maps, and the routes marked
-// ExcludeFromDescription stay off the page.
+// Swashbuckle reads each route's metadata to build the description and the Swagger page.
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
-    options.SwaggerDoc("openapi", new OpenApiInfo { Title = "Loan Calculator", Version = "1.0", Description = "Quotes for loans. Each quote has an Id, and you use that Id in its address." });
+    options.SwaggerDoc("openapi", new OpenApiInfo
+    {
+        Title = "Loan Calculator",
+        Version = "1.0",
+        Description = "Quotes for loans. Each quote has an Id, and you use that Id in its address.",
+    });
 });
 
 var app = builder.Build();
@@ -1690,19 +2293,13 @@ string staticFolder = Path.Combine(app.Environment.ContentRootPath, "static");
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(staticFolder), RequestPath = "/static" });
 app.MapGet("/", () => Results.File(Path.Combine(staticFolder, "index.html"), "text/html"));
 
-app.UseSwagger(options => options.RouteTemplate = "{documentName}.json");
-app.UseSwaggerUI(options =>
-{
-    options.SwaggerEndpoint("/openapi.json", "Loan Quote API");
-    options.RoutePrefix = "docs";
-});
-
-
 app.MapGet("/ping", () =>
 {
     string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
     return Results.Text($"{stamp} - Loan Calculator is online", "text/plain");
-}).ExcludeFromDescription();
+})
+    .WithSummary("Check that the calculator is online")
+    .Produces(200);
 
 app.MapPost("/test", async (HttpRequest request) =>
 {
@@ -1722,22 +2319,40 @@ app.MapPost("/test", async (HttpRequest request) =>
         return Answers.Rejected(400, requestId, errors);
     }
     return Answers.Echo(requestId);
-}).ExcludeFromDescription();
+})
+    .WithSummary("Send a RequestId in a JSON body and get it back")
+    .Produces(200)
+    .Produces(400)
+    .Produces(415);
 
-app.MapGet("/test/{requestId}", (string requestId) => Answers.Echo(requestId)).ExcludeFromDescription();
+app.MapGet("/test/{requestId}", (string requestId) => Answers.Echo(requestId))
+    .WithSummary("Send a RequestId in the address and get it back")
+    .Produces(200)
+    .Produces(400);
 
-// GET /loan-quotes/{id} answers with the quote and its TotalPaid, or 404 when no quote has that Id.
-app.MapGet("/loan-quotes/{id}", (string id) =>
+app.MapGet("/loan-quotes/{id}", (string id, HttpRequest request) =>
 {
+    string? requestId = null;
+    if (request.Query.TryGetValue("RequestId", out var values))
+    {
+        requestId = values.ToString();
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return Answers.Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+        }
+    }
     Quote? quote = QuoteStore.Find(id);
     if (quote is null)
     {
-        return Answers.Rejected(404, null, new List<string> { "No quote has that Id." });
+        return Answers.Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
     }
-    return Results.Json(Answers.ForQuote(null, quote));
-});
+    return Results.Ok(Answers.QuoteBody(requestId, quote));
+})
+    .WithSummary("Read one loan quote by its Id")
+    .Produces(200)
+    .Produces(400)
+    .Produces(404);
 
-// POST /loan-quotes creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
 app.MapPost("/loan-quotes", async (HttpRequest request) =>
 {
     if (!Requests.IsJson(request))
@@ -1750,122 +2365,123 @@ app.MapPost("/loan-quotes", async (HttpRequest request) =>
     {
         return Answers.Rejected(400, null, errors);
     }
-    string? requestId = Requests.ReadRequestId(body.Value, errors);
+    string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
     if (errors.Count > 0)
     {
         return Answers.Rejected(400, null, errors);
     }
-    errors.AddRange(Requests.CheckTerms(body.Value));
+    errors = Checks.CheckTerms(body.Value);
     if (errors.Count > 0)
     {
         return Answers.Rejected(400, requestId, errors);
     }
-    CreateBody loan = body.Value.Deserialize<CreateBody>()!;
-    errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
+    System.Text.Json.JsonElement terms = body.Value;
+    decimal amount = terms.GetProperty("Amount").GetDecimal();
+    decimal annualRate = terms.GetProperty("AnnualRate").GetDecimal();
+    int termMonths = terms.GetProperty("TermMonths").GetInt32();
+    errors = Validation.ValidateTerms(amount, annualRate, termMonths);
     if (errors.Count > 0)
     {
-        return Answers.Rejected(422, requestId, errors);
+        return Answers.Rejected(400, requestId, errors);
     }
-    decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
-    Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
-    return Results.Created($"/loan-quotes/{quote.Id}", Answers.ForQuote(requestId, quote));
-});
+    decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+    Quote quote = QuoteStore.Add(amount, annualRate, termMonths, payment);
+    return Results.Created($"/loan-quotes/{quote.Id}", Answers.QuoteBody(requestId, quote));
+})
+    .WithSummary("Create a loan quote from its terms")
+    .Produces(201)
+    .Produces(400)
+    .Produces(415);
 
+app.UseSwagger(options => options.RouteTemplate = "{documentName}.json");
+app.UseSwaggerUI(options =>
+{
+    options.SwaggerEndpoint("/openapi.json", "Loan Calculator");
+    options.RoutePrefix = "docs";
+});
 app.Run();
 ```
 
-### `minimal/QuoteStore.cs`
+### `minimal/Answers.cs`
 
 ```csharp
-using System.Collections.Concurrent;
+using LoanCalculator;
 
 namespace LoanCalculator.Ch15.Minimal;
 
-// One stored loan quote. The record can't be changed in place, so a change makes a new copy of it.
-public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
-
-// The in-memory store for loan quotes. It lives as long as the server process does.
-// Each operation is safe on its own, but two operations that depend on each other can still interleave.
-public static class QuoteStore
+// The answers every route shares. Each error is built here, so its shape never changes.
+public static class Answers
 {
-    // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
-    public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-    // Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-    private static readonly ConcurrentDictionary<string, Quote> quotes = new(new[]
-    {
-        new KeyValuePair<string, Quote>("7c9e6679-7425-40de-944b-e07fc1f90ae7", new Quote("7c9e6679-7425-40de-944b-e07fc1f90ae7", 10000m, 0.06m, 12, 860.66m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000001", new Quote("00000000-0000-4000-8000-000000000001", 5000m, 0.03m, 12, 423.47m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000002", new Quote("00000000-0000-4000-8000-000000000002", 7500m, 0.035m, 24, 324.02m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000003", new Quote("00000000-0000-4000-8000-000000000003", 10000m, 0.04m, 36, 295.24m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000004", new Quote("00000000-0000-4000-8000-000000000004", 12500m, 0.045m, 48, 285.04m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000005", new Quote("00000000-0000-4000-8000-000000000005", 15000m, 0.05m, 60, 283.07m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000006", new Quote("00000000-0000-4000-8000-000000000006", 17500m, 0.055m, 12, 1502.14m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000007", new Quote("00000000-0000-4000-8000-000000000007", 20000m, 0.06m, 24, 886.41m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000008", new Quote("00000000-0000-4000-8000-000000000008", 22500m, 0.065m, 36, 689.6m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000009", new Quote("00000000-0000-4000-8000-000000000009", 25000m, 0.03m, 48, 553.36m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000010", new Quote("00000000-0000-4000-8000-000000000010", 27500m, 0.035m, 60, 500.27m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000011", new Quote("00000000-0000-4000-8000-000000000011", 30000m, 0.04m, 12, 2554.5m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000012", new Quote("00000000-0000-4000-8000-000000000012", 32500m, 0.045m, 24, 1418.55m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000013", new Quote("00000000-0000-4000-8000-000000000013", 35000m, 0.05m, 36, 1048.98m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000014", new Quote("00000000-0000-4000-8000-000000000014", 37500m, 0.055m, 48, 872.12m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000015", new Quote("00000000-0000-4000-8000-000000000015", 40000m, 0.06m, 60, 773.31m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000016", new Quote("00000000-0000-4000-8000-000000000016", 42500m, 0.065m, 12, 3667.6m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000017", new Quote("00000000-0000-4000-8000-000000000017", 45000m, 0.03m, 24, 1934.15m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000018", new Quote("00000000-0000-4000-8000-000000000018", 47500m, 0.035m, 36, 1391.85m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000019", new Quote("00000000-0000-4000-8000-000000000019", 50000m, 0.04m, 48, 1128.95m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000020", new Quote("00000000-0000-4000-8000-000000000020", 52500m, 0.045m, 60, 978.76m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000021", new Quote("00000000-0000-4000-8000-000000000021", 55000m, 0.05m, 12, 4708.41m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000022", new Quote("00000000-0000-4000-8000-000000000022", 57500m, 0.055m, 24, 2535.5m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000023", new Quote("00000000-0000-4000-8000-000000000023", 60000m, 0.06m, 36, 1825.32m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000024", new Quote("00000000-0000-4000-8000-000000000024", 62500m, 0.065m, 48, 1482.18m, "Open")),
-    });
-    private static readonly ConcurrentDictionary<string, string> acceptances = new(new[]
-    {
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000005", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000010", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000015", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000020", "2026-11-30T15:00:00Z"),
-    });
+    public static IResult Rejected(int status, string? requestId, List<string> errors) =>
+        Results.Json(new ResponseBase { RequestId = requestId, Success = false, Errors = errors }, statusCode: status);
 
-    // Sorted by Id, so every request sees the same order. A dictionary doesn't keep an order of its own.
-    public static IReadOnlyList<Quote> All() => quotes.Values.OrderBy(quote => quote.Id, StringComparer.Ordinal).ToList();
+    public static IResult UnsupportedType() =>
+        Rejected(415, null, new List<string> { "The Content-Type must be application/json." });
 
-    public static Quote? Find(string quoteId) => quotes.TryGetValue(quoteId, out var quote) ? quote : null;
-
-    public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
+    // The one answer both Test routes give: the same RequestId, back as a successful response.
+    public static IResult Echo(string? requestId)
     {
-        var quote = new Quote(Guid.NewGuid().ToString(), amount, annualRate, termMonths, payment, "Open");
-        quotes[quote.Id] = quote;
-        return quote;
-    }
-
-    public static Quote? Replace(string quoteId, decimal amount, decimal annualRate, int termMonths, decimal payment)
-    {
-        if (!quotes.TryGetValue(quoteId, out var existing))
+        if (string.IsNullOrWhiteSpace(requestId))
         {
-            return null;
+            return Rejected(400, null, new List<string> { "RequestId is required." });
         }
-        var updated = existing with { Amount = amount, AnnualRate = annualRate, TermMonths = termMonths, MonthlyPayment = payment };
-        quotes[quoteId] = updated;
-        return updated;
+        return Results.Ok(new ResponseBase { RequestId = requestId, Success = true });
     }
 
-    public static bool Remove(string quoteId)
+    // The fields of a quote, with the RequestId first when there is one. Every quote route uses this shape.
+    public static Dictionary<string, object?> QuoteBody(string? requestId, Quote quote)
     {
-        acceptances.TryRemove(quoteId, out _);
-        return quotes.TryRemove(quoteId, out _);
-    }
-
-    public static void Accept(string quoteId, string acceptedAt)
-    {
-        if (quotes.TryGetValue(quoteId, out var quote))
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
         {
-            quotes[quoteId] = quote with { Status = "Accepted" };
+            answer["RequestId"] = requestId;
         }
-        acceptances[quoteId] = acceptedAt;
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Id"] = quote.Id;
+        answer["Amount"] = quote.Amount;
+        answer["AnnualRate"] = quote.AnnualRate;
+        answer["TermMonths"] = quote.TermMonths;
+        answer["MonthlyPayment"] = quote.MonthlyPayment;
+        answer["Status"] = quote.Status;
+        // TotalPaid is the monthly payment times the number of months, rounded to the cent.
+        answer["TotalPaid"] = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
+        return answer;
     }
+}
+```
 
-    public static string? AcceptedAt(string quoteId) => acceptances.TryGetValue(quoteId, out var stamp) ? stamp : null;
+### `minimal/Checks.cs`
+
+```csharp
+using System.Text.Json;
+
+namespace LoanCalculator.Ch15.Minimal;
+
+// Checks that the body's terms are present and are numbers. A missing term, or one of the wrong type, adds its message.
+public static class Checks
+{
+    public static List<string> CheckTerms(JsonElement body)
+    {
+        var errors = new List<string>();
+        foreach (string name in new[] { "Amount", "AnnualRate", "TermMonths" })
+        {
+            if (!body.TryGetProperty(name, out var value))
+            {
+                errors.Add($"{name} is required.");
+                continue;
+            }
+            if (value.ValueKind != JsonValueKind.Number)
+            {
+                errors.Add($"{name} must be a number.");
+            }
+            else if (name == "TermMonths" && !value.TryGetInt32(out _))
+            {
+                errors.Add("TermMonths must be a whole number.");
+            }
+        }
+        return errors;
+    }
 }
 ```
 
@@ -1881,28 +2497,6 @@ namespace LoanCalculator.Ch15.Minimal;
 // so one response reports every problem.
 public static class Requests
 {
-    // Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
-    public static List<string> CheckTerms(JsonElement body)
-    {
-        var errors = new List<string>();
-        foreach (string name in new[] { "Amount", "AnnualRate", "TermMonths" })
-        {
-            if (!body.TryGetProperty(name, out var value))
-            {
-                errors.Add($"{name} is required.");
-            }
-            else if (value.ValueKind != JsonValueKind.Number)
-            {
-                errors.Add($"{name} must be a number.");
-            }
-            else if (name == "TermMonths" && !value.TryGetInt32(out _))
-            {
-                errors.Add("TermMonths must be a whole number.");
-            }
-        }
-        return errors;
-    }
-
     public static bool IsJson(HttpRequest request) =>
         request.ContentType is not null
         && request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
@@ -1929,7 +2523,23 @@ public static class Requests
         }
     }
 
-    // RequestId must be a string that isn't empty or only spaces.
+    // RequestId is optional in a body. When the body has one, it must be a string that isn't empty or only spaces.
+    // Returns null when there is none, or when it fails, and adds the message in the second case.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
+
+    // The Test endpoints require RequestId: it must be a string that isn't empty or only spaces.
     public static string? ReadRequestId(JsonElement body, List<string> errors)
     {
         if (body.TryGetProperty("RequestId", out var element)
@@ -1944,32 +2554,271 @@ public static class Requests
 }
 ```
 
-### `minimal/static/index.html`
+### `minimal/QuoteStore.cs`
 
-```html
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Loan Calculator</title>
-  <style>
-    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 42rem; margin: 2.5rem auto; padding: 0 1.25rem; color: #1f2933; background: #f5f7fa; line-height: 1.5; }
-    h1 { font-size: 1.75rem; margin: 0 0 1rem; }
-    #status { background: #ffffff; border: 1px solid #d9e2ec; border-radius: 6px; padding: 1rem 1.25rem; }
-    form { display: flex; flex-direction: column; gap: 1rem; max-width: 22rem; margin: 1.5rem 0; }
-    label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; font-size: 0.95rem; }
-    input { box-sizing: border-box; width: 100%; padding: 0.55rem 0.7rem; font: inherit; font-weight: 400; color: #1f2933; background: #ffffff; border: 1px solid #bcccdc; border-radius: 4px; }
-    input:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
-    button { align-self: flex-start; padding: 0.6rem 1.1rem; font: inherit; font-weight: 600; color: #ffffff; background: #1f5fbf; border: 0; border-radius: 4px; cursor: pointer; }
-    button:hover { background: #184b99; }
-    ul { padding-left: 1.25rem; }
-    li { margin: 0.25rem 0; }
-  </style>
-</head>
-<body>
-  <h1>Loan Calculator</h1>
-  <p id="status">The page is loaded. Your script has not run yet.</p>
-  <script src="/static/main.js"></script>
-</body>
-</html>
+```csharp
+using System.Collections.Concurrent;
+using System.IO;
+using System.Text.Json;
+
+namespace LoanCalculator.Ch15.Minimal;
+
+// One stored loan quote. The record can't be changed in place, so a change makes a new copy of it.
+public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
+
+// The in-memory store for loan quotes. It lives as long as the server process does.
+// Each operation is safe on its own, but two operations that depend on each other can still interleave.
+public static class QuoteStore
+{
+    // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+    public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    private static readonly ConcurrentDictionary<string, Quote> quotes = new(
+        LoadSeed().Select(quote => new KeyValuePair<string, Quote>(quote.Id, quote)));
+
+    // The quotes the store holds when the program starts. They come from seed-quotes.json, which is copied next to the program.
+    private static List<Quote> LoadSeed()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "seed-quotes.json");
+        return JsonSerializer.Deserialize<List<Quote>>(File.ReadAllText(path))!;
+    }
+    // The time each accepted quote was accepted, in UTC, keyed by quote Id. The acceptance read answers with it.
+    public static readonly ConcurrentDictionary<string, string> AcceptedAt = new();
+
+    public static IReadOnlyList<Quote> All() => quotes.Values.ToList();
+
+    public static Quote? Find(string id) => quotes.TryGetValue(id, out var quote) ? quote : null;
+
+    public static Quote Replace(string id, decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var existing = quotes[id];
+        var quote = new Quote(id, amount, annualRate, termMonths, payment, existing.Status);
+        quotes[id] = quote;
+        return quote;
+    }
+
+    public static bool Remove(string id) => quotes.TryRemove(id, out _);
+
+    public static Quote Accept(string id)
+    {
+        var accepted = quotes[id] with { Status = "Accepted" };
+        quotes[id] = accepted;
+        AcceptedAt[id] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        return accepted;
+    }
+
+    public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var quote = new Quote(Guid.NewGuid().ToString(), amount, annualRate, termMonths, payment, "Open");
+        quotes[quote.Id] = quote;
+        return quote;
+    }
+}
 ```
+
+### `minimal/seed-quotes.json`
+
+```json
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
+```
+

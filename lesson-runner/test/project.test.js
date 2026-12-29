@@ -94,6 +94,12 @@ test('server log lines are told apart from real errors', () => {
   assert.equal(isLogLine('Traceback (most recent call last):\n'), false);
   assert.equal(isLogLine('Unhandled exception. System.InvalidOperationException\n'), false);
   assert.equal(isLogLine('fail: Microsoft.AspNetCore.Server.Kestrel[13]\n'), false);
+  assert.equal(isLogLine(' * Serving Flask app \'app\'\n'), true);
+  assert.equal(isLogLine(' * Running on http://127.0.0.1:5000\n'), true);
+  assert.equal(isLogLine('Press CTRL+C to quit\n'), true);
+  assert.equal(isLogLine('127.0.0.1 - - [29/Dec/2026 13:31:39] "GET /ping HTTP/1.1" 200 -\n'), true);
+  assert.equal(isLogLine('127.0.0.1 - - [29/Dec/2026 13:31:39] "POST /test HTTP/1.1" 400 -\n'), true);
+  assert.equal(isLogLine('127.0.0.1 - - [29/Dec/2026 13:31:39] "GET /boom HTTP/1.1" 500 -\n'), false);
 });
 
 test('a request in the server settings is read, and an incomplete one is ignored', () => {

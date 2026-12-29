@@ -2,7 +2,7 @@
 
 Now the page creates a quote. Your script adds a small form with three fields, Amount, Annual rate and Term in months, and a button that sends them to `POST /loan-quotes`.
 
-The request body is JSON, the same one the hosts from Chapters 16 to 20 accept:
+The request body is JSON, the same one every host accepts:
 
 * `RequestId` is a new value for each request. `crypto.randomUUID()` makes one.
 * `Amount`, `AnnualRate` and `TermMonths` come from the form. The form gives text, so the script changes each one to a number with `Number`.

@@ -59,8 +59,9 @@ function serverSettingsFor(meta) {
 }
 
 // A line a server writes to its error stream that is only a log message, such as uvicorn's "INFO:" or the .NET "info:" lines.
-// These are shown as normal output, so they don't look like failures. Any other error-stream line stays red.
-const LOG_LINE = /^\s*(INFO|DEBUG|TRACE|info|dbug|trce):/;
+// Flask's startup lines and its request log (with a 1xx to 4xx status) are also normal output. A 5xx request is a real
+// server error and stays red, as does any other error-stream line.
+const LOG_LINE = /^\s*(INFO|DEBUG|TRACE|info|dbug|trce):|^\s*\* (Serving |Debug mode|Running on)|^Press CTRL\+C|^\s*\S+ - - \[[^\]]*\] "[^"]*" [1-4]\d\d\b/;
 function isLogLine(line) {
   return LOG_LINE.test(line);
 }
