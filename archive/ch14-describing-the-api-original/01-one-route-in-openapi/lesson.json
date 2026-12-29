@@ -1,0 +1,26 @@
+{
+  "title": "One Route in OpenAPI",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Write the OpenAPI description for the read-one route and serve it at /openapi.json.",
+  "prerequisites": [
+    "Versioning and Change"
+  ],
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/openapi.json"
+    }
+  }
+}

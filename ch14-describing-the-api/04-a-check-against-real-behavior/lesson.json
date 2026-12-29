@@ -2,7 +2,7 @@
   "title": "A Check Against Real Behavior",
   "runtime": "none",
   "minutes": 20,
-  "objective": "Check the description against the real server, so a wrong code or example fails the check.",
+  "objective": "Check each documented code and example against the real server, so a wrong description fails the check.",
   "prerequisites": [
     "Request and Response Examples"
   ],

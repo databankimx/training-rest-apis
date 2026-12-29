@@ -1,10 +1,10 @@
 {
   "title": "One Route in OpenAPI",
   "runtime": "none",
-  "minutes": 15,
-  "objective": "Write the OpenAPI description for the read-one route and serve it at /openapi.json.",
+  "minutes": 20,
+  "objective": "Describe one route in OpenAPI and serve the description at /openapi.json.",
   "prerequisites": [
-    "Versioning and Change"
+    "Summary: Versioning and Change"
   ],
   "packages": [
     {

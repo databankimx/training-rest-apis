@@ -1,0 +1,9 @@
+{
+  "title": "The Checks and Their Order",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Explain why every host runs the checks in the same order and reports every failed check.",
+  "prerequisites": [
+    "The Status Codes Every Host Returns"
+  ]
+}

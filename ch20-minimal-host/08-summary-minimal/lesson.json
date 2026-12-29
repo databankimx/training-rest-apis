@@ -1,0 +1,9 @@
+{
+  "title": "Summary: The ASP.NET Core Minimal API Host",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Review the rules the Minimal API host follows and check your understanding of its description and create answer.",
+  "prerequisites": [
+    "Homework: The ASP.NET Core Minimal API Host"
+  ]
+}

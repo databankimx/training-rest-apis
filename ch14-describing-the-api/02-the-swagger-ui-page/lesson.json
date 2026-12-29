@@ -1,8 +1,8 @@
 {
-  "title": "Showing the Description in Swagger UI",
+  "title": "The Swagger UI Page",
   "runtime": "none",
-  "minutes": 12,
-  "objective": "Show the description in a Swagger UI page at /docs.",
+  "minutes": 20,
+  "objective": "Serve a Swagger UI page at /docs that reads the description from /openapi.json.",
   "prerequisites": [
     "One Route in OpenAPI"
   ],
@@ -20,7 +20,7 @@
     "ready": "http://localhost:5000/ping",
     "request": {
       "method": "GET",
-      "path": "/openapi.json"
+      "path": "/docs"
     }
   }
 }

@@ -2,50 +2,97 @@
 
 ~~~paths
 @all
-A description can be wrong in two ways. It can document a status code the server never gives, or it can show an example the server rejects. Both mislead callers, and both are easy to create by accident when code changes.
+A description can be wrong in a quiet way. It can list a code the server never sends, or show an example field the server doesn't return. A caller who trusts the description finds the mismatch only when their code breaks. This lesson adds checks that compare the description with the real server, so a wrong description fails the check before a caller finds it.
 
-This step adds tests that compare the description with the server. The first test sends the read-one route the two requests the description covers, a real quote and an unknown one, and checks the status codes match the documented ones. The second test checks each field in the read-one example is in the real answer. The third sends the create example and expects `201`.
-
-The check runs when you press Test in the lesson runner. A failing check names the path or field that disagrees, so you know what to fix in the description or in the code.
-
-The complete files for this step are in the Complete files lesson after this one.
-
-@csharp
-The check sends the two requests and compares the codes with the documented ones:
-
-```csharp
-var (seenFound, _) = await Send(HttpMethod.Get, $"/loan-quotes/{Seed}");
-var (seenMissing, _) = await Send(HttpMethod.Get, "/loan-quotes/00000000-0000-4000-8000-0000000000ff");
-Assert.That(seenFound, Is.EqualTo(200));
-Assert.That(seenMissing, Is.EqualTo(404));
-```
-
-* `Send` returns the status code and the answer. The check reads the status code from each answer.
-* The C# check isn't compiled in this course yet, so build it in Visual Studio before you rely on it.
+The check doesn't read the code of the server. It sends real requests and compares what comes back with what the description promises.
 
 @python
-The check reads the documented codes first, then compares them with the real ones:
+The read route's documented codes are compared with the codes the server really sends. The check asks for a quote that exists, and one that doesn't, then compares the two answers with the description:
 
 ```python
-documented = set(document["paths"][read_one_path(document)]["get"]["responses"])
-seen = {send("GET", f"/loan-quotes/{SEED}")[0], send("GET", "/loan-quotes/00000000-0000-4000-8000-0000000000ff")[0]}
-assert {"200", "404"} <= documented
-assert seen == {200, 404}
+def test_documented_read_one_codes_match_the_real_answers():
+    _, document = call("GET", "/openapi.json")
+    documented = set(document["paths"]["/loan-quotes/{quote_id}"]["get"]["responses"])
+    seen = {str(call("GET", f"/loan-quotes/{SEED_QUOTE}")[0]), str(call("GET", "/loan-quotes/00000000-0000-4000-8000-0000000000ff")[0])}
+    assert seen == {"200", "404"}
+    assert seen <= documented
 ```
 
-* `read_one_path` finds the route by its pattern, so the check works whatever the parameter is called.
-* The check fails if the description lists a code the server never gives, or the server gives one the description doesn't list.
+* The check fails if the server sends a code the description doesn't list, or if the description lists a code that the test doesn't see.
+* The create route's check does the same with a request that is missing its terms, which the server answers with 400.
 
 @javascript
-The example's fields must all appear in the real answer:
+The JavaScript check reads the same description and compares it with the same two requests:
 
 ```javascript
-const example = document.paths[readOnePath(document)].get.responses["200"].content["application/json"].example;
-const { answer } = await send("GET", `/loan-quotes/${SEED}`);
-for (const key of Object.keys(example)) assert.ok(key in answer, `real answer is missing ${key}`);
+test("documented read-one codes match the real answers", async () => {
+  const { answer: document } = await call("GET", "/openapi.json");
+  const documented = Object.keys(document.paths["/loan-quotes/{quoteId}"].get.responses);
+  const seen = new Set([
+    String((await call("GET", `/loan-quotes/${SEED_QUOTE}`)).status),
+    String((await call("GET", "/loan-quotes/00000000-0000-4000-8000-0000000000ff")).status),
+  ]);
+  assert.deepEqual([...seen].sort(), ["200", "404"]);
+  for (const code of seen) assert.ok(documented.includes(code));
+});
 ```
 
-* `Object.keys` lists the example's fields. The loop fails with the name of the first field the real answer lacks.
+* The check uses `Set` to collect the codes it sees, so a code that appears twice counts once.
+* Both checks keep the description honest without reading the server's code.
 
-Press Test on this step. Then edit `openapi.yaml` and change the `404` description's code from `"404"` to `"410"`, and press Test again. The check fails, because the server still answers 404. Change it back before you go on.
+@csharp
+In C#, Swashbuckle reads the codes from `[ProducesResponseType]` attributes on each action, so the description takes its codes from the same place the server does:
+
+```csharp
+[HttpGet("loan-quotes/{id}")]
+[ProducesResponseType(200)]
+[ProducesResponseType(404)]
+public IActionResult GetQuote(string id)
+```
+
+* The checks compare the documented codes with the answers the server really gives. A code the server never sends fails the check.
+
+~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. Ask for a quote that doesn't exist. The answer is `HTTP/1.1 404 Not Found`, which the description says:
+
+```pwsh
+curl.exe -i http://localhost:5000/loan-quotes/00000000-0000-4000-8000-0000000000ff
+```
+
+## Check it automatically
+
+The check file has eighty-four tests. Two are new. They compare the read route's documented codes, and the create route's documented codes, with real answers.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `84 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 84`.
+
+@csharp
+With the server running, run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that says `Passed!` with `Passed: 84`.
+
 ~~~

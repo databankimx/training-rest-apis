@@ -2,65 +2,91 @@
 
 ~~~paths
 @all
-A description is hard to read as raw JSON, so tools show it as a page. Swagger UI is the most common one. It lists each route, lets a caller try a request, and shows the answers.
+A description is useful to a machine, but a person usually wants to click through it. Swagger UI is a page that reads the description and shows each route, its parameters, and its answers. A caller can try a request from the page without writing any code.
 
-The page reads the description from `/openapi.json`, so it always shows what the server publishes. It doesn't know anything else about the server. This step describes one route, so the page shows only that route. The other routes join the page in a later lesson.
-
-Open the [Swagger page at localhost:5000/docs](http://localhost:5000/docs) in a browser after you start the server. The runner's Send button shows the JSON answer, not the page, so the page is the one place to look at it. If the page's title says Swagger Petstore, you are looking at the sample page that ships with Swagger UI, not this server's page. Check the address, and check that the server you started is this step's server.
-
-The complete files for this step are in the Complete files lesson after this one.
-
-@csharp
-`UseSwaggerUI` serves the page. It needs the address of the description, and the `RoutePrefix` sets where the page lives:
-
-```csharp
-app.UseSwaggerUI(options =>
-{
-    options.SwaggerEndpoint("/openapi.json", "Loan Quote API");
-    options.RoutePrefix = "docs";
-});
-```
-
-* `SwaggerEndpoint` points the page at the description from step 1.
-* `RoutePrefix` `docs` puts the page at `/docs`.
+The page is served at `/docs`. It loads the description from `/openapi.json`, so the page always shows what the description says, and nothing else.
 
 @python
-FastAPI already serves a Swagger UI page at `/docs`, so the code only adds a description for the page to show:
+FastAPI serves a Swagger UI page at `/docs` by default. A trailing slash is a different address, so this lesson adds an answer for `/docs/` and `/docs/index.html` that uses the same page:
 
 ```python
-app = FastAPI(title="Loan Calculator", version="1.0", description="Quotes for loans. Each quote has an Id, and you use that Id in its address.", redirect_slashes=False)
-```
-
-* The `description` appears at the top of the page.
-* Nothing else changes, because the page is built in.
-
-FastAPI doesn't send `/docs/` on to `/docs` here, because `redirect_slashes` is off. The code answers `/docs/` and `/docs/index.html` with the same page:
-
-```python
-from fastapi.openapi.docs import get_swagger_ui_html
-
 @app.get("/docs/", include_in_schema=False)
 @app.get("/docs/index.html", include_in_schema=False)
 def docs_with_slash():
     return get_swagger_ui_html(openapi_url="/openapi.json", title="Loan Calculator")
 ```
 
-* `get_swagger_ui_html` builds the same page that FastAPI builds for `/docs`.
-* `include_in_schema=False` keeps this route out of the description, so the page doesn't list itself.
+* `include_in_schema=False` keeps the docs addresses out of the description.
+* `get_swagger_ui_html` builds the page. It points the page at the description, so the page and the description always match.
 
 @javascript
-The `swagger-ui-express` package serves the page from the parsed description:
+The `swagger-ui-express` package serves the page. The server registers the addresses a browser might use before it registers the package's own middleware, because the package's default page points at a sample API:
 
 ```javascript
-import swaggerUi from "swagger-ui-express";
-
 app.get(["/docs", "/docs/", "/docs/index.html"], swaggerUi.setup(openapiDocument));
 app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapiDocument));
 ```
 
-* `swaggerUi.serve` provides the page's files, and `setup` gives it the description to display.
-* The first line answers `/docs`, `/docs/` and `/docs/index.html` with this description. Without it, `/docs/index.html` shows the stock page that ships with the package, which points at a sample petstore description.
-* The description line you see at the top of the page comes from `info.description` in `openapi.yaml`.
+* `swaggerUi.setup(openapiDocument)` gives the page the same description the server sends at `/openapi.json`.
+* The order matters. Express uses the first route that matches, so the addresses come first.
 
-Start the server, open the [Swagger page](http://localhost:5000/docs), and find the read-one route. Open it and press Try it out with the seed Id, `7c9e6679-7425-40de-944b-e07fc1f90ae7`.
+@csharp
+Swashbuckle includes a Swagger UI page. One call in `Program.cs` serves it, and it reads the description the server already publishes at `/openapi.json`:
+
+```csharp
+app.UseSwaggerUI(options =>
+{
+    options.SwaggerEndpoint("/openapi.json", "Loan Calculator");
+    options.RoutePrefix = "docs";
+});
+```
+
+* `SwaggerEndpoint` points the page at the description, so the page and the description always match.
+* `RoutePrefix` sets the address of the page. The address `/docs` redirects to `/docs/`, and the page is served there.
+
+~~~
+
+~~~paths
+@all
+## Try it
+
+Start the server from the runner for this lesson. Open the page in a browser at `http://localhost:5000/docs`. The page lists the read route under the title of the API, and its "Try it out" button sends a real request.
+
+Ask for the page with curl to see the HTML itself:
+
+```pwsh
+curl.exe -s http://localhost:5000/docs
+```
+
+## Check it automatically
+
+The check file has seventy-eight tests. Two are new. They check that `/docs` answers with a page that mentions Swagger, and that `/docs/` answers too.
+
+@python
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+python -m pytest tests\test.py -v
+```
+
+Expect a line that says `78 passed`.
+
+@javascript
+With the server running, run the check from the project folder in a second PowerShell 7 window:
+
+```pwsh
+node --test tests/test.js
+```
+
+Expect a line that says `# pass 78`.
+
+@csharp
+With the server running, run the check from the solution folder in a second PowerShell 7 window:
+
+```pwsh
+dotnet test ReferenceServer.Tests
+```
+
+Expect a line that says `Passed!` with `Passed: 78`.
+
 ~~~

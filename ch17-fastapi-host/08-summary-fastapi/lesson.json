@@ -1,0 +1,9 @@
+{
+  "title": "Summary: The FastAPI Host",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Review the rules the FastAPI host follows and check your understanding of its description.",
+  "prerequisites": [
+    "Homework: The FastAPI Host"
+  ]
+}

@@ -67,7 +67,7 @@ function listFolders(dir, pattern) {
 }
 
 // A console step is a program that talks to a host the learner already runs. Its lesson.json names that host step as
-// "host", for example "ch15-one-contract-five-local-hosts/06-express-deployment". The host's folder and server settings
+// "host", for example "ch15-express-host/06-express-deployment". The host's folder and server settings
 // come from that step, so the console step needs no copy of the host. Returns null for a step without a host.
 function hostFor(meta, courseRoot) {
   if (typeof meta.host !== 'string' || meta.host === '') return null;

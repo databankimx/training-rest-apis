@@ -1,0 +1,9 @@
+{
+  "title": "Summary: The ASP.NET Core MVC Host",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Review the rules the MVC host follows and check your understanding of its route attributes and description filter.",
+  "prerequisites": [
+    "Homework: The ASP.NET Core MVC Host"
+  ]
+}

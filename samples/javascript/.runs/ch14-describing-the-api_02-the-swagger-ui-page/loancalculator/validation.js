@@ -4,6 +4,9 @@ import Decimal from "decimal.js";
 // Maximum allowed loan amount
 const MAX_AMOUNT = new Decimal("10000000");
 
+// The limit with thousands separators, built from MAX_AMOUNT so the message always matches it
+const MAX_AMOUNT_TEXT = new Intl.NumberFormat("en-US").format(MAX_AMOUNT.toNumber());
+
 // Maximum allowed loan term in months
 const MAX_TERM_MONTHS = 600;
 
@@ -36,7 +39,7 @@ export function validateTerms(amount, annualRate, termMonths) {
     errors.push("Amount must be a number.");
   } else {
     if (amountValue.lte(0)) errors.push("Amount must be greater than 0.");
-    if (amountValue.gt(MAX_AMOUNT)) errors.push(`Amount must be at most ${MAX_AMOUNT.toLocaleString("en-US")}.`);
+    if (amountValue.gt(MAX_AMOUNT)) errors.push(`Amount must be at most ${MAX_AMOUNT_TEXT}.`);
   }
   const rate = toDecimal(annualRate);
   if (rate === null || rate.lt(0) || rate.gt(1)) errors.push("AnnualRate must be between 0 and 1.");

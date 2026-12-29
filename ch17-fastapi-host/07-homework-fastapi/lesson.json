@@ -1,0 +1,9 @@
+{
+  "title": "Homework: The FastAPI Host",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Explain why the FastAPI host reads bodies by hand and limits its description to a table of routes.",
+  "prerequisites": [
+    "Deploying the FastAPI Host"
+  ]
+}

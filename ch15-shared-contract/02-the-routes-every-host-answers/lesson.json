@@ -1,0 +1,9 @@
+{
+  "title": "The Routes Every Host Answers",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "List the routes every host answers and say what each one returns.",
+  "prerequisites": [
+    "One Contract, Many Hosts"
+  ]
+}

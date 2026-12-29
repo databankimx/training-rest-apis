@@ -1,10 +1,10 @@
 {
   "title": "Request and Response Examples",
   "runtime": "none",
-  "minutes": 15,
-  "objective": "Add a response example and a request example to the description.",
+  "minutes": 20,
+  "objective": "Add examples to the read-one answer and the create request, so a caller can copy a working request.",
   "prerequisites": [
-    "Showing the Description in Swagger UI"
+    "The Swagger UI Page"
   ],
   "packages": [
     {
@@ -19,14 +19,8 @@
     },
     "ready": "http://localhost:5000/ping",
     "request": {
-      "method": "POST",
-      "path": "/loan-quotes",
-      "body": {
-        "RequestId": "lesson-1",
-        "Amount": 10000,
-        "AnnualRate": 0.06,
-        "TermMonths": 12
-      }
+      "method": "GET",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
     }
   }
 }

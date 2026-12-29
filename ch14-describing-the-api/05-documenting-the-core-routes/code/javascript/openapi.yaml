@@ -1,0 +1,188 @@
+openapi: 3.1.0
+info:
+  title: Loan Calculator
+  version: "1.0"
+  description: Quotes for loans. Each quote has an Id, and you use that Id in its address.
+paths:
+  /:
+    get:
+      summary: Say hello
+      responses:
+        "200":
+          $ref: "#/components/responses/TextAnswer"
+  /ping:
+    get:
+      summary: Check that the server is online
+      responses:
+        "200":
+          $ref: "#/components/responses/TextAnswer"
+  /test:
+    post:
+      summary: Send a RequestId and get it back
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+      responses:
+        "200":
+          description: The same RequestId, sent back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Answer"
+              example:
+                RequestId: lesson-1
+                Success: true
+                Errors: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /test/{requestId}:
+    get:
+      summary: Send a RequestId in the address and get it back
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The same RequestId, sent back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Answer"
+  /calculate-payment:
+    post:
+      summary: Work out the monthly payment for loan terms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "200":
+          description: The monthly payment for the terms.
+          content:
+            application/json:
+              example:
+                Success: true
+                Errors: []
+                MonthlyPayment: 860.66
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /loan-quotes/{quoteId}:
+    get:
+      summary: Read one loan quote
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          description: The Id the server gave the quote.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The quote.
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                Success: true
+                Errors: []
+                Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                Amount: 10000
+                AnnualRate: 0.06
+                TermMonths: 12
+                MonthlyPayment: 860.66
+                TotalPaid: 10327.92
+                Status: Open
+        "404":
+          description: No quote has that Id.
+  /loan-quotes:
+    post:
+      summary: Create a loan quote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "201":
+          description: The quote was created. The Location header holds its address.
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                Success: true
+                Errors: []
+                Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                Amount: 10000
+                AnnualRate: 0.06
+                TermMonths: 12
+                MonthlyPayment: 860.66
+                TotalPaid: 10327.92
+                Status: Open
+        "400":
+          description: A term is missing or has the wrong type.
+          content:
+            application/json:
+              example:
+                Success: false
+                Errors:
+                  - TermMonths must be a whole number.
+components:
+  schemas:
+    Answer:
+      type: object
+      required: [Success, Errors]
+      properties:
+        RequestId:
+          type: ["string", "null"]
+        Success:
+          type: boolean
+        Errors:
+          type: array
+          items:
+            type: string
+  responses:
+    TextAnswer:
+      description: A plain text answer.
+      content:
+        text/plain:
+          schema:
+            type: string
+    BadRequest:
+      description: The request isn't valid. Errors says what to fix.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Answer"
+    UnsupportedMediaType:
+      description: The Content-Type isn't application/json.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Answer"

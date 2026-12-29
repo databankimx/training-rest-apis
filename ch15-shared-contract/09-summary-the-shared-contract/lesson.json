@@ -1,0 +1,9 @@
+{
+  "title": "Summary: The Shared Contract",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Review what the shared contract fixes and what each host decides for itself.",
+  "prerequisites": [
+    "Homework: The Shared Contract"
+  ]
+}

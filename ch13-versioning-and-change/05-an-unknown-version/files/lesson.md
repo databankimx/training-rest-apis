@@ -855,6 +855,9 @@ builder.Services.AddControllers().AddJsonOptions(options =>
     options.JsonSerializerOptions.PropertyNamingPolicy = null;
 });
 
+// Error answers from the middleware use the same property names as the controllers: no camelCase conversion.
+var errorJson = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = null };
+
 var app = builder.Build();
 // The version middleware runs before routing. It takes the version out of the URL, such as /v1/loan-quotes, and keeps it for the controllers.
 app.Use(async (context, next) =>
@@ -867,7 +870,7 @@ app.Use(async (context, next) =>
         if (version is not ("1" or "2"))
         {
             context.Response.StatusCode = 404;
-            await context.Response.WriteAsJsonAsync(new { Success = false, Errors = new[] { $"There is no version v{version}. The supported versions are v1 and v2." } });
+            await context.Response.WriteAsJsonAsync(new { Success = false, Errors = new[] { $"There is no version v{version}. The supported versions are v1 and v2." } }, errorJson);
             return;
         }
         string rest = context.Request.Path.Value![match.Length..];
@@ -881,7 +884,7 @@ app.Use(async (context, next) =>
         if (header.Length > 0 && header is not ("1" or "2"))
         {
             context.Response.StatusCode = 400;
-            await context.Response.WriteAsJsonAsync(new { Success = false, Errors = new[] { "API-Version must be 1 or 2." } });
+            await context.Response.WriteAsJsonAsync(new { Success = false, Errors = new[] { "API-Version must be 1 or 2." } }, errorJson);
             return;
         }
         context.Items["ApiVersion"] = header is "1" or "2" ? header : "1";

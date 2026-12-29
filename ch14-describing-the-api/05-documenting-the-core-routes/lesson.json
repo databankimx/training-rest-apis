@@ -1,0 +1,26 @@
+{
+  "title": "Documenting the Core Routes and Shared Errors",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Document the five core routes and the error shapes they share, so every route answers the same way in the description.",
+  "prerequisites": [
+    "Request and Response Examples"
+  ],
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/ping"
+    }
+  }
+}
