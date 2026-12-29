@@ -28,10 +28,10 @@ Why does a service that keeps quotes in memory not fit a function host?
 
 ```quiz
 What does a team keep the same when it changes hosts?
-◉ The URLs, methods, status codes, and body shapes.
-→ Right. Those belong to the contract, and the contract stays the same on every host.
 ○ The language and the framework.
 → The language and the framework change with the host.
+◉ The URLs, methods, status codes, and body shapes.
+→ Right. Those belong to the contract, and the contract stays the same on every host.
 ○ The description page, because each host builds its own.
 → Each host builds its own page, so the page changes.
 ○ The server the API runs on.

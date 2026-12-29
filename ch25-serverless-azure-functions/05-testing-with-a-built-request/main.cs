@@ -24,7 +24,7 @@ results.Add(Check("valid request has the monthly payment", good.RootElement.GetP
 results.Add(Check("RequestId is echoed", good.RootElement.GetProperty("RequestId").GetString() == "lesson-1"));
 
 var (badStatus, _) = CalculatePayment.Answer("""{"RequestId":"lesson-2","Amount":-5,"AnnualRate":0.06,"TermMonths":12}""");
-results.Add(Check("negative amount returns 422", badStatus == 422));
+results.Add(Check("negative amount returns 400", badStatus == 400));
 
 var (notJsonStatus, _) = CalculatePayment.Answer("not json");
 results.Add(Check("non-JSON body returns 400", notJsonStatus == 400));
@@ -85,7 +85,7 @@ public static class CalculatePayment
         var errors = Validation.ValidateTerms(amount, annualRate, termMonths);
         if (errors.Count > 0)
         {
-            return Respond(422, requestId, errors, null);
+            return Respond(400, requestId, errors, null);
         }
 
         decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);

@@ -7,7 +7,7 @@ using LoanCalculator;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
 
-// Call the function with a request built in code, the same request the Chapter 8 action received.
+// Call the function with a request built in code, the same request the calculation action received.
 string requestText = """{"RequestId":"lesson-1","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""";
 var (status, body) = CalculatePayment.Answer(requestText);
 Console.WriteLine(status);
@@ -67,7 +67,7 @@ public static class CalculatePayment
         var errors = Validation.ValidateTerms(amount, annualRate, termMonths);
         if (errors.Count > 0)
         {
-            return Respond(422, requestId, errors, null);
+            return Respond(400, requestId, errors, null);
         }
 
         decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);

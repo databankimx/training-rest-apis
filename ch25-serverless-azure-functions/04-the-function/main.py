@@ -8,7 +8,7 @@ from loancalculator.validation import validate_terms
 app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 
 
-# Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+# Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 def respond(status, request_id, errors, payment=None):
     answer = {"RequestId": request_id, "Success": status == 200, "Errors": errors}
     if payment is not None:
@@ -32,13 +32,13 @@ def calculate_payment(req: func.HttpRequest) -> func.HttpResponse:
 
     errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
-        return respond(422, request_id, errors)
+        return respond(400, request_id, errors)
 
     payment = monthly_payment(body["Amount"], body["AnnualRate"], int(body["TermMonths"]))
     return respond(200, request_id, [], payment=float(payment))
 
 
-# Call the function with a request built in code, the same request the Chapter 8 action received.
+# Call the function with a request built in code, the same request the calculation action received.
 req = func.HttpRequest(
     method="POST",
     url="/api/calculate-payment",

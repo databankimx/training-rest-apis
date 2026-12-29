@@ -26,7 +26,7 @@ import json
 
 import azure.functions as func
 
-# The request object the HTTP trigger receives for one request. The body is built in code, from the same terms as the Chapter 24 event.
+# The request object the HTTP trigger receives for one request. The body is built in code, from the same terms as the saved event in the AWS Lambda chapter.
 body = json.dumps({"RequestId": "lesson-1", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}).encode("utf-8")
 req = func.HttpRequest(
     method="POST",
@@ -45,7 +45,7 @@ print("Body fields:", ", ".join(req.get_json()))
 ## main.js
 
 ```javascript
-// The request object the HTTP trigger receives. It is built in code, from the same terms as the Chapter 24 event.
+// The request object the HTTP trigger receives. It is built in code, from the same terms as the saved event in the AWS Lambda chapter.
 const requestText = JSON.stringify({ RequestId: "lesson-1", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
 const req = {
   method: "POST",

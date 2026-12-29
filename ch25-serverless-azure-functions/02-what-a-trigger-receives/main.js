@@ -1,4 +1,4 @@
-// The request object the HTTP trigger receives. It is built in code, from the same terms as the Chapter 24 event.
+// The request object the HTTP trigger receives. It is built in code, from the same terms as the saved event in the AWS Lambda chapter.
 const requestText = JSON.stringify({ RequestId: "lesson-1", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
 const req = {
   method: "POST",

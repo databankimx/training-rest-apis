@@ -11,8 +11,8 @@ Some rows in the table differ because of the host. Others don't differ at all, b
 
 ## What comes from the contract
 
-* The URLs, the methods, and the status codes. Chapter 5 set them, and every host uses them.
-* The request and response shapes. Chapter 6 set them, and the hosts return the same keys.
+* The URLs, the methods, and the status codes. Status Codes set them, and every host uses them.
+* The request and response shapes. Bodies and Errors set them, and the hosts return the same keys.
 * The rules for a valid loan. The shared library holds them, so each host checks the same terms.
 
 ## What to take from this

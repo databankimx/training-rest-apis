@@ -14,7 +14,7 @@ using LoanCalculator;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
 
-// Call the function with a request built in code, the same request the Chapter 8 action received.
+// Call the function with a request built in code, the same request the calculation action received.
 string requestText = """{"RequestId":"lesson-1","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""";
 var (status, body) = CalculatePayment.Answer(requestText);
 Console.WriteLine(status);
@@ -74,7 +74,7 @@ public static class CalculatePayment
         var errors = Validation.ValidateTerms(amount, annualRate, termMonths);
         if (errors.Count > 0)
         {
-            return Respond(422, requestId, errors, null);
+            return Respond(400, requestId, errors, null);
         }
 
         decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
@@ -129,7 +129,7 @@ from loancalculator.validation import validate_terms
 app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 
 
-# Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+# Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 def respond(status, request_id, errors, payment=None):
     answer = {"RequestId": request_id, "Success": status == 200, "Errors": errors}
     if payment is not None:
@@ -153,13 +153,13 @@ def calculate_payment(req: func.HttpRequest) -> func.HttpResponse:
 
     errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
     if errors:
-        return respond(422, request_id, errors)
+        return respond(400, request_id, errors)
 
     payment = monthly_payment(body["Amount"], body["AnnualRate"], int(body["TermMonths"]))
     return respond(200, request_id, [], payment=float(payment))
 
 
-# Call the function with a request built in code, the same request the Chapter 8 action received.
+# Call the function with a request built in code, the same request the calculation action received.
 req = func.HttpRequest(
     method="POST",
     url="/api/calculate-payment",
@@ -178,7 +178,7 @@ import { app } from "@azure/functions";
 import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
 
-// Every answer has the same shape as the Chapter 8 action: the request id, whether it worked, the errors, and the payment.
+// Every answer has the same shape as the calculation action: the request id, whether it worked, the errors, and the payment.
 function respond(status, requestId, errors, payment) {
   const answer = { RequestId: requestId, Success: status === 200, Errors: errors };
   if (payment !== undefined) answer.MonthlyPayment = payment;
@@ -203,7 +203,7 @@ export async function calculatePayment(request) {
   }
 
   const errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
-  if (errors.length > 0) return respond(422, requestId, errors);
+  if (errors.length > 0) return respond(400, requestId, errors);
 
   const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths));
   return respond(200, requestId, [], payment);
@@ -217,7 +217,7 @@ app.http("calculate-payment", {
   handler: calculatePayment,
 });
 
-// Call the function with a request built in code, the same request the Chapter 8 action received.
+// Call the function with a request built in code, the same request the calculation action received.
 const requestText = JSON.stringify({ RequestId: "lesson-1", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
 const req = {
   method: "POST",

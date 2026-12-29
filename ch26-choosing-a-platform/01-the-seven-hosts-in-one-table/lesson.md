@@ -1,6 +1,6 @@
 # The Seven Hosts in One Table
 
-The table compares the seven hosts in the terms the course has used since Chapter 16. Each row is a design question a team has to answer for its service.
+The table compares the seven hosts in the terms the course has used since The Express Host. Each row is a design question a team has to answer for its service.
 
 | Question | ASP.NET Core MVC | ASP.NET Core Minimal API | FastAPI | Flask | Express | AWS Lambda behind API Gateway | Azure Functions with HTTP triggers |
 |---|---|---|---|---|---|---|---|
@@ -13,6 +13,6 @@ The table compares the seven hosts in the terms the course has used since Chapte
 | State | Memory while the process runs | Memory while the process runs | Memory while the process runs | Memory while the process runs | Memory while the process runs | None between calls | None between calls |
 | Where it runs | A server the team runs | A server the team runs | A server the team runs | A server the team runs | A server the team runs | AWS, billed per call | Azure, billed per call |
 
-Some cells in the table are short because the course didn't cover that detail in the chapter that built the host. Chapter 14 covers the description for each host in full.
+Some cells are short because the course didn't cover that detail in the chapter that built the host. The description rows are covered in full in Describing the API, and in the chapter for each host.
 
 Read the table by row, not by column. A row shows what a team must decide, and the cells show how each host answers it.

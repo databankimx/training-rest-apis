@@ -2,7 +2,7 @@
 
 ## What the chapter built
 
-* The calculation action from Chapter 8 as an HTTP-triggered function, in Python and JavaScript.
+* The calculation action from The Calculation as an Action as an HTTP-triggered function, in Python and JavaScript.
 * A function that reads the request, checks the terms, and returns a response with a status code, a content type and a string body.
 * In-process checks that call the function with requests built in code, without Azure or a server.
 
@@ -16,7 +16,7 @@
 ## Check yourself
 
 ```quiz
-Why can't the quote store from Chapter 7 be a variable inside an Azure function?
+Why can't the quote store from Storing Resources in Memory be a variable inside an Azure function?
 ○ Because a variable is too small to hold a quote.
 → Size is not the problem. Each instance keeps its own copy.
 ◉ Because a later request may run on a different instance, which doesn't share the first instance's memory.

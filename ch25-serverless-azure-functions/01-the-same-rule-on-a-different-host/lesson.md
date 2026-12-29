@@ -1,6 +1,6 @@
 # The Same Rule on a Different Host
 
-Chapter 24 put the calculation action behind API Gateway and a Lambda function. Azure has the same idea under a different name. This step puts the two side by side, so the parts you learned in Chapter 24 have a matching part in Azure.
+The AWS Lambda chapter put the calculation action behind API Gateway and a Lambda function. Azure has the same idea under a different name. This step puts the two side by side, so the parts you learned in the AWS Lambda chapter have a matching part in Azure.
 
 The table compares the same design terms in both platforms.
 
@@ -19,7 +19,7 @@ The rule is the same on both platforms. The function receives one request, check
 The differences are in the details:
 
 * Azure groups functions into a function app, with one set of host settings for all of them.
-* Azure's HTTP trigger is declared in the code. In Chapter 24, the route lived in API Gateway.
+* Azure's HTTP trigger is declared in the code. In the AWS Lambda chapter, the route lived in API Gateway.
 * Azure's request and response objects come from the platform's own libraries, so the samples in this chapter build them in code.
 
 The samples in this chapter use C#, Python and JavaScript.

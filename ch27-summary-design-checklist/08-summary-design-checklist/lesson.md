@@ -17,12 +17,12 @@
 
 ```quiz
 Which decision should a designer make first?
-◉ The decisions that apply to the whole API, such as the URLs and the error shape.
-→ Right. Later decisions depend on those, so make them first.
 ○ The choice of host, because it decides everything else.
 → The host changes how the API is built and run, but not the contract, so it doesn't come first.
 ○ The paging rules, because a large collection is the hardest part.
 → Paging depends on the URLs and the error shape, so it comes later.
+◉ The decisions that apply to the whole API, such as the URLs and the error shape.
+→ Right. Later decisions depend on those, so make them first.
 ○ The description, because it is the last thing a caller reads.
 → The description describes decisions made earlier, so it comes near the end.
 ```
