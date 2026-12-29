@@ -34,22 +34,6 @@ updates:
         update-types:
           - "minor"
           - "patch"
-  # npm dependencies for the chapter 1 JavaScript sample
-  - package-ecosystem: "npm"
-    directory: "/ch01-http-in-one-page/samples/javascript"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 10
-    labels:
-      - "dependencies"
-      - "javascript"
-    groups:
-      npm-ch01-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
   # Python packages for the samples and tests (requirements.txt at the repo root)
   - package-ecosystem: "pip"
     directory: "/"

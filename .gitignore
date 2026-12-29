@@ -114,10 +114,8 @@ AutoTest.Net/
 # Web workbench (sass)
 .sass-cache/
 
-# Installshield output folder
-[Ee]xpress/
-# The Chapter 18 Express project shares a name with the pattern above.
-!/ch18-completed-applications/projects/express/
+# Installshield output folder, at the root only, so project folders such as projects/express are not ignored.
+/[Ee]xpress/
 
 # DocProject is a documentation generator add-in
 DocProject/buildhelp/

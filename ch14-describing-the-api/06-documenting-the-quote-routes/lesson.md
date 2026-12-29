@@ -30,6 +30,7 @@ def for_version_two(value):
 
 * The examples stay in one place, and the version 2 copy is made from them.
 * Headers are described as parameters or as response headers. The read answer lists `ETag`, `Cache-Control`, and `Vary`.
+* Query values the routes read, such as `page` on the list and `RequestId` on the read and delete, are described as parameters with `in: query`. The same rule covers the list's filters and paging.
 
 @javascript
 The JavaScript description writes each version out by hand, so each path lists its own answer. The version 1 read route and the version 2 read route differ only in the examples:
