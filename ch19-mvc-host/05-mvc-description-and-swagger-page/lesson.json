@@ -1,8 +1,8 @@
 {
-  "title": "The Description and Swagger Page in ASP.NET Core MVC",
+  "title": "Swagger Page in ASP.NET Core MVC",
   "runtime": "none",
   "minutes": 25,
-  "objective": "Describe the loan quote routes with Swashbuckle, and show the description on a Swagger UI page at /docs.",
+  "objective": "Describe the five routes with Swashbuckle and serve the description and the Swagger page.",
   "prerequisites": [
     "Errors on Create in ASP.NET Core MVC"
   ],

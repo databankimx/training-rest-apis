@@ -4,7 +4,7 @@
   "minutes": 12,
   "objective": "Read the address from the environment, and see what a real server changes around the same code.",
   "prerequisites": [
-    "The Description and Swagger Page in ASP.NET Core MVC"
+    "Swagger Page in ASP.NET Core MVC"
   ],
   "packages": [
     {

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LoanCalculator.Ch15.Mvc.Controllers;
 
-// The shared responses for every controller. Each error answer is a response base with Success set to false.
+// The shared answers for every controller. Each error answer is a response base with Success set to false.
 public abstract class ApiControllerBase : ControllerBase
 {
     protected IActionResult Rejected(int status, string? requestId, List<string> errors) =>

@@ -1,44 +1,62 @@
 # Read One Quote in ASP.NET Core MVC
 
-This step adds the controller that reads one quote. The quote's Id is in the address, and the action looks it up in the store.
+This step adds the route that reads one quote. The address names the quote by its Id, and the answer holds the quote's fields and its `TotalPaid`.
 
 The complete files for this step are in the Complete files lesson after this one.
 
-## The route
+## The store
+
+```csharp
+public static Quote? Find(string id) => quotes.TryGetValue(id, out var quote) ? quote : null;
+```
+
+* The store holds the quotes in memory. It loads the seed quotes when the host starts.
+* `Find` returns the quote with that Id, or `null` when there isn't one.
+* The store is static, so every controller shares the same quotes.
+
+## The read-one route
 
 ```csharp
 [HttpGet("loan-quotes/{id}")]
 public IActionResult GetQuote(string id)
 {
+    string? requestId = null;
+    if (Request.Query.TryGetValue("RequestId", out var values))
+    {
+        requestId = values.ToString();
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+        }
+    }
     Quote? quote = QuoteStore.Find(id);
     if (quote is null)
     {
-        return Rejected(404, null, new List<string> { "No quote has that Id." });
+        return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
     }
-    return Ok(Answer(null, quote));
+    return StatusCode(200, Answer(requestId, quote));
 }
 ```
 
-* `{id}` in the route is passed to the method by name, so the parameter has to be called `id`.
-* `QuoteStore.Find` returns a `Quote`, or `null` when no quote has that Id. The `?` after `Quote` tells C# the result can be null.
-* `Ok` sends the answer with a 200 status. `Rejected` comes from the base class and sends the 404 answer.
+* A GET has no body, so the RequestId comes from the query string. It is optional here, so the route works without it.
+* A RequestId that is present but blank gets a 400 with its message.
+* A missing quote gets a 404, and the answer names the Id it looked for.
 
 ## The answer
 
 ```csharp
-decimal totalPaid = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
-return new { RequestId = requestId, Success = true, Errors = new List<string>(), quote.Id, ... };
+answer["TotalPaid"] = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
 ```
 
-* An anonymous object has no class name. ASP.NET Core writes its properties as JSON, in the order you list them.
-* The envelope comes first, then the quote's fields, then `TotalPaid`.
+* `TotalPaid` is the monthly payment times the number of months, rounded to the cent. The store doesn't keep it, so the answer works it out each time.
+* `Answer` builds the same fields for every quote route, so a caller always sees one shape.
 
-## The store
+## Try it
 
-`QuoteStore.cs` holds the quotes the other hosts also use. It starts with the seed quote, so the route has a quote to return on the first request. It lasts only as long as the server runs.
+With the server running, open [http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7](http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7) in your browser. You should see the seed quote with a `TotalPaid` of 10327.92.
 
-## Check it
+Then open [http://localhost:5000/loan-quotes/no-such-id](http://localhost:5000/loan-quotes/no-such-id). You should see a 404 answer that names the Id.
 
-Send GET `/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7`. You should get the seed quote with `TotalPaid` of 10327.92.
+## Check it automatically
 
-Send the same request with an Id that doesn't exist, such as `00000000-0000-4000-8000-0000000000ff`. You should get 404 with the message "No quote has that Id."
+With the server running, run `dotnet test` in a second pwsh window, or click the **Test** button in the lesson runner. The tests cover the seed quote, the echoed RequestId, the blank RequestId, and the 404.

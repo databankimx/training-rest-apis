@@ -1,6 +1,7 @@
-// Ping and Test on ASP.NET Core MVC. It listens on http://localhost:5000, the address the lessons use.
+// The reference server for the loan calculator on ASP.NET Core MVC, with controllers.
+// Start it with `dotnet run` from the project folder. It listens on http://127.0.0.1:5000.
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls("http://localhost:5000");
+builder.WebHost.UseUrls("http://127.0.0.1:5000");
 
 builder.Services.AddControllers().AddJsonOptions(options =>
 {

@@ -4,14 +4,16 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LoanCalculator.Ch15.Mvc.Controllers;
 
-// Ping, and the two Test endpoints. Both Test endpoints give the same answer.
+// Ping, and the two Test routes. Both Test routes give the same answer.
 public sealed class CoreController : ApiControllerBase
 {
     [HttpGet("")]
+    [ProducesResponseType(200)]
     public ContentResult Index() =>
         Content("Loan Calculator reference server. Try GET /ping.", "text/plain");
 
     [HttpGet("ping")]
+    [ProducesResponseType(200)]
     public ContentResult Ping()
     {
         string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
@@ -19,6 +21,9 @@ public sealed class CoreController : ApiControllerBase
     }
 
     [HttpPost("test")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(415)]
     public async Task<IActionResult> Test()
     {
         if (!Requests.IsJson(Request))
@@ -40,9 +45,11 @@ public sealed class CoreController : ApiControllerBase
     }
 
     [HttpGet("test/{requestId}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
     public IActionResult TestByUrl(string requestId) => Answer(requestId);
 
-    // The one answer both Test endpoints give: the same RequestId, back as a successful response.
+    // The one answer both Test routes give: the same RequestId, back as a successful response.
     private IActionResult Answer(string? requestId)
     {
         if (string.IsNullOrWhiteSpace(requestId))

@@ -4,16 +4,54 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LoanCalculator.Ch15.Mvc.Controllers;
 
-// The loan quote endpoints. The quotes live in QuoteStore, so they last only as long as the server runs.
+// The loan quote routes. The quotes live in the store, so they last only as long as the server runs.
 public sealed class QuotesController : ApiControllerBase
 {
-    // The terms a create body carries. The record's constructor matches the property names in the body.
-    public sealed record CreateBody(string RequestId, decimal Amount, decimal AnnualRate, int TermMonths);
+    // The answer every quote route sends: the RequestId when there is one, then Success and Errors, then the quote's fields.
+    private static Dictionary<string, object?> Answer(string? requestId, Quote quote)
+    {
+        var answer = new Dictionary<string, object?>();
+        if (requestId is not null)
+        {
+            answer["RequestId"] = requestId;
+        }
+        answer["Success"] = true;
+        answer["Errors"] = new List<string>();
+        answer["Id"] = quote.Id;
+        answer["Amount"] = quote.Amount;
+        answer["AnnualRate"] = quote.AnnualRate;
+        answer["TermMonths"] = quote.TermMonths;
+        answer["MonthlyPayment"] = quote.MonthlyPayment;
+        answer["Status"] = quote.Status;
+        // TotalPaid is the monthly payment times the number of months, rounded to the cent.
+        answer["TotalPaid"] = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
+        return answer;
+    }
 
-    // The answer for a quote. A named type lets Swashbuckle describe the 200 and 201 responses, so the example can attach to them.
-    public sealed record QuoteAnswer(string? RequestId, bool Success, List<string> Errors, string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status, decimal TotalPaid);
+    [HttpGet("loan-quotes/{id}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(404)]
+    public IActionResult GetQuote(string id)
+    {
+        string? requestId = null;
+        if (Request.Query.TryGetValue("RequestId", out var values))
+        {
+            requestId = values.ToString();
+            if (string.IsNullOrWhiteSpace(requestId))
+            {
+                return Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+            }
+        }
+        Quote? quote = QuoteStore.Find(id);
+        if (quote is null)
+        {
+            return Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
+        }
+        return StatusCode(200, Answer(requestId, quote));
+    }
 
-    // Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
+    // Checks that each term is present and is a number. A missing term, or one of the wrong type, adds its message.
     private static List<string> CheckTerms(JsonElement body)
     {
         var errors = new List<string>();
@@ -22,8 +60,9 @@ public sealed class QuotesController : ApiControllerBase
             if (!body.TryGetProperty(name, out var value))
             {
                 errors.Add($"{name} is required.");
+                continue;
             }
-            else if (value.ValueKind != JsonValueKind.Number)
+            if (value.ValueKind != JsonValueKind.Number)
             {
                 errors.Add($"{name} must be a number.");
             }
@@ -35,64 +74,56 @@ public sealed class QuotesController : ApiControllerBase
         return errors;
     }
 
-    // POST /loan-quotes creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
-    [HttpPost("loan-quotes")]
-    [ProducesResponseType(typeof(QuoteAnswer), 201)]
-    [ProducesResponseType(400)]
-    [ProducesResponseType(415)]
-    [ProducesResponseType(422)]
-    public async Task<IActionResult> CreateQuote()
+    // Reads the body and the optional RequestId. Returns the error answer itself when something is wrong.
+    private async Task<(JsonElement? Body, string? RequestId, IActionResult? Error)> ReadRequest()
     {
         if (!Requests.IsJson(Request))
         {
-            return RejectUnsupportedType();
+            return (null, null, RejectUnsupportedType());
         }
         var errors = new List<string>();
         var body = await Requests.ReadBodyAsync(Request, errors);
         if (body is null)
         {
-            return Rejected(400, null, errors);
+            return (null, null, Rejected(400, null, errors));
         }
-        string? requestId = Requests.ReadRequestId(body.Value, errors);
+        string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
         if (errors.Count > 0)
         {
-            return Rejected(400, null, errors);
+            return (null, null, Rejected(400, null, errors));
         }
-        errors.AddRange(CheckTerms(body.Value));
+        return (body, requestId, null);
+    }
+
+    [HttpPost("loan-quotes")]
+    [ProducesResponseType(201)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(415)]
+    public async Task<IActionResult> CreateQuote()
+    {
+        var (body, requestId, error) = await ReadRequest();
+        if (error is not null)
+        {
+            return error;
+        }
+        // Check that each term is present and is a number. Then check the rules, but only when the shapes are right.
+        var errors = CheckTerms(body!.Value);
         if (errors.Count > 0)
         {
             return Rejected(400, requestId, errors);
         }
-        CreateBody loan = body.Value.Deserialize<CreateBody>()!;
-        errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
+        JsonElement terms = body.Value;
+        decimal amount = terms.GetProperty("Amount").GetDecimal();
+        decimal annualRate = terms.GetProperty("AnnualRate").GetDecimal();
+        int termMonths = terms.GetProperty("TermMonths").GetInt32();
+        errors = Validation.ValidateTerms(amount, annualRate, termMonths);
         if (errors.Count > 0)
         {
-            return Rejected(422, requestId, errors);
+            return Rejected(400, requestId, errors);
         }
-        decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
-        Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
-        Response.Headers["Location"] = $"/loan-quotes/{quote.Id}";
+        decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+        Quote quote = QuoteStore.Add(amount, annualRate, termMonths, payment);
+        Response.Headers.Location = $"/loan-quotes/{quote.Id}";
         return StatusCode(201, Answer(requestId, quote));
-    }
-
-    // GET /loan-quotes/{id} answers with the quote and its TotalPaid, or 404 when no quote has that Id.
-    [HttpGet("loan-quotes/{id}")]
-    [ProducesResponseType(typeof(QuoteAnswer), 200)]
-    [ProducesResponseType(404)]
-    public IActionResult GetQuote(string id)
-    {
-        Quote? quote = QuoteStore.Find(id);
-        if (quote is null)
-        {
-            return Rejected(404, null, new List<string> { "No quote has that Id." });
-        }
-        return Ok(Answer(null, quote));
-    }
-
-    // The answer for a quote: the response base first, then the quote's own fields.
-    private static QuoteAnswer Answer(string? requestId, Quote quote)
-    {
-        decimal totalPaid = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
-        return new QuoteAnswer(requestId, true, new List<string>(), quote.Id, quote.Amount, quote.AnnualRate, quote.TermMonths, quote.MonthlyPayment, quote.Status, totalPaid);
     }
 }

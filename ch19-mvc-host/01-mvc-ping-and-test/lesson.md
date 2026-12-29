@@ -7,6 +7,8 @@ The complete files for this step are in the Complete files lesson after this one
 ## Start the host
 
 ```csharp
+builder.WebHost.UseUrls("http://127.0.0.1:5000");
+
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.PropertyNamingPolicy = null;
@@ -14,11 +16,26 @@ builder.Services.AddControllers().AddJsonOptions(options =>
 
 var app = builder.Build();
 app.MapControllers();
+app.Run();
 ```
 
-* `AddControllers` registers the controller support. Nothing else is needed for the routes in this step.
-* `PropertyNamingPolicy = null` sends the property names the way you wrote them in C#, such as `RequestId`. Without it, ASP.NET Core would change them to camel case.
-* `MapControllers` connects every controller to its routes.
+* `UseUrls` sets the address the host listens on. It uses `127.0.0.1`, the same address the tests call.
+* `AddControllers` registers the controller support. `MapControllers` connects every controller to its routes.
+* `PropertyNamingPolicy = null` sends the property names the way you wrote them in C#, such as `RequestId`. Without it, ASP.NET Core changes them to camel case.
+
+## The base controller
+
+```csharp
+public abstract class ApiControllerBase : ControllerBase
+{
+    protected IActionResult Rejected(int status, string? requestId, List<string> errors) =>
+        StatusCode(status, new ResponseBase { RequestId = requestId, Success = false, Errors = errors });
+}
+```
+
+* `ControllerBase` is the class every MVC controller derives from. Deriving from `ApiControllerBase` adds the shared helpers to each controller.
+* `Rejected` builds every error answer in one place, so each error has the same shape.
+* `ResponseBase` is the envelope from the shared library. Its `RequestId` is left out of the answer when it is null.
 
 ## Ping
 
@@ -45,13 +62,15 @@ public async Task<IActionResult> Test()
     {
         return RejectUnsupportedType();
     }
-    // ...the body and RequestId checks follow.
+    var errors = new List<string>();
+    var body = await Requests.ReadBodyAsync(Request, errors);
+    // The RequestId check and the answer follow.
 }
 ```
 
-* The method is `async` because it waits for the body to arrive, and it returns `Task<IActionResult>`.
-* `Request` is the request being answered. The checks in `Requests` read the headers and the body.
-* A body that isn't JSON gets the contract's 415 answer. The base class's `RejectUnsupportedType` builds it.
+* The method is `async` because it waits for the body to arrive. It returns `Task<IActionResult>`.
+* A body that isn't JSON gets the 415 answer. `RejectUnsupportedType` builds it.
+* `Requests` is a copy of the helper from Describing the API, so the checks match that code exactly.
 
 ## Test by URL
 
@@ -61,15 +80,20 @@ public IActionResult TestByUrl(string requestId) => Answer(requestId);
 ```
 
 * `{requestId}` is a placeholder in the route. ASP.NET Core passes its value to the method by name.
+* Both Test routes use the same `Answer` helper, so they always give the same answer.
 
-## Check it
+## Try it
 
-Send GET `/ping`. You should see a time stamp and the words "Loan Calculator is online."
+You can start the host in either of two ways:
 
-Then send POST `/test` with this body:
+* Run `dotnet run` in a pwsh window in your project folder.
+* Click the **Start server** button in the lesson runner.
 
-```json
-{ "RequestId": "step-1" }
-```
+Then open [http://localhost:5000/ping](http://localhost:5000/ping) in your browser. You should see a time stamp and the words "Loan Calculator is online."
 
-The answer should echo `step-1` with `Success` set to true.
+## Check it automatically
+
+You can run the tests in either of two ways, with the server running:
+
+* Run `dotnet test` in a second pwsh window in your project folder.
+* Click the **Test** button in the lesson runner.

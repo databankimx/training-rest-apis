@@ -1,27 +1,45 @@
 # Homework: The ASP.NET Core MVC Host
 
-Each item is a design question. Write your answer first, then open the spoiler.
+Each item is a question about the MVC host. Write your answer first, then open the spoiler to check it.
 
-## Item 1: Attributes or calls?
+## Item 1: Attributes or a separate description file
 
-MVC writes each route as an attribute on a controller method. Minimal APIs write each route as a call. A team asks which of these differences are fine to keep and which must match the contract. Give one example of each kind.
+The MVC host describes its routes with attributes on each action. A host could also keep the description in a separate file. What do you gain by using attributes, and what do you lose?
 
 ~~~spoiler
-How a route is declared is the host's own choice, because it is a framework tool. The routes, the JSON bodies, the status codes, and the response shape must match the contract, or a client written for another host fails on this one.
+The attributes sit next to the code they describe, so a route and its answers change together. The cost is that the description is spread over the controllers, and a reader has to look at several files to see the whole API. A separate file keeps the whole description in one place, but it can drift from the code unless someone keeps the two in step.
 ~~~
 
-## Item 2: A route left out of the filter
+## Item 2: Why the create body is read by hand
 
-The MVC host filters its description in one place, in `DocInclusionPredicate`. A developer adds a new action and forgets to add it to the list. What does the page show, and how would you catch the mistake?
+MVC can bind a body to a class on its own. The create route reads the body by hand instead. Why might that matter for the contract?
 
 ~~~spoiler
-The page leaves the new action out. The description is then incomplete, but it is not wrong. To catch the mistake, compare the documented paths and status codes with the answers the host really gives, using checks that run against the host.
+MVC's own binding gives its own messages, and it checks the fields in its own order. The contract sets its messages and its order, so every host must give the same answer. Reading the body by hand keeps the checks and the messages the contract asks for.
 ~~~
 
-## Item 3: A changed status code
+## Item 3: Where each answer field comes from
 
-A developer changes the create route so it answers 200 instead of 201, but the description still shows 201. What is wrong, and what check would catch it?
+A caller sends a create request with `"Amount": 10000`, `"AnnualRate": 0.06`, and `"TermMonths": 12`. Which fields of the answer come from the shared library, and which come from the store?
 
 ~~~spoiler
-The description now promises an answer the host no longer gives, which is worse than a gap. A check that compares each documented status code with the real answer fails as soon as the two differ.
+`MonthlyPayment` comes from `Payment.MonthlyPaymentFor`, the calculator in the shared library. `Id` and `Status` come from `QuoteStore.Add`. `TotalPaid` comes from `Answer`, which works it out from the other fields.
+~~~
+
+## Item 4: Why the attributes don't change behavior
+
+The description step adds `ProducesResponseType` attributes to every action. Why do those attributes leave the answers the same, and why does the test for the description still pass?
+
+~~~spoiler
+The attributes only describe the answers. They don't run and they don't change what the action returns, so the answers are the same. The description test checks that the routes appear in the description, which the attributes don't affect.
+~~~
+
+## Item 5: What a different host may change
+
+Write a short note, in your own words, that answers this question: which parts of the MVC host may a different host do differently, and which parts must match the contract exactly?
+
+Your note should mention the routes, the status codes, the field names, and the order of the checks. It should also name one thing from this chapter that a different framework would do with a different tool.
+
+~~~spoiler
+A different host may change how it is built: the framework, the project layout, how it reads the body, and the tool that writes the description. It must match the routes, the field names, the status codes, the response envelope, and the order of the checks. A good note names a specific case, such as Swashbuckle writing the description from attributes, where a different host might write it from a file.
 ~~~

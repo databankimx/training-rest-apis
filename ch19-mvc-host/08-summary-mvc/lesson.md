@@ -1,51 +1,53 @@
 # Summary: The ASP.NET Core MVC Host
 
-## What you built
+ASP.NET Core MVC gives you controllers. Each route is an attribute on a method, the checks sit in one place in the order the contract sets, and Swashbuckle writes the description from the attributes.
 
-* A controller that answers Ping, Test, reading one quote, creating a quote, and the validation cases.
-* A description from Swashbuckle, filtered in one place so the page shows only the finished routes, with examples added for each answer.
-* A deployment step that reads the port from the environment and runs the app on the server.
+## What the host does
 
-## The rules to remember
+* It answers Ping and Test, reads one quote, and creates a quote with 201 Created and a Location header.
+* It checks the Content-Type and the JSON before it looks at the values.
+* It sends every error in one shape, with every problem listed in `Errors`.
+* It serves the description at `/openapi.json` and the Swagger page at `/docs`.
+* It reads its address from PORT and HOST, so the same code runs on a server.
 
-* A route needs a route attribute that names its method and path.
-* The filter in `DocInclusionPredicate` decides which routes the page shows, so add a finished route to it.
-* A documented status code is a promise. When the host changes an answer, change the description too.
-
-## Check yourself
+## Check your understanding
 
 ```quiz
-Where does the MVC host decide which routes the description shows?
-○ On each route's attribute only.
-→ The attribute names the route. It doesn't decide what the page shows.
-○ In the list of examples on the Swagger page.
-→ The examples come from the code. They don't choose the routes.
-◉ In `DocInclusionPredicate`, in one place.
-→ Right. The predicate keeps only the routes that are finished.
-○ The page shows every route the app maps, without a filter.
-→ This host filters the routes. Without the filter, unfinished routes would appear.
+Which status does the host send when a create request has no JSON Content-Type?
+○ 400 Bad Request.
+→ 400 is for a body that is JSON but has a wrong or missing value, or that is not valid JSON.
+○ 404 Not Found.
+→ 404 means no quote has the Id in the address. It has nothing to do with the Content-Type.
+○ 201 Created.
+→ 201 is for a successful create, not for a body the host cannot read.
+◉ 415 Unsupported Media Type.
+→ Right. The host checks the Content-Type before it reads the body as JSON.
 ```
 
 ```quiz
-What does a controller method need to answer a route?
-◉ A route attribute, such as HttpGet, that names the method and the path.
-→ Right. The attribute tells ASP.NET Core which requests the method answers.
-○ A line in the Swagger page.
-→ The page is built from the code, not the other way around.
-○ A listing in a separate description file.
-→ This host builds its description from the code.
-○ A separate server for each route.
-→ All routes run on the same host.
+Why does the create route read the body by hand instead of letting MVC bind it?
+◉ Because MVC's own messages and order would differ from the contract.
+→ Right. Reading the body by hand keeps the messages and the order the contract sets.
+○ Because MVC cannot read a JSON body.
+→ MVC reads JSON bodies well. The reason is that the contract sets the messages and the order.
+○ Because the store needs the raw body.
+→ The store takes the terms, not the raw body.
+○ Because the Location header needs the body.
+→ The Location header comes from the new quote's Id, not from the body.
 ```
 
 ```quiz
-What does a successful create answer under the contract?
-○ 200 with an empty body.
-→ A create makes a new quote, so the answer is 201.
-○ 204 with no body.
-→ 204 is used by the delete route, not by create.
-○ 302 to the Swagger page.
-→ A redirect is not the answer to a create.
-◉ 201 with the quote and a Location header that names the new address.
-→ Right. The Location header tells the client where the new quote lives.
+What does a `ProducesResponseType` attribute change?
+○ What the action returns.
+→ The attribute doesn't change the answer. The action still returns what it always did.
+○ The status code the host sends.
+→ The status code comes from the action. The attribute only describes it.
+○ Which routes the host listens on.
+→ Routes come from the route attributes, such as `HttpGet`.
+◉ What the Swagger page shows for each route.
+→ Right. The attribute describes an answer, and Swashbuckle writes it into the description.
 ```
+
+## Next
+
+The next chapter builds the same host in another framework. Its checks, routes, and answers are the same, and only the framework changes.

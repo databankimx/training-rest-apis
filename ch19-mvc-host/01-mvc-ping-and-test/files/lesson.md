@@ -1,13 +1,95 @@
 # Complete Files for Ping and Test in ASP.NET Core MVC
 
-Copy the files below into your project. They are complete, so each one replaces the copy you have from an earlier step.
-
-### `Program.cs`
+~~~paths
+@all
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier lesson.
+### `ReferenceServer.Tests\QuoteTests.cs`
 
 ```csharp
-// Ping and Test on ASP.NET Core MVC. It listens on http://localhost:5000, the address the lessons use.
+// Automatic checks for this step. The server must already be running. BASE_URL sets its address.
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using NUnit.Framework;
+
+namespace LoanCalculator.Ch15.Mvc.Tests;
+
+[TestFixture]
+public class PingAndTestTests
+{
+    private static readonly HttpClient Client = new()
+    {
+        BaseAddress = new Uri(Environment.GetEnvironmentVariable("BASE_URL") ?? "http://127.0.0.1:5000"),
+    };
+
+    // Send one request. Returns the status, the body text, and the response headers.
+    private static async Task<(int Status, string Text, HttpResponseHeaders Headers)> Send(HttpMethod method, string path, string? body = null, string contentType = "application/json")
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (body is not null)
+        {
+            request.Content = new StringContent(body, Encoding.UTF8, contentType);
+        }
+        var response = await Client.SendAsync(request);
+        return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(), response.Headers);
+    }
+
+    // The Errors list of an answer, as text.
+    private static List<string> ErrorsOf(string text) =>
+        JsonDocument.Parse(text).RootElement.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()!).ToList();
+
+    private const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+    [Test]
+    public async Task PingSaysTheServerIsOnline()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/ping");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(text, Does.Contain("Loan Calculator is online"));
+    }
+
+    [Test]
+    public async Task TestEchoesTheRequestId()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/test", "{\"RequestId\":\"step-1\"}");
+        var answer = JsonDocument.Parse(text).RootElement;
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(answer.GetProperty("RequestId").GetString(), Is.EqualTo("step-1"));
+        Assert.That(answer.GetProperty("Success").GetBoolean(), Is.True);
+    }
+
+    [Test]
+    public async Task TestRefusesABodyThatIsNotJsonWith415()
+    {
+        var (status, _, _) = await Send(HttpMethod.Post, "/test", "RequestId=123", "text/plain");
+        Assert.That(status, Is.EqualTo(415));
+    }
+
+    [Test]
+    public async Task TestRefusesAMissingRequestIdWith400()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/test", "{}");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "RequestId is required." }));
+    }
+
+    [Test]
+    public async Task TestByUrlEchoesTheRequestId()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/test/xyz789");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(JsonDocument.Parse(text).RootElement.GetProperty("RequestId").GetString(), Is.EqualTo("xyz789"));
+    }
+}
+```
+
+### `ReferenceServer\Program.cs`
+
+```csharp
+// The reference server for the loan calculator on ASP.NET Core MVC, with controllers.
+// Start it with `dotnet run` from the project folder. It listens on http://127.0.0.1:5000.
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls("http://localhost:5000");
+builder.WebHost.UseUrls("http://127.0.0.1:5000");
 
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
@@ -20,7 +102,7 @@ app.MapControllers();
 app.Run();
 ```
 
-### `Requests.cs`
+### `ReferenceServer\Requests.cs`
 
 ```csharp
 using System.Text.Json;
@@ -58,7 +140,23 @@ public static class Requests
         }
     }
 
-    // RequestId must be a string that isn't empty or only spaces.
+    // RequestId is optional in a body. When the body has one, it must be a string that isn't empty or only spaces.
+    // Returns null when there is none, or when it fails, and adds the message in the second case.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
+
+    // The Test endpoints require RequestId: it must be a string that isn't empty or only spaces.
     public static string? ReadRequestId(JsonElement body, List<string> errors)
     {
         if (body.TryGetProperty("RequestId", out var element)
@@ -73,7 +171,7 @@ public static class Requests
 }
 ```
 
-### `Controllers/ApiControllerBase.cs`
+### `ReferenceServer\Controllers\ApiControllerBase.cs`
 
 ```csharp
 using LoanCalculator;
@@ -81,7 +179,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LoanCalculator.Ch15.Mvc.Controllers;
 
-// The shared responses for every controller. Each error answer is a response base with Success set to false.
+// The shared answers for every controller. Each error answer is a response base with Success set to false.
 public abstract class ApiControllerBase : ControllerBase
 {
     protected IActionResult Rejected(int status, string? requestId, List<string> errors) =>
@@ -92,7 +190,7 @@ public abstract class ApiControllerBase : ControllerBase
 }
 ```
 
-### `Controllers/CoreController.cs`
+### `ReferenceServer\Controllers\CoreController.cs`
 
 ```csharp
 using System.Globalization;
@@ -101,7 +199,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LoanCalculator.Ch15.Mvc.Controllers;
 
-// Ping, and the two Test endpoints. Both Test endpoints give the same answer.
+// Ping, and the two Test routes. Both Test routes give the same answer.
 public sealed class CoreController : ApiControllerBase
 {
     [HttpGet("")]
@@ -139,7 +237,7 @@ public sealed class CoreController : ApiControllerBase
     [HttpGet("test/{requestId}")]
     public IActionResult TestByUrl(string requestId) => Answer(requestId);
 
-    // The one answer both Test endpoints give: the same RequestId, back as a successful response.
+    // The one answer both Test routes give: the same RequestId, back as a successful response.
     private IActionResult Answer(string? requestId)
     {
         if (string.IsNullOrWhiteSpace(requestId))
@@ -150,3 +248,5 @@ public sealed class CoreController : ApiControllerBase
     }
 }
 ```
+
+~~~
