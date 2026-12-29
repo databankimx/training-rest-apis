@@ -1,51 +1,53 @@
-# Summary: The ASP.NET Core Minimal API Host
+# Summary: The Minimal API Host
 
-## What you built
+Minimal APIs put each route next to its code. The checks sit in one place in the order the contract sets, and Swashbuckle writes the description from the metadata on each route.
 
-* A host with one `MapGet` or `MapPost` call for each route, answering Ping, Test, reading one quote, creating a quote, and the validation cases.
-* A description from Swashbuckle, where each unfinished route is hidden with a call on that route.
-* A deployment step that reads the port from the environment and runs the app on the server.
+## What the host does
 
-## The rules to remember
+* It answers Ping and Test, reads one quote, and creates a quote with 201 Created and a Location header.
+* It checks the Content-Type and the JSON before it looks at the values.
+* It sends every error in one shape, with every problem listed in `Errors`.
+* It serves the description at `/openapi.json` and the Swagger page at `/docs`.
+* It reads its address from PORT and HOST, so the same code runs on a server.
 
-* Minimal APIs have no controller attributes to filter, so each route carries its own setting.
-* JSON names stay as the contract writes them, because the host sets the naming for its responses.
-* A create answers 201 and sends the Location header of the new quote.
-
-## Check yourself
+## Check your understanding
 
 ```quiz
-Why does a Minimal API route need its own call to control the description?
-○ Minimal APIs cannot be described at all.
-→ They can. Swashbuckle describes them.
-○ Minimal APIs answer every route with the same status code.
-→ Each route answers with its own status code.
-○ The description reads the route names from the Swagger page.
-→ The description comes from the code of each route.
-◉ Minimal APIs have no controller attributes to filter, so each route carries its own setting.
-→ Right. Each route decides for itself whether the page shows it.
+Which status does the host send when a create request has no JSON Content-Type?
+○ 400 Bad Request.
+→ 400 is for a body that is JSON but has a wrong or missing value, or that is not valid JSON.
+○ 404 Not Found.
+→ 404 means no quote has the Id in the address. It has nothing to do with the Content-Type.
+○ 201 Created.
+→ 201 is for a successful create, not for a body the host cannot read.
+◉ 415 Unsupported Media Type.
+→ Right. The host checks the Content-Type before it reads the body as JSON.
 ```
 
 ```quiz
-What does `ConfigureHttpJsonOptions` keep in the JSON?
-○ Every property in lowercase.
-→ That is the opposite of what this line does.
-◉ The property names as they are written in C#, such as `RequestId`.
-→ Right. The contract's names stay as they are.
-○ The example bodies for the Swagger page.
-→ The examples come from the route metadata, not from this setting.
-○ The port the host listens on.
-→ The port comes from the environment at deployment.
+Which call sets the Location header on a created quote?
+○ `Results.Ok`.
+→ `Results.Ok` answers 200 with a body. It doesn't set a Location header.
+○ `Answers.QuoteBody`.
+→ `QuoteBody` builds the fields of the answer. It doesn't set headers.
+◉ `Results.Created`.
+→ Right. Its first argument is the address of the new quote, and it becomes the Location header.
+○ `MapPost`.
+→ `MapPost` ties the route to its code. The header comes from `Results.Created`.
 ```
 
 ```quiz
-What does `Results.Created` send for a new quote?
-◉ A 201 status, and a Location header with the address of the new quote.
-→ Right. The contract asks for both.
-○ A 200 status with no body.
-→ A create answers 201, not 200.
-○ A 302 redirect to the Swagger page.
-→ A redirect is not the answer to a create.
-○ A 204 status with the quote left out.
-→ The quote is part of the answer.
+What does `Produces` change?
+○ What the route returns.
+→ `Produces` doesn't change the answer. The route still returns what it always did.
+○ The status code the host sends.
+→ The status code comes from the route. `Produces` only describes it.
+○ Which address the host listens on.
+→ The address comes from `UseUrls`.
+◉ What the Swagger page shows for each route.
+→ Right. `Produces` describes an answer, and Swashbuckle writes it into the description.
 ```
+
+## Next
+
+The next chapter builds the same host in another framework. Its checks, routes, and answers are the same, and only the framework changes.

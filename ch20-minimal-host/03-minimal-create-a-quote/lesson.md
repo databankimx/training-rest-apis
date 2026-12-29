@@ -1,35 +1,51 @@
-# Create a Quote in ASP.NET Core Minimal APIs
+# Create a Quote in Minimal APIs
 
-This step adds the route that creates a quote. It reads the terms from the body, works out the monthly payment, stores the quote, and answers 201 with the address of the new quote in the `Location` header.
+This step adds the route that creates a quote. A caller sends the loan terms in a JSON body, and the host calculates the payment, stores the quote, and answers 201 Created with a `Location` header.
+
+This step trusts the body once it is a JSON object. A body with wrong or missing terms isn't refused with a clear answer yet. That comes in the next step, so you can see the happy path first.
 
 The complete files for this step are in the Complete files lesson after this one.
 
-## The route
+## The create route
 
 ```csharp
 app.MapPost("/loan-quotes", async (HttpRequest request) =>
 {
-    CreateBody body = (await JsonSerializer.DeserializeAsync<CreateBody>(request.Body))!;
-    decimal payment = Payment.MonthlyPaymentFor(body.Amount, body.AnnualRate, body.TermMonths);
-    Quote quote = QuoteStore.Add(body.Amount, body.AnnualRate, body.TermMonths, payment);
-    return Results.Created($"/loan-quotes/{quote.Id}", Answers.ForQuote(body.RequestId, quote));
+    // The JSON and body checks come first, as in the read-one step.
+    var body = await Requests.ReadBodyAsync(request, errors);
+    string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
+    System.Text.Json.JsonElement terms = body.Value;
+    decimal amount = terms.GetProperty("Amount").GetDecimal();
+    decimal annualRate = terms.GetProperty("AnnualRate").GetDecimal();
+    int termMonths = terms.GetProperty("TermMonths").GetInt32();
+    decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+    Quote quote = QuoteStore.Add(amount, annualRate, termMonths, payment);
+    return Results.Created($"/loan-quotes/{quote.Id}", Answers.QuoteBody(requestId, quote));
 });
 ```
 
-* `JsonSerializer.DeserializeAsync` reads the body into a `CreateBody` record. The `!` tells C# the result isn't null, because this step trusts the body.
-* `Payment.MonthlyPaymentFor` comes from the shared sample, so the payment matches the other hosts.
-* `Results.Created` sends a 201 status and sets the `Location` header from the address you pass in. Minimal APIs don't need a separate header line.
+The full route is in the complete files. The lines above show the part that is new in this step.
 
-## The record
+* `Payment.MonthlyPaymentFor` is the calculator from the shared library. It works out the monthly payment.
+* `QuoteStore.Add` saves the quote. The store makes the Id and sets the status to Open.
+* `Results.Created` answers 201 Created. Its first argument is the address of the new quote, and it becomes the `Location` header.
 
-`CreateBody.cs` describes the shape of the body. The parameter names match the JSON names, so the serializer fills each one.
+## The Location header
 
-## Check it
+A caller that creates a quote needs to know where to find it. `Results.Created` sets the `Location` header for you, so the caller doesn't have to build the address.
 
-Send POST `/loan-quotes` with this body:
+## Try it
 
-```json
-{ "RequestId": "lesson-create", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12 }
+With the server running, send a POST to `/loan-quotes` with this body. The PowerShell command below does that, and prints the status and the Location header:
+
+```pwsh
+$response = Invoke-WebRequest -Method Post -Uri http://localhost:5000/loan-quotes -ContentType "application/json" -Body '{"RequestId":"step-3","Amount":10000,"AnnualRate":0.06,"TermMonths":12}'
+$response.StatusCode
+$response.Headers['Location']
 ```
 
-You should get 201. The answer holds the new quote with a `MonthlyPayment` of 860.66, and the response has a `Location` header that starts with `/loan-quotes/`.
+The status should be 201, the Location should start with `/loan-quotes/`, and the body should have `MonthlyPayment` 860.66.
+
+## Check it automatically
+
+With the server running, run `dotnet test` in a second pwsh window, or click the **Test** button in the lesson runner. The tests check the 201 answer, the Location header, and that the new quote can be read back.

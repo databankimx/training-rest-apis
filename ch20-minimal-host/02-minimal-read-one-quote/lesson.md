@@ -1,38 +1,51 @@
-# Read One Quote in ASP.NET Core Minimal APIs
+# Read One Quote in Minimal APIs
 
-This step adds the route that reads one quote. The quote's Id is in the address, and the lambda looks it up in the store.
+This step adds the route that reads one quote. The address names the quote by its Id, and the answer holds the quote's fields and its `TotalPaid`.
 
 The complete files for this step are in the Complete files lesson after this one.
 
-## The route
+## The read-one route
 
 ```csharp
-app.MapGet("/loan-quotes/{id}", (string id) =>
+app.MapGet("/loan-quotes/{id}", (string id, HttpRequest request) =>
 {
+    string? requestId = null;
+    if (request.Query.TryGetValue("RequestId", out var values))
+    {
+        requestId = values.ToString();
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return Answers.Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+        }
+    }
     Quote? quote = QuoteStore.Find(id);
     if (quote is null)
     {
-        return Answers.Rejected(404, null, new List<string> { "No quote has that Id." });
+        return Answers.Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
     }
-    return Results.Json(Answers.ForQuote(null, quote));
+    return Results.Ok(Answers.QuoteBody(requestId, quote));
 });
 ```
 
-* `{id}` is passed to the lambda as `id`.
-* `QuoteStore.Find` returns the quote, or `null` when no quote has that Id.
-* `Results.Json` sends the answer as JSON with a 200 status.
-* Both branches return `IResult`, so the lambda returns one type.
+* `{id}` in the route becomes the `id` parameter of the lambda.
+* A GET has no body, so the RequestId comes from the query string. It is optional here.
+* A RequestId that is present but blank gets a 400. A missing quote gets a 404, and the answer names the Id it looked for.
 
 ## The answer
 
-`Answers.ForQuote` builds the envelope. The RequestId, Success and Errors come first, then the quote's fields, then `TotalPaid`. The same helper builds the answer for the create route in a later step.
+```csharp
+answer["TotalPaid"] = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
+```
 
-## The store
+* `TotalPaid` is the monthly payment times the number of months, rounded to the cent. The store doesn't keep it, so the answer works it out each time.
+* `Answers.QuoteBody` builds the same fields for every quote route, so a caller always sees one shape.
 
-`QuoteStore.cs` holds the quotes the other hosts use. It starts with the seed quote, and it lasts only as long as the server runs.
+## Try it
 
-## Check it
+With the server running, open [http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7](http://localhost:5000/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7) in your browser. You should see the seed quote with a `TotalPaid` of 10327.92.
 
-Send GET `/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7`. You should get the seed quote with `TotalPaid` of 10327.92.
+Then open [http://localhost:5000/loan-quotes/no-such-id](http://localhost:5000/loan-quotes/no-such-id). You should see a 404 answer that names the Id.
 
-Send the same request with an Id that doesn't exist, such as `00000000-0000-4000-8000-0000000000ff`. You should get 404 with the message "No quote has that Id."
+## Check it automatically
+
+With the server running, run `dotnet test` in a second pwsh window, or click the **Test** button in the lesson runner. The tests cover the seed quote, the echoed RequestId, the blank RequestId, and the 404.

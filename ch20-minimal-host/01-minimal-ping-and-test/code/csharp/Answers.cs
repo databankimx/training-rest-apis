@@ -2,7 +2,7 @@ using LoanCalculator;
 
 namespace LoanCalculator.Ch15.Minimal;
 
-// The answers every route shares. Each error answer is a response base with Success set to false.
+// The answers every route shares. Each error is built here, so its shape never changes.
 public static class Answers
 {
     public static IResult Rejected(int status, string? requestId, List<string> errors) =>
@@ -18,6 +18,6 @@ public static class Answers
         {
             return Rejected(400, null, new List<string> { "RequestId is required." });
         }
-        return Results.Json(new ResponseBase { RequestId = requestId, Success = true });
+        return Results.Ok(new ResponseBase { RequestId = requestId, Success = true });
     }
 }

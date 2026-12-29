@@ -1,42 +1,42 @@
 using System.Globalization;
-using System.Text.Json;
+using Microsoft.OpenApi;
 using LoanCalculator;
 using LoanCalculator.Ch15.Minimal;
-using Microsoft.OpenApi;
 
-// The Minimal API host. A real server sets PORT and HOST. Without them, it listens on http://localhost:5000, the address the lessons use.
+// The Minimal API host, with its description. It listens on http://127.0.0.1:5000 unless PORT or HOST is set.
 var builder = WebApplication.CreateBuilder(args);
+// PORT and HOST come from the environment on a real server. Without them, the host uses 127.0.0.1 and port 5000.
+string host = Environment.GetEnvironmentVariable("HOST") ?? "127.0.0.1";
 string port = Environment.GetEnvironmentVariable("PORT") ?? "5000";
-string host = Environment.GetEnvironmentVariable("HOST") ?? "localhost";
 builder.WebHost.UseUrls($"http://{host}:{port}");
 
-// Send property names exactly as they are written in C#, the same as the MVC host does.
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
 
-// The description names the API. Swashbuckle builds it from the routes the app maps, and the routes marked
-// ExcludeFromDescription stay off the page.
+// Swashbuckle reads each route's metadata to build the description and the Swagger page.
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
-    options.SwaggerDoc("openapi", new OpenApiInfo { Title = "Loan Calculator", Version = "1.0", Description = "Quotes for loans. Each quote has an Id, and you use that Id in its address." });
+    options.SwaggerDoc("openapi", new OpenApiInfo
+    {
+        Title = "Loan Calculator",
+        Version = "1.0",
+        Description = "Quotes for loans. Each quote has an Id, and you use that Id in its address.",
+    });
 });
 
 var app = builder.Build();
 
-app.UseSwagger(options => options.RouteTemplate = "{documentName}.json");
-app.UseSwaggerUI(options =>
-{
-    options.SwaggerEndpoint("/openapi.json", "Loan Quote API");
-    options.RoutePrefix = "docs";
-});
-
-app.MapGet("/", () => Results.Text("Loan Calculator reference server. Try GET /ping.", "text/plain")).ExcludeFromDescription();
+app.MapGet("/", () => Results.Text("Loan Calculator reference server. Try GET /ping.", "text/plain"))
+    .WithSummary("The start page")
+    .Produces(200);
 
 app.MapGet("/ping", () =>
 {
     string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
     return Results.Text($"{stamp} - Loan Calculator is online", "text/plain");
-}).ExcludeFromDescription();
+})
+    .WithSummary("Check that the calculator is online")
+    .Produces(200);
 
 app.MapPost("/test", async (HttpRequest request) =>
 {
@@ -56,22 +56,40 @@ app.MapPost("/test", async (HttpRequest request) =>
         return Answers.Rejected(400, requestId, errors);
     }
     return Answers.Echo(requestId);
-}).ExcludeFromDescription();
+})
+    .WithSummary("Send a RequestId in a JSON body and get it back")
+    .Produces(200)
+    .Produces(400)
+    .Produces(415);
 
-app.MapGet("/test/{requestId}", (string requestId) => Answers.Echo(requestId)).ExcludeFromDescription();
+app.MapGet("/test/{requestId}", (string requestId) => Answers.Echo(requestId))
+    .WithSummary("Send a RequestId in the address and get it back")
+    .Produces(200)
+    .Produces(400);
 
-// GET /loan-quotes/{id} answers with the quote and its TotalPaid, or 404 when no quote has that Id.
-app.MapGet("/loan-quotes/{id}", (string id) =>
+app.MapGet("/loan-quotes/{id}", (string id, HttpRequest request) =>
 {
+    string? requestId = null;
+    if (request.Query.TryGetValue("RequestId", out var values))
+    {
+        requestId = values.ToString();
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return Answers.Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+        }
+    }
     Quote? quote = QuoteStore.Find(id);
     if (quote is null)
     {
-        return Answers.Rejected(404, null, new List<string> { "No quote has that Id." });
+        return Answers.Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
     }
-    return Results.Json(Answers.ForQuote(null, quote));
-});
+    return Results.Ok(Answers.QuoteBody(requestId, quote));
+})
+    .WithSummary("Read one loan quote by its Id")
+    .Produces(200)
+    .Produces(400)
+    .Produces(404);
 
-// POST /loan-quotes creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
 app.MapPost("/loan-quotes", async (HttpRequest request) =>
 {
     if (!Requests.IsJson(request))
@@ -84,25 +102,38 @@ app.MapPost("/loan-quotes", async (HttpRequest request) =>
     {
         return Answers.Rejected(400, null, errors);
     }
-    string? requestId = Requests.ReadRequestId(body.Value, errors);
+    string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
     if (errors.Count > 0)
     {
         return Answers.Rejected(400, null, errors);
     }
-    errors.AddRange(Requests.CheckTerms(body.Value));
+    errors = Checks.CheckTerms(body.Value);
     if (errors.Count > 0)
     {
         return Answers.Rejected(400, requestId, errors);
     }
-    CreateBody loan = body.Value.Deserialize<CreateBody>()!;
-    errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
+    System.Text.Json.JsonElement terms = body.Value;
+    decimal amount = terms.GetProperty("Amount").GetDecimal();
+    decimal annualRate = terms.GetProperty("AnnualRate").GetDecimal();
+    int termMonths = terms.GetProperty("TermMonths").GetInt32();
+    errors = Validation.ValidateTerms(amount, annualRate, termMonths);
     if (errors.Count > 0)
     {
-        return Answers.Rejected(422, requestId, errors);
+        return Answers.Rejected(400, requestId, errors);
     }
-    decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
-    Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
-    return Results.Created($"/loan-quotes/{quote.Id}", Answers.ForQuote(requestId, quote));
-});
+    decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+    Quote quote = QuoteStore.Add(amount, annualRate, termMonths, payment);
+    return Results.Created($"/loan-quotes/{quote.Id}", Answers.QuoteBody(requestId, quote));
+})
+    .WithSummary("Create a loan quote from its terms")
+    .Produces(201)
+    .Produces(400)
+    .Produces(415);
 
+app.UseSwagger(options => options.RouteTemplate = "{documentName}.json");
+app.UseSwaggerUI(options =>
+{
+    options.SwaggerEndpoint("/openapi.json", "Loan Calculator");
+    options.RoutePrefix = "docs";
+});
 app.Run();

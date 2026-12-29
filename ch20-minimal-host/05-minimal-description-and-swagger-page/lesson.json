@@ -1,10 +1,10 @@
 {
-  "title": "The Description and Swagger Page in ASP.NET Core Minimal APIs",
+  "title": "Swagger Page in Minimal APIs",
   "runtime": "none",
   "minutes": 20,
   "objective": "Describe the loan quote routes with Swashbuckle, hide the other routes from the description, and show the page at /docs.",
   "prerequisites": [
-    "Errors on Create in ASP.NET Core Minimal APIs"
+    "Errors on Create in Minimal APIs"
   ],
   "packages": [
     {

@@ -1,49 +1,276 @@
-# Complete Files for Deploying the ASP.NET Core Minimal API Host
+# Complete Files for Deploying the Minimal API Host
 
-Copy the files below into your project. They are complete, so each one replaces the copy you have from an earlier step.
+~~~paths
+@all
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier lesson.
+### `ReferenceServer.Tests\QuoteTests.cs`
 
-### `Program.cs`
+```csharp
+// Automatic checks for this step. The server must already be running. BASE_URL sets its address.
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using NUnit.Framework;
+
+namespace LoanCalculator.Ch15.Minimal.Tests;
+
+[TestFixture]
+public class DeploymentTests
+{
+    private static readonly HttpClient Client = new()
+    {
+        BaseAddress = new Uri(Environment.GetEnvironmentVariable("BASE_URL") ?? "http://127.0.0.1:5000"),
+    };
+
+    // Send one request. Returns the status, the body text, and the response headers.
+    private static async Task<(int Status, string Text, HttpResponseHeaders Headers)> Send(HttpMethod method, string path, string? body = null, string contentType = "application/json")
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (body is not null)
+        {
+            request.Content = new StringContent(body, Encoding.UTF8, contentType);
+        }
+        var response = await Client.SendAsync(request);
+        return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(), response.Headers);
+    }
+
+    // The Errors list of an answer, as text.
+    private static List<string> ErrorsOf(string text) =>
+        JsonDocument.Parse(text).RootElement.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()!).ToList();
+
+    private const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+    [Test]
+    public async Task PingSaysTheServerIsOnline()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/ping");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(text, Does.Contain("Loan Calculator is online"));
+    }
+
+    [Test]
+    public async Task TestEchoesTheRequestId()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/test", "{\"RequestId\":\"step-1\"}");
+        var answer = JsonDocument.Parse(text).RootElement;
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(answer.GetProperty("RequestId").GetString(), Is.EqualTo("step-1"));
+        Assert.That(answer.GetProperty("Success").GetBoolean(), Is.True);
+    }
+
+    [Test]
+    public async Task TestRefusesABodyThatIsNotJsonWith415()
+    {
+        var (status, _, _) = await Send(HttpMethod.Post, "/test", "RequestId=123", "text/plain");
+        Assert.That(status, Is.EqualTo(415));
+    }
+
+    [Test]
+    public async Task TestRefusesAMissingRequestIdWith400()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/test", "{}");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "RequestId is required." }));
+    }
+
+    [Test]
+    public async Task TestByUrlEchoesTheRequestId()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/test/xyz789");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(JsonDocument.Parse(text).RootElement.GetProperty("RequestId").GetString(), Is.EqualTo("xyz789"));
+    }
+
+    [Test]
+    public async Task ReadsTheSeedQuoteWithTotalPaid()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, $"/loan-quotes/{SeedId}");
+        var quote = JsonDocument.Parse(text).RootElement;
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(quote.GetProperty("Amount").GetDecimal(), Is.EqualTo(10000m));
+        Assert.That(quote.GetProperty("MonthlyPayment").GetDecimal(), Is.EqualTo(860.66m));
+        Assert.That(quote.GetProperty("TotalPaid").GetDecimal(), Is.EqualTo(10327.92m));
+        Assert.That(quote.GetProperty("Status").GetString(), Is.EqualTo("Open"));
+    }
+
+    [Test]
+    public async Task EchoesARequestIdFromTheQueryString()
+    {
+        var (_, text, _) = await Send(HttpMethod.Get, $"/loan-quotes/{SeedId}?RequestId=abc");
+        Assert.That(JsonDocument.Parse(text).RootElement.GetProperty("RequestId").GetString(), Is.EqualTo("abc"));
+    }
+
+    [Test]
+    public async Task RefusesABlankRequestIdWith400()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, $"/loan-quotes/{SeedId}?RequestId=%20");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "RequestId must be text that isn't blank." }));
+    }
+
+    [Test]
+    public async Task Answers404ForAnUnknownId()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/loan-quotes/no-such-id");
+        Assert.That(status, Is.EqualTo(404));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "No quote has the Id no-such-id." }));
+    }
+
+    [Test]
+    public async Task CreatesAQuoteWith201AndALocation()
+    {
+        var (status, text, headers) = await Send(HttpMethod.Post, "/loan-quotes", "{\"RequestId\":\"make-1\",\"Amount\":10000,\"AnnualRate\":0.06,\"TermMonths\":12}");
+        var quote = JsonDocument.Parse(text).RootElement;
+        Assert.That(status, Is.EqualTo(201));
+        Assert.That(headers.Location?.ToString(), Does.StartWith("/loan-quotes/"));
+        Assert.That(quote.GetProperty("RequestId").GetString(), Is.EqualTo("make-1"));
+        Assert.That(quote.GetProperty("MonthlyPayment").GetDecimal(), Is.EqualTo(860.66m));
+        Assert.That(quote.GetProperty("TotalPaid").GetDecimal(), Is.EqualTo(10327.92m));
+    }
+
+    [Test]
+    public async Task TheQuoteFromPostCanBeReadBack()
+    {
+        var (_, text, headers) = await Send(HttpMethod.Post, "/loan-quotes", "{\"Amount\":5000,\"AnnualRate\":0.05,\"TermMonths\":24}");
+        string location = headers.Location!.ToString();
+        var (status, readText, _) = await Send(HttpMethod.Get, location);
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(JsonDocument.Parse(readText).RootElement.GetProperty("Amount").GetDecimal(), Is.EqualTo(5000m));
+    }
+
+    [Test]
+    public async Task RefusesABodyThatIsNotJsonWith415()
+    {
+        var (status, _, _) = await Send(HttpMethod.Post, "/loan-quotes", "Amount=1", "text/plain");
+        Assert.That(status, Is.EqualTo(415));
+    }
+
+    [Test]
+    public async Task RefusesBrokenJsonWith400()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/loan-quotes", "{ broken");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "The body must be valid JSON." }));
+    }
+
+    [Test]
+    public async Task RefusesAJsonArrayWith400()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/loan-quotes", "[1,2]");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "The body must be a JSON object." }));
+    }
+
+    [Test]
+    public async Task ReportsAMissingTermWith400()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/loan-quotes", "{\"Amount\":1000,\"AnnualRate\":0.05}");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Does.Contain("TermMonths is required."));
+    }
+
+    [Test]
+    public async Task ReportsATermThatIsNotAWholeNumber()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/loan-quotes", "{\"Amount\":1000,\"AnnualRate\":0.05,\"TermMonths\":1.5}");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Does.Contain("TermMonths must be a whole number."));
+    }
+
+    [Test]
+    public async Task ReportsEveryRuleThatFails()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/loan-quotes", "{\"RequestId\":\"bad-1\",\"Amount\":0,\"AnnualRate\":2,\"TermMonths\":1000}");
+        var answer = JsonDocument.Parse(text).RootElement;
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(answer.GetProperty("RequestId").GetString(), Is.EqualTo("bad-1"));
+        var errors = ErrorsOf(text);
+        Assert.That(errors, Does.Contain("Amount must be greater than 0."));
+        Assert.That(errors, Does.Contain("AnnualRate must be between 0 and 1."));
+        Assert.That(errors, Does.Contain("TermMonths must be between 1 and 600."));
+    }
+
+    [Test]
+    public async Task RefusesABlankCreateRequestIdWith400()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/loan-quotes", "{\"RequestId\":\"  \",\"Amount\":1000,\"AnnualRate\":0.05,\"TermMonths\":12}");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "RequestId must be text that isn't blank." }));
+    }
+
+    [Test]
+    public async Task OpenApiJsonDescribesTheFiveRoutes()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/openapi.json");
+        var paths = JsonDocument.Parse(text).RootElement.GetProperty("paths");
+        Assert.That(status, Is.EqualTo(200));
+        foreach (string path in new[] { "/ping", "/test", "/test/{requestId}", "/loan-quotes", "/loan-quotes/{id}" })
+        {
+            Assert.That(paths.TryGetProperty(path, out _), Is.True, $"missing {path}");
+        }
+    }
+
+    [Test]
+    public async Task DocsServesTheSwaggerPageForThisApi()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/docs/index.html");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(text.ToLowerInvariant(), Does.Contain("swagger"));
+        Assert.That(text.ToLowerInvariant(), Does.Not.Contain("petstore"));
+    }
+
+    [Test]
+    public async Task TheDeployedHostStillAnswersPing()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/ping");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(text, Does.Contain("Loan Calculator is online"));
+    }
+}
+```
+
+### `ReferenceServer\Program.cs`
 
 ```csharp
 using System.Globalization;
-using System.Text.Json;
+using Microsoft.OpenApi;
 using LoanCalculator;
 using LoanCalculator.Ch15.Minimal;
-using Microsoft.OpenApi;
 
-// The Minimal API host. A real server sets PORT and HOST. Without them, it listens on http://localhost:5000, the address the lessons use.
+// The Minimal API host, with its description. It listens on http://127.0.0.1:5000 unless PORT or HOST is set.
 var builder = WebApplication.CreateBuilder(args);
+// PORT and HOST come from the environment on a real server. Without them, the host uses 127.0.0.1 and port 5000.
+string host = Environment.GetEnvironmentVariable("HOST") ?? "127.0.0.1";
 string port = Environment.GetEnvironmentVariable("PORT") ?? "5000";
-string host = Environment.GetEnvironmentVariable("HOST") ?? "localhost";
 builder.WebHost.UseUrls($"http://{host}:{port}");
 
-// Send property names exactly as they are written in C#, the same as the MVC host does.
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
 
-// The description names the API. Swashbuckle builds it from the routes the app maps, and the routes marked
-// ExcludeFromDescription stay off the page.
+// Swashbuckle reads each route's metadata to build the description and the Swagger page.
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
-    options.SwaggerDoc("openapi", new OpenApiInfo { Title = "Loan Calculator", Version = "1.0", Description = "Quotes for loans. Each quote has an Id, and you use that Id in its address." });
+    options.SwaggerDoc("openapi", new OpenApiInfo
+    {
+        Title = "Loan Calculator",
+        Version = "1.0",
+        Description = "Quotes for loans. Each quote has an Id, and you use that Id in its address.",
+    });
 });
 
 var app = builder.Build();
 
-app.UseSwagger(options => options.RouteTemplate = "{documentName}.json");
-app.UseSwaggerUI(options =>
-{
-    options.SwaggerEndpoint("/openapi.json", "Loan Quote API");
-    options.RoutePrefix = "docs";
-});
-
-app.MapGet("/", () => Results.Text("Loan Calculator reference server. Try GET /ping.", "text/plain")).ExcludeFromDescription();
+app.MapGet("/", () => Results.Text("Loan Calculator reference server. Try GET /ping.", "text/plain"))
+    .WithSummary("The start page")
+    .Produces(200);
 
 app.MapGet("/ping", () =>
 {
     string stamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
     return Results.Text($"{stamp} - Loan Calculator is online", "text/plain");
-}).ExcludeFromDescription();
+})
+    .WithSummary("Check that the calculator is online")
+    .Produces(200);
 
 app.MapPost("/test", async (HttpRequest request) =>
 {
@@ -63,22 +290,40 @@ app.MapPost("/test", async (HttpRequest request) =>
         return Answers.Rejected(400, requestId, errors);
     }
     return Answers.Echo(requestId);
-}).ExcludeFromDescription();
+})
+    .WithSummary("Send a RequestId in a JSON body and get it back")
+    .Produces(200)
+    .Produces(400)
+    .Produces(415);
 
-app.MapGet("/test/{requestId}", (string requestId) => Answers.Echo(requestId)).ExcludeFromDescription();
+app.MapGet("/test/{requestId}", (string requestId) => Answers.Echo(requestId))
+    .WithSummary("Send a RequestId in the address and get it back")
+    .Produces(200)
+    .Produces(400);
 
-// GET /loan-quotes/{id} answers with the quote and its TotalPaid, or 404 when no quote has that Id.
-app.MapGet("/loan-quotes/{id}", (string id) =>
+app.MapGet("/loan-quotes/{id}", (string id, HttpRequest request) =>
 {
+    string? requestId = null;
+    if (request.Query.TryGetValue("RequestId", out var values))
+    {
+        requestId = values.ToString();
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return Answers.Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+        }
+    }
     Quote? quote = QuoteStore.Find(id);
     if (quote is null)
     {
-        return Answers.Rejected(404, null, new List<string> { "No quote has that Id." });
+        return Answers.Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
     }
-    return Results.Json(Answers.ForQuote(null, quote));
-});
+    return Results.Ok(Answers.QuoteBody(requestId, quote));
+})
+    .WithSummary("Read one loan quote by its Id")
+    .Produces(200)
+    .Produces(400)
+    .Produces(404);
 
-// POST /loan-quotes creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
 app.MapPost("/loan-quotes", async (HttpRequest request) =>
 {
     if (!Requests.IsJson(request))
@@ -91,40 +336,105 @@ app.MapPost("/loan-quotes", async (HttpRequest request) =>
     {
         return Answers.Rejected(400, null, errors);
     }
-    string? requestId = Requests.ReadRequestId(body.Value, errors);
+    string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
     if (errors.Count > 0)
     {
         return Answers.Rejected(400, null, errors);
     }
-    errors.AddRange(Requests.CheckTerms(body.Value));
+    errors = Checks.CheckTerms(body.Value);
     if (errors.Count > 0)
     {
         return Answers.Rejected(400, requestId, errors);
     }
-    CreateBody loan = body.Value.Deserialize<CreateBody>()!;
-    errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
+    System.Text.Json.JsonElement terms = body.Value;
+    decimal amount = terms.GetProperty("Amount").GetDecimal();
+    decimal annualRate = terms.GetProperty("AnnualRate").GetDecimal();
+    int termMonths = terms.GetProperty("TermMonths").GetInt32();
+    errors = Validation.ValidateTerms(amount, annualRate, termMonths);
     if (errors.Count > 0)
     {
-        return Answers.Rejected(422, requestId, errors);
+        return Answers.Rejected(400, requestId, errors);
     }
-    decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
-    Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
-    return Results.Created($"/loan-quotes/{quote.Id}", Answers.ForQuote(requestId, quote));
-});
+    decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+    Quote quote = QuoteStore.Add(amount, annualRate, termMonths, payment);
+    return Results.Created($"/loan-quotes/{quote.Id}", Answers.QuoteBody(requestId, quote));
+})
+    .WithSummary("Create a loan quote from its terms")
+    .Produces(201)
+    .Produces(400)
+    .Produces(415);
 
+app.UseSwagger(options => options.RouteTemplate = "{documentName}.json");
+app.UseSwaggerUI(options =>
+{
+    options.SwaggerEndpoint("/openapi.json", "Loan Calculator");
+    options.RoutePrefix = "docs";
+});
 app.Run();
 ```
 
-### `CreateBody.cs`
+### `ReferenceServer\QuoteStore.cs`
 
 ```csharp
+using System.Collections.Concurrent;
+using System.IO;
+using System.Text.Json;
+
 namespace LoanCalculator.Ch15.Minimal;
 
-// The terms and the RequestId a create body carries. The constructor's parameter names match the names in the JSON.
-public sealed record CreateBody(string RequestId, decimal Amount, decimal AnnualRate, int TermMonths);
+// One stored loan quote. The record can't be changed in place, so a change makes a new copy of it.
+public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
+
+// The in-memory store for loan quotes. It lives as long as the server process does.
+// Each operation is safe on its own, but two operations that depend on each other can still interleave.
+public static class QuoteStore
+{
+    // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+    public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    private static readonly ConcurrentDictionary<string, Quote> quotes = new(
+        LoadSeed().Select(quote => new KeyValuePair<string, Quote>(quote.Id, quote)));
+
+    // The quotes the store holds when the program starts. They come from seed-quotes.json, which is copied next to the program.
+    private static List<Quote> LoadSeed()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "seed-quotes.json");
+        return JsonSerializer.Deserialize<List<Quote>>(File.ReadAllText(path))!;
+    }
+    // The time each accepted quote was accepted, in UTC, keyed by quote Id. The acceptance read answers with it.
+    public static readonly ConcurrentDictionary<string, string> AcceptedAt = new();
+
+    public static IReadOnlyList<Quote> All() => quotes.Values.ToList();
+
+    public static Quote? Find(string id) => quotes.TryGetValue(id, out var quote) ? quote : null;
+
+    public static Quote Replace(string id, decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var existing = quotes[id];
+        var quote = new Quote(id, amount, annualRate, termMonths, payment, existing.Status);
+        quotes[id] = quote;
+        return quote;
+    }
+
+    public static bool Remove(string id) => quotes.TryRemove(id, out _);
+
+    public static Quote Accept(string id)
+    {
+        var accepted = quotes[id] with { Status = "Accepted" };
+        quotes[id] = accepted;
+        AcceptedAt[id] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        return accepted;
+    }
+
+    public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
+    {
+        var quote = new Quote(Guid.NewGuid().ToString(), amount, annualRate, termMonths, payment, "Open");
+        quotes[quote.Id] = quote;
+        return quote;
+    }
+}
 ```
 
-### `Requests.cs`
+### `ReferenceServer\Requests.cs`
 
 ```csharp
 using System.Text.Json;
@@ -136,28 +446,6 @@ namespace LoanCalculator.Ch15.Minimal;
 // so one response reports every problem.
 public static class Requests
 {
-    // Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
-    public static List<string> CheckTerms(JsonElement body)
-    {
-        var errors = new List<string>();
-        foreach (string name in new[] { "Amount", "AnnualRate", "TermMonths" })
-        {
-            if (!body.TryGetProperty(name, out var value))
-            {
-                errors.Add($"{name} is required.");
-            }
-            else if (value.ValueKind != JsonValueKind.Number)
-            {
-                errors.Add($"{name} must be a number.");
-            }
-            else if (name == "TermMonths" && !value.TryGetInt32(out _))
-            {
-                errors.Add("TermMonths must be a whole number.");
-            }
-        }
-        return errors;
-    }
-
     public static bool IsJson(HttpRequest request) =>
         request.ContentType is not null
         && request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
@@ -184,7 +472,23 @@ public static class Requests
         }
     }
 
-    // RequestId must be a string that isn't empty or only spaces.
+    // RequestId is optional in a body. When the body has one, it must be a string that isn't empty or only spaces.
+    // Returns null when there is none, or when it fails, and adds the message in the second case.
+    public static string? ReadOptionalRequestId(JsonElement body, List<string> errors)
+    {
+        if (!body.TryGetProperty("RequestId", out var element))
+        {
+            return null;
+        }
+        if (element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            return element.GetString();
+        }
+        errors.Add("RequestId must be text that isn't blank.");
+        return null;
+    }
+
+    // The Test endpoints require RequestId: it must be a string that isn't empty or only spaces.
     public static string? ReadRequestId(JsonElement body, List<string> errors)
     {
         if (body.TryGetProperty("RequestId", out var element)
@@ -199,144 +503,211 @@ public static class Requests
 }
 ```
 
-### `Answers.cs`
+### `ReferenceServer\seed-quotes.json`
 
 ```csharp
-using LoanCalculator;
-
-namespace LoanCalculator.Ch15.Minimal;
-
-// The answers every route shares. Each error answer is a response base with Success set to false.
-public static class Answers
-{
-    public static IResult Rejected(int status, string? requestId, List<string> errors) =>
-        Results.Json(new ResponseBase { RequestId = requestId, Success = false, Errors = errors }, statusCode: status);
-
-    public static IResult UnsupportedType() =>
-        Rejected(415, null, new List<string> { "The Content-Type must be application/json." });
-
-    // The answer for a quote: the response base first, then the quote's own fields, with TotalPaid.
-    public static object ForQuote(string? requestId, Quote quote)
-    {
-        decimal totalPaid = Math.Round(quote.MonthlyPayment * quote.TermMonths, 2);
-        return new
-        {
-            RequestId = requestId,
-            Success = true,
-            Errors = new List<string>(),
-            quote.Id,
-            quote.Amount,
-            quote.AnnualRate,
-            quote.TermMonths,
-            quote.MonthlyPayment,
-            quote.Status,
-            TotalPaid = totalPaid,
-        };
-    }
-
-    // The one answer both Test routes give: the same RequestId, back as a successful response.
-    public static IResult Echo(string? requestId)
-    {
-        if (string.IsNullOrWhiteSpace(requestId))
-        {
-            return Rejected(400, null, new List<string> { "RequestId is required." });
-        }
-        return Results.Json(new ResponseBase { RequestId = requestId, Success = true });
-    }
-}
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
 ```
 
-### `QuoteStore.cs`
-
-```csharp
-using System.Collections.Concurrent;
-
-namespace LoanCalculator.Ch15.Minimal;
-
-// One stored loan quote. The record can't be changed in place, so a change makes a new copy of it.
-public sealed record Quote(string Id, decimal Amount, decimal AnnualRate, int TermMonths, decimal MonthlyPayment, string Status);
-
-// The in-memory store for loan quotes. It lives as long as the server process does.
-// Each operation is safe on its own, but two operations that depend on each other can still interleave.
-public static class QuoteStore
-{
-    // The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
-    public const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-    // Twenty-four more quotes, generated from fixed terms, so a list has enough quotes to page through.
-    private static readonly ConcurrentDictionary<string, Quote> quotes = new(new[]
-    {
-        new KeyValuePair<string, Quote>("7c9e6679-7425-40de-944b-e07fc1f90ae7", new Quote("7c9e6679-7425-40de-944b-e07fc1f90ae7", 10000m, 0.06m, 12, 860.66m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000001", new Quote("00000000-0000-4000-8000-000000000001", 5000m, 0.03m, 12, 423.47m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000002", new Quote("00000000-0000-4000-8000-000000000002", 7500m, 0.035m, 24, 324.02m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000003", new Quote("00000000-0000-4000-8000-000000000003", 10000m, 0.04m, 36, 295.24m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000004", new Quote("00000000-0000-4000-8000-000000000004", 12500m, 0.045m, 48, 285.04m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000005", new Quote("00000000-0000-4000-8000-000000000005", 15000m, 0.05m, 60, 283.07m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000006", new Quote("00000000-0000-4000-8000-000000000006", 17500m, 0.055m, 12, 1502.14m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000007", new Quote("00000000-0000-4000-8000-000000000007", 20000m, 0.06m, 24, 886.41m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000008", new Quote("00000000-0000-4000-8000-000000000008", 22500m, 0.065m, 36, 689.6m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000009", new Quote("00000000-0000-4000-8000-000000000009", 25000m, 0.03m, 48, 553.36m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000010", new Quote("00000000-0000-4000-8000-000000000010", 27500m, 0.035m, 60, 500.27m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000011", new Quote("00000000-0000-4000-8000-000000000011", 30000m, 0.04m, 12, 2554.5m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000012", new Quote("00000000-0000-4000-8000-000000000012", 32500m, 0.045m, 24, 1418.55m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000013", new Quote("00000000-0000-4000-8000-000000000013", 35000m, 0.05m, 36, 1048.98m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000014", new Quote("00000000-0000-4000-8000-000000000014", 37500m, 0.055m, 48, 872.12m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000015", new Quote("00000000-0000-4000-8000-000000000015", 40000m, 0.06m, 60, 773.31m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000016", new Quote("00000000-0000-4000-8000-000000000016", 42500m, 0.065m, 12, 3667.6m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000017", new Quote("00000000-0000-4000-8000-000000000017", 45000m, 0.03m, 24, 1934.15m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000018", new Quote("00000000-0000-4000-8000-000000000018", 47500m, 0.035m, 36, 1391.85m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000019", new Quote("00000000-0000-4000-8000-000000000019", 50000m, 0.04m, 48, 1128.95m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000020", new Quote("00000000-0000-4000-8000-000000000020", 52500m, 0.045m, 60, 978.76m, "Accepted")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000021", new Quote("00000000-0000-4000-8000-000000000021", 55000m, 0.05m, 12, 4708.41m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000022", new Quote("00000000-0000-4000-8000-000000000022", 57500m, 0.055m, 24, 2535.5m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000023", new Quote("00000000-0000-4000-8000-000000000023", 60000m, 0.06m, 36, 1825.32m, "Open")),
-        new KeyValuePair<string, Quote>("00000000-0000-4000-8000-000000000024", new Quote("00000000-0000-4000-8000-000000000024", 62500m, 0.065m, 48, 1482.18m, "Open")),
-    });
-    private static readonly ConcurrentDictionary<string, string> acceptances = new(new[]
-    {
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000005", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000010", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000015", "2026-11-30T15:00:00Z"),
-        new KeyValuePair<string, string>("00000000-0000-4000-8000-000000000020", "2026-11-30T15:00:00Z"),
-    });
-
-    // Sorted by Id, so every request sees the same order. A dictionary doesn't keep an order of its own.
-    public static IReadOnlyList<Quote> All() => quotes.Values.OrderBy(quote => quote.Id, StringComparer.Ordinal).ToList();
-
-    public static Quote? Find(string quoteId) => quotes.TryGetValue(quoteId, out var quote) ? quote : null;
-
-    public static Quote Add(decimal amount, decimal annualRate, int termMonths, decimal payment)
-    {
-        var quote = new Quote(Guid.NewGuid().ToString(), amount, annualRate, termMonths, payment, "Open");
-        quotes[quote.Id] = quote;
-        return quote;
-    }
-
-    public static Quote? Replace(string quoteId, decimal amount, decimal annualRate, int termMonths, decimal payment)
-    {
-        if (!quotes.TryGetValue(quoteId, out var existing))
-        {
-            return null;
-        }
-        var updated = existing with { Amount = amount, AnnualRate = annualRate, TermMonths = termMonths, MonthlyPayment = payment };
-        quotes[quoteId] = updated;
-        return updated;
-    }
-
-    public static bool Remove(string quoteId)
-    {
-        acceptances.TryRemove(quoteId, out _);
-        return quotes.TryRemove(quoteId, out _);
-    }
-
-    public static void Accept(string quoteId, string acceptedAt)
-    {
-        if (quotes.TryGetValue(quoteId, out var quote))
-        {
-            quotes[quoteId] = quote with { Status = "Accepted" };
-        }
-        acceptances[quoteId] = acceptedAt;
-    }
-
-    public static string? AcceptedAt(string quoteId) => acceptances.TryGetValue(quoteId, out var stamp) ? stamp : null;
-}
-```
+~~~

@@ -1,5 +1,6 @@
-// Automatic check for this step. The server must already be running on port 5000.
-using System.Net.Http;
+// Automatic checks for this step. The server must already be running. BASE_URL sets its address.
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 
@@ -8,26 +9,102 @@ namespace LoanCalculator.Ch15.Minimal.Tests;
 [TestFixture]
 public class ReadOneQuoteTests
 {
-    private static readonly HttpClient Client = new() { BaseAddress = new Uri("http://localhost:5000") };
-    private const string Seed = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    private static readonly HttpClient Client = new()
+    {
+        BaseAddress = new Uri(Environment.GetEnvironmentVariable("BASE_URL") ?? "http://127.0.0.1:5000"),
+    };
+
+    // Send one request. Returns the status, the body text, and the response headers.
+    private static async Task<(int Status, string Text, HttpResponseHeaders Headers)> Send(HttpMethod method, string path, string? body = null, string contentType = "application/json")
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (body is not null)
+        {
+            request.Content = new StringContent(body, Encoding.UTF8, contentType);
+        }
+        var response = await Client.SendAsync(request);
+        return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(), response.Headers);
+    }
+
+    // The Errors list of an answer, as text.
+    private static List<string> ErrorsOf(string text) =>
+        JsonDocument.Parse(text).RootElement.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()!).ToList();
+
+    private const string SeedId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 
     [Test]
-    public async Task ReadOneReturnsTheSeedQuoteWithItsTotal()
+    public async Task PingSaysTheServerIsOnline()
     {
-        var response = await Client.GetAsync($"/loan-quotes/{Seed}");
-        Assert.That((int)response.StatusCode, Is.EqualTo(200));
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.That(document.RootElement.GetProperty("Id").GetString(), Is.EqualTo(Seed));
-        Assert.That(document.RootElement.GetProperty("MonthlyPayment").GetDecimal(), Is.EqualTo(860.66m));
-        Assert.That(document.RootElement.GetProperty("TotalPaid").GetDecimal(), Is.EqualTo(10327.92m));
+        var (status, text, _) = await Send(HttpMethod.Get, "/ping");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(text, Does.Contain("Loan Calculator is online"));
     }
 
     [Test]
-    public async Task ReadOneAnswers404ForAnIdThatDoesNotExist()
+    public async Task TestEchoesTheRequestId()
     {
-        var response = await Client.GetAsync("/loan-quotes/00000000-0000-4000-8000-0000000000ff");
-        Assert.That((int)response.StatusCode, Is.EqualTo(404));
-        string text = await response.Content.ReadAsStringAsync();
-        Assert.That(text, Does.Contain("No quote has that Id."));
+        var (status, text, _) = await Send(HttpMethod.Post, "/test", "{\"RequestId\":\"step-1\"}");
+        var answer = JsonDocument.Parse(text).RootElement;
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(answer.GetProperty("RequestId").GetString(), Is.EqualTo("step-1"));
+        Assert.That(answer.GetProperty("Success").GetBoolean(), Is.True);
+    }
+
+    [Test]
+    public async Task TestRefusesABodyThatIsNotJsonWith415()
+    {
+        var (status, _, _) = await Send(HttpMethod.Post, "/test", "RequestId=123", "text/plain");
+        Assert.That(status, Is.EqualTo(415));
+    }
+
+    [Test]
+    public async Task TestRefusesAMissingRequestIdWith400()
+    {
+        var (status, text, _) = await Send(HttpMethod.Post, "/test", "{}");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "RequestId is required." }));
+    }
+
+    [Test]
+    public async Task TestByUrlEchoesTheRequestId()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/test/xyz789");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(JsonDocument.Parse(text).RootElement.GetProperty("RequestId").GetString(), Is.EqualTo("xyz789"));
+    }
+
+    [Test]
+    public async Task ReadsTheSeedQuoteWithTotalPaid()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, $"/loan-quotes/{SeedId}");
+        var quote = JsonDocument.Parse(text).RootElement;
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(quote.GetProperty("Amount").GetDecimal(), Is.EqualTo(10000m));
+        Assert.That(quote.GetProperty("MonthlyPayment").GetDecimal(), Is.EqualTo(860.66m));
+        Assert.That(quote.GetProperty("TotalPaid").GetDecimal(), Is.EqualTo(10327.92m));
+        Assert.That(quote.GetProperty("Status").GetString(), Is.EqualTo("Open"));
+    }
+
+    [Test]
+    public async Task EchoesARequestIdFromTheQueryString()
+    {
+        var (_, text, _) = await Send(HttpMethod.Get, $"/loan-quotes/{SeedId}?RequestId=abc");
+        Assert.That(JsonDocument.Parse(text).RootElement.GetProperty("RequestId").GetString(), Is.EqualTo("abc"));
+    }
+
+    [Test]
+    public async Task RefusesABlankRequestIdWith400()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, $"/loan-quotes/{SeedId}?RequestId=%20");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "RequestId must be text that isn't blank." }));
+    }
+
+    [Test]
+    public async Task Answers404ForAnUnknownId()
+    {
+        var (status, text, _) = await Send(HttpMethod.Get, "/loan-quotes/no-such-id");
+        Assert.That(status, Is.EqualTo(404));
+        Assert.That(ErrorsOf(text), Is.EqualTo(new[] { "No quote has the Id no-such-id." }));
     }
 }

@@ -1,11 +1,11 @@
 using System.Globalization;
-using System.Text.Json;
 using LoanCalculator;
 using LoanCalculator.Ch15.Minimal;
 
-// The Minimal API host for Ping and Test. It listens on http://localhost:5000, the address the lessons use.
+// The Minimal API host. Each route is one call to Map, with its code written beside it.
+// It listens on http://127.0.0.1:5000, the address the tests call.
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls("http://localhost:5000");
+builder.WebHost.UseUrls("http://127.0.0.1:5000");
 
 // Send property names exactly as they are written in C#, the same as the MVC host does.
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
@@ -42,25 +42,51 @@ app.MapPost("/test", async (HttpRequest request) =>
 
 app.MapGet("/test/{requestId}", (string requestId) => Answers.Echo(requestId));
 
-// GET /loan-quotes/{id} answers with the quote and its TotalPaid, or 404 when no quote has that Id.
-app.MapGet("/loan-quotes/{id}", (string id) =>
+app.MapGet("/loan-quotes/{id}", (string id, HttpRequest request) =>
 {
+    string? requestId = null;
+    if (request.Query.TryGetValue("RequestId", out var values))
+    {
+        requestId = values.ToString();
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return Answers.Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+        }
+    }
     Quote? quote = QuoteStore.Find(id);
     if (quote is null)
     {
-        return Answers.Rejected(404, null, new List<string> { "No quote has that Id." });
+        return Answers.Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
     }
-    return Results.Json(Answers.ForQuote(null, quote));
+    return Results.Ok(Answers.QuoteBody(requestId, quote));
 });
 
-// POST /loan-quotes creates a quote from the terms in the body, and answers 201 with the address of the new quote.
-// This step trusts the body. The next step checks it.
 app.MapPost("/loan-quotes", async (HttpRequest request) =>
 {
-    CreateBody body = (await JsonSerializer.DeserializeAsync<CreateBody>(request.Body))!;
-    decimal payment = Payment.MonthlyPaymentFor(body.Amount, body.AnnualRate, body.TermMonths);
-    Quote quote = QuoteStore.Add(body.Amount, body.AnnualRate, body.TermMonths, payment);
-    return Results.Created($"/loan-quotes/{quote.Id}", Answers.ForQuote(body.RequestId, quote));
+    if (!Requests.IsJson(request))
+    {
+        return Answers.UnsupportedType();
+    }
+    var errors = new List<string>();
+    var body = await Requests.ReadBodyAsync(request, errors);
+    if (body is null)
+    {
+        return Answers.Rejected(400, null, errors);
+    }
+    string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
+    if (errors.Count > 0)
+    {
+        return Answers.Rejected(400, null, errors);
+    }
+    // Step 4 adds the checks. For now the terms are trusted once the body is a JSON object.
+    System.Text.Json.JsonElement terms = body.Value;
+    decimal amount = terms.GetProperty("Amount").GetDecimal();
+    decimal annualRate = terms.GetProperty("AnnualRate").GetDecimal();
+    int termMonths = terms.GetProperty("TermMonths").GetInt32();
+    decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+    Quote quote = QuoteStore.Add(amount, annualRate, termMonths, payment);
+    // Results.Created sets the Location header and answers 201 Created.
+    return Results.Created($"/loan-quotes/{quote.Id}", Answers.QuoteBody(requestId, quote));
 });
 
 app.Run();

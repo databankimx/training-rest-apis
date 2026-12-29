@@ -1,11 +1,11 @@
 using System.Globalization;
-using System.Text.Json;
 using LoanCalculator;
 using LoanCalculator.Ch15.Minimal;
 
-// The Minimal API host for Ping and Test. It listens on http://localhost:5000, the address the lessons use.
+// The Minimal API host. Each route is one call to Map, with its code written beside it.
+// It listens on http://127.0.0.1:5000, the address the tests call.
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls("http://localhost:5000");
+builder.WebHost.UseUrls("http://127.0.0.1:5000");
 
 // Send property names exactly as they are written in C#, the same as the MVC host does.
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
@@ -42,18 +42,25 @@ app.MapPost("/test", async (HttpRequest request) =>
 
 app.MapGet("/test/{requestId}", (string requestId) => Answers.Echo(requestId));
 
-// GET /loan-quotes/{id} answers with the quote and its TotalPaid, or 404 when no quote has that Id.
-app.MapGet("/loan-quotes/{id}", (string id) =>
+app.MapGet("/loan-quotes/{id}", (string id, HttpRequest request) =>
 {
+    string? requestId = null;
+    if (request.Query.TryGetValue("RequestId", out var values))
+    {
+        requestId = values.ToString();
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return Answers.Rejected(400, null, new List<string> { "RequestId must be text that isn't blank." });
+        }
+    }
     Quote? quote = QuoteStore.Find(id);
     if (quote is null)
     {
-        return Answers.Rejected(404, null, new List<string> { "No quote has that Id." });
+        return Answers.Rejected(404, requestId, new List<string> { $"No quote has the Id {id}." });
     }
-    return Results.Json(Answers.ForQuote(null, quote));
+    return Results.Ok(Answers.QuoteBody(requestId, quote));
 });
 
-// POST /loan-quotes creates a quote. A bad body gets 415 or 400, and terms that break a loan rule get 422.
 app.MapPost("/loan-quotes", async (HttpRequest request) =>
 {
     if (!Requests.IsJson(request))
@@ -66,25 +73,29 @@ app.MapPost("/loan-quotes", async (HttpRequest request) =>
     {
         return Answers.Rejected(400, null, errors);
     }
-    string? requestId = Requests.ReadRequestId(body.Value, errors);
+    string? requestId = Requests.ReadOptionalRequestId(body.Value, errors);
     if (errors.Count > 0)
     {
         return Answers.Rejected(400, null, errors);
     }
-    errors.AddRange(Requests.CheckTerms(body.Value));
+    // Check that each term is present and is a number. Then check the rules, but only when the shapes are right.
+    errors = Checks.CheckTerms(body.Value);
     if (errors.Count > 0)
     {
         return Answers.Rejected(400, requestId, errors);
     }
-    CreateBody loan = body.Value.Deserialize<CreateBody>()!;
-    errors.AddRange(Validation.ValidateTerms(loan.Amount, loan.AnnualRate, loan.TermMonths));
+    System.Text.Json.JsonElement terms = body.Value;
+    decimal amount = terms.GetProperty("Amount").GetDecimal();
+    decimal annualRate = terms.GetProperty("AnnualRate").GetDecimal();
+    int termMonths = terms.GetProperty("TermMonths").GetInt32();
+    errors = Validation.ValidateTerms(amount, annualRate, termMonths);
     if (errors.Count > 0)
     {
-        return Answers.Rejected(422, requestId, errors);
+        return Answers.Rejected(400, requestId, errors);
     }
-    decimal payment = Payment.MonthlyPaymentFor(loan.Amount, loan.AnnualRate, loan.TermMonths);
-    Quote quote = QuoteStore.Add(loan.Amount, loan.AnnualRate, loan.TermMonths, payment);
-    return Results.Created($"/loan-quotes/{quote.Id}", Answers.ForQuote(requestId, quote));
+    decimal payment = Payment.MonthlyPaymentFor(amount, annualRate, termMonths);
+    Quote quote = QuoteStore.Add(amount, annualRate, termMonths, payment);
+    return Results.Created($"/loan-quotes/{quote.Id}", Answers.QuoteBody(requestId, quote));
 });
 
 app.Run();

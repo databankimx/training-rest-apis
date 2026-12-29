@@ -1,9 +1,11 @@
 using System.Globalization;
+using LoanCalculator;
 using LoanCalculator.Ch15.Minimal;
 
-// The Minimal API host for Ping and Test. It listens on http://localhost:5000, the address the lessons use.
+// The Minimal API host. Each route is one call to Map, with its code written beside it.
+// It listens on http://127.0.0.1:5000, the address the tests call.
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls("http://localhost:5000");
+builder.WebHost.UseUrls("http://127.0.0.1:5000");
 
 // Send property names exactly as they are written in C#, the same as the MVC host does.
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
