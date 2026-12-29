@@ -8,7 +8,7 @@
     "Deploying the FastAPI Host",
     "Deploying the Flask Host",
     "Deploying the ASP.NET Core MVC Host",
-    "Deploying the ASP.NET Core Minimal API Host"
+    "Deploying the Minimal API Host"
   ],
   "languages": [
     "javascript"
