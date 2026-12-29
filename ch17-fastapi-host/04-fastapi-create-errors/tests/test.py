@@ -4,7 +4,7 @@ import os
 import urllib.error
 import urllib.request
 
-BASE = os.environ.get("BASE_URL", "http://localhost:5000")
+BASE = os.environ.get("BASE_URL", "http://127.0.0.1:5000")
 
 # The seed quote the store holds when the server starts.
 SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"

@@ -1,4 +1,4 @@
-"""The Flask host for the loan calculator. This step adds the read-one route.
+"""The Flask host for the loan calculator, in Python. This step adds the read-one route.
 
 Start it from your project folder with `python -m ch15_reference_server.app`.
 It listens on http://localhost:5000.
@@ -11,7 +11,6 @@ from flask import Flask, Response, request
 from ch15_reference_server import store
 
 app = Flask(__name__)
-
 
 def is_json() -> bool:
     return request.headers.get("Content-Type", "").lower().startswith("application/json")
@@ -30,14 +29,24 @@ def rejected(status: int, request_id, errors: list) -> Response:
     return json_response(body, status)
 
 
-# The envelope every answer shares: the RequestId, Success, and the Errors list, then the answer's own data.
-def answer(request_id, data: dict) -> dict:
-    return {"RequestId": request_id, "Success": True, "Errors": [], **data}
+def read_body():
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
+    if not is_json():
+        return None, rejected(415, None, ["The Content-Type must be application/json."])
+    try:
+        body = json.loads(request.get_data())
+    except ValueError:
+        return None, rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return None, rejected(400, None, ["The body must be a JSON object."])
+    return body, None
 
 
-# Adds TotalPaid, the monthly payment times the number of months. A caller that doesn't read the field doesn't notice it.
-def with_total(quote: dict) -> dict:
-    return {**quote, "TotalPaid": round(quote["MonthlyPayment"] * quote["TermMonths"], 2)}
+def test_answer(request_id) -> Response:
+    """The one answer both Test routes give: the same RequestId, back as a successful response."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return json_response({"RequestId": request_id, "Success": True, "Errors": []})
 
 
 @app.get("/")
@@ -51,39 +60,54 @@ def ping():
     return Response(f"{stamp} - Loan Calculator is online", mimetype="text/plain")
 
 
-# The one answer both Test endpoints give: the same RequestId, back as a successful response.
-def echo_answer(request_id):
-    if not (isinstance(request_id, str) and request_id.strip()):
-        return rejected(400, None, ["RequestId is required."])
-    return json_response(answer(request_id, {}))
-
-
-# The body is read by hand, so a body that isn't JSON gets the contract's 415 and 400 answers.
 @app.post("/test")
 def test():
-    if not is_json():
-        return rejected(415, None, ["The Content-Type must be application/json."])
-    try:
-        body = json.loads(request.get_data())
-    except ValueError:
-        return rejected(400, None, ["The body must be valid JSON."])
-    if not isinstance(body, dict):
-        return rejected(400, None, ["The body must be a JSON object."])
-    return echo_answer(body.get("RequestId"))
+    body, error = read_body()
+    if error is not None:
+        return error
+    return test_answer(body.get("RequestId"))
 
 
 @app.get("/test/<request_id>")
 def test_by_url(request_id: str):
-    return echo_answer(request_id)
+    return test_answer(request_id)
 
 
-# The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
+def envelope(request_id, **data) -> dict:
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
+
+
+def view(quote: dict) -> dict:
+    """The quote as a caller sees it. TotalPaid is the monthly payment times the number of months, rounded to cents."""
+    shown = dict(quote)
+    shown["TotalPaid"] = round(float(quote["MonthlyPayment"]) * quote["TermMonths"], 2)
+    return shown
+
+
+def read_query_request_id(errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, but a blank one is refused."""
+    if "RequestId" not in request.args:
+        return None
+    value = request.args["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
 @app.get("/loan-quotes/<quote_id>")
 def get_quote(quote_id: str):
+    errors = []
+    request_id = read_query_request_id(errors)
+    if errors:
+        return rejected(400, None, errors)
     quote = store.find(quote_id)
     if quote is None:
-        return rejected(404, None, ["No quote has that Id."])
-    return json_response(answer(None, with_total(quote)))
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    return json_response(envelope(request_id, **view(quote)))
 
 
 if __name__ == "__main__":

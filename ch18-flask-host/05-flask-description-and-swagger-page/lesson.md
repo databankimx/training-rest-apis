@@ -1,16 +1,22 @@
-# The Description and Swagger Page in Flask
+# Swagger Page in Flask
 
-Flask doesn't describe its own routes, so this step adds flask-smorest. It builds the description from the routes on its blueprints, and it serves the description and a Swagger UI page. The loan quote routes move onto a blueprint, and the ping and test routes stay on the app, so they don't appear in the description.
+A description tells a caller what the API does, which routes it has, and what each answer looks like. flask-smorest builds the description from the routes it knows about, and serves it as JSON at `/openapi.json` and as a page you can read in a browser at `/docs`.
+
+flask-smorest describes only the routes on a blueprint. A blueprint is a group of routes that Flask registers together. So this step moves every route of the host onto one of two blueprints, `host` and `loan-quotes`. The routes themselves do not change, so the tests still pass.
 
 The complete files for this step are in the Complete files lesson after this one.
 
-## The settings
+## Configure the description
 
 ```python
+from flask_smorest import Api, Blueprint
+
+app = Flask(__name__)
+
 app.config.update(
     API_TITLE="Loan Calculator",
     API_VERSION="1.0",
-    OPENAPI_VERSION="3.0.3",
+    OPENAPI_VERSION="3.1.0",
     API_DESCRIPTION="Quotes for loans. Each quote has an Id, and you use that Id in its address.",
     OPENAPI_URL_PREFIX="/",
     OPENAPI_SWAGGER_UI_PATH="/docs",
@@ -19,63 +25,66 @@ app.config.update(
 api = Api(app)
 ```
 
-* `app.config` holds the settings flask-smorest reads. The title, version and description appear at the top of the page.
-* `OPENAPI_URL_PREFIX="/"` tells flask-smorest to serve the description at `/openapi.json`. Without it, flask-smorest serves nothing.
-* `OPENAPI_SWAGGER_UI_PATH="/docs"` sets the address of the Swagger page.
-* `OPENAPI_SWAGGER_UI_URL` is where the page loads its script from. The page uses a public CDN, the same as the FastAPI page does.
-* `Api(app)` connects flask-smorest to the app.
+* `API_TITLE`, `API_VERSION`, and `API_DESCRIPTION` appear at the top of the Swagger page.
+* `OPENAPI_VERSION` sets the version of the description format. This host uses 3.1.0, the same as Describing the API.
+* `OPENAPI_SWAGGER_UI_URL` tells the page where to load its scripts from.
 
-## The blueprint
+## Group the routes on blueprints
 
 ```python
+host = Blueprint("host", __name__, description="Ping, Test, and the start page.")
 loan_quotes = Blueprint("loan-quotes", __name__, description="Read and create loan quotes.")
 ```
 
-* A blueprint is a group of routes. flask-smorest describes only the routes on a blueprint, which is how the page stays limited to the loan quote routes.
-* The `description` argument gives the group its heading on the page.
+* A `Blueprint` has a name and a description, which the page shows as the heading over each group.
+* Each route now uses `@host.route` or `@loan_quotes.route`, instead of `@app.get`.
 
 ## Describe a route
 
 ```python
-@loan_quotes.route("/loan-quotes/<quote_id>", methods=["GET"])
-@loan_quotes.doc(
-    summary="Read one loan quote",
-    responses={
-        200: {"description": "The quote.", "content": {"application/json": {"example": QUOTE_EXAMPLE}}},
-        404: {"description": "No quote has that Id."},
-    },
-)
-def get_quote(quote_id: str):
+@host.route("/ping", methods=["GET"])
+@host.doc(summary="Check that the calculator is online", responses={200: {"description": "One line of text with the time and the name of the API.", "content": {"text/plain": {"schema": {"type": "string"}}}}})
+def ping():
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return Response(f"{stamp} - Loan Calculator is online", mimetype="text/plain")
 ```
 
-* `route` replaces `app.get`. It takes the path and the methods, and the function underneath stays the same.
-* `doc` adds what the description says about the route. The `summary` is the line beside the route, and `responses` lists each answer with a description and an example.
-* The create route uses the same pattern, with a `requestBody` entry that carries the example body. The create route reads the raw request, so flask-smorest has no model to read the body from. The example is what the page shows.
+* `@host.doc` adds the words the page shows for the route: a summary, and what each status code means.
+* The `responses` dictionary gives each status code its own description. The contract's answers appear this way.
+* The function itself is unchanged.
 
-## Register the blueprint last
+## Register the blueprints and serve the page
 
 ```python
+api.register_blueprint(host)
 api.register_blueprint(loan_quotes)
-```
 
-* The blueprint joins the app after its routes are defined. Registering it sooner gives an error, because flask-smorest needs every route in place before it reads them.
-
-## The docs addresses
-
-```python
 @app.get("/docs/")
 @app.get("/docs/index.html")
 def docs_redirect():
     return redirect("/docs", code=301)
 ```
 
-* flask-smorest serves the page at `/docs`. The two other addresses send the caller on to it with a permanent redirect, so there is one page to keep.
-* The redirect is a choice made for this host. The other hosts serve the page at all three addresses.
+* `register_blueprint` joins each group to the app. It runs after the routes are defined, so the description sees all of them.
+* flask-smorest serves the page at `/docs`. A browser that asks for `/docs/` or `/docs/index.html` is sent on to `/docs` with a 301 redirect, so there is one page to keep.
 
-## Check it
+## Try it
 
-Open `http://localhost:5000/docs` in your browser. You should see the title, the description, and the loan quote routes. The ping and test routes shouldn't appear.
+You can start the host in either of two ways:
 
-Open `http://localhost:5000/openapi.json`. The `paths` part should list only the read-one and create routes.
+* Run `python -m ch15_reference_server.app` in a pwsh window in your project folder.
+* Click the **Start server** button in the lesson runner.
 
-Open `/docs/` and `/docs/index.html`. Each should take you to `/docs`.
+Then open these addresses in a browser:
+
+* [http://localhost:5000/openapi.json](http://localhost:5000/openapi.json) shows the description as JSON.
+* [http://localhost:5000/docs](http://localhost:5000/docs) shows the Swagger page. Open the POST route for loan quotes and try the example body.
+
+## Check it automatically
+
+You can run the tests in either of two ways, with the host running:
+
+* Run `python -m pytest tests/test.py` in a second pwsh window in your project folder.
+* Click the **Test** button in the lesson runner.
+
+The tests check that the JSON lists the five routes, and that the page is the one for this API and not the stock sample.

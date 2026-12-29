@@ -1,8 +1,8 @@
 {
-  "title": "The Description and Swagger Page in Flask",
+  "title": "Swagger Page in Flask",
   "runtime": "none",
   "minutes": 25,
-  "objective": "Describe the loan quote routes with flask-smorest, and show the description on a Swagger UI page at /docs.",
+  "objective": "Describe every route with flask-smorest, and show the description on a Swagger UI page at /docs.",
   "prerequisites": [
     "Errors on Create in Flask"
   ],
