@@ -1,5 +1,5 @@
 {
-  "title": "ASP.NET Core MVC Console Harness",
+  "title": "MVC Console Harness",
   "runtime": "none",
   "minutes": 20,
   "objective": "Run a console harness that checks the ASP.NET Core MVC host against the contract, and read the PASS and FAIL lines it prints.",

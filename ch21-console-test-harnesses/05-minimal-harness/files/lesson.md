@@ -1,10 +1,12 @@
-# Complete Files for ASP.NET Core Minimal API Console Harness
+# Complete Files for Minimal API Console Harness
 
-Copy the files below into a folder of their own. They are complete, so each one replaces the copy you have from an earlier step.
+~~~paths
+@all
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier lesson.
 
 ### `Harness.csproj`
 
-```xml
+```csharp
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -21,12 +23,12 @@ Copy the files below into a folder of their own. They are complete, so each one 
 
 ```csharp
 // The console harness for the ASP.NET Core Minimal API host. It sends the requests, checks each answer, and prints a PASS or a FAIL for each check.
-// Start the host first, from its Chapter 20 project with dotnet run. Then run this project from a second terminal with dotnet run.
+// Start the host first, from the Minimal API host project with dotnet run. Then run this project from a second terminal with dotnet run.
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 
-var baseUrl = Environment.GetEnvironmentVariable("BASE_URL") ?? "http://localhost:5000";
+var baseUrl = Environment.GetEnvironmentVariable("BASE_URL") ?? "http://127.0.0.1:5000";
 var client = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(5) };
 const string Seed = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const string Missing = "00000000-0000-4000-8000-0000000000ff";
@@ -98,7 +100,7 @@ async Task<string?> CheckCreateRejectsTextAmount()
     return text.Contains("Amount must be a number.") ? null : "the message for Amount was missing";
 }
 
-async Task<string?> CheckCreateRejectsRule() => ExpectStatus((await Send(HttpMethod.Post, "/loan-quotes", "{\"RequestId\":\"harness-create\",\"Amount\":-1,\"AnnualRate\":0.06,\"TermMonths\":12}")).Status, 422);
+async Task<string?> CheckCreateRejectsRule() => ExpectStatus((await Send(HttpMethod.Post, "/loan-quotes", "{\"RequestId\":\"harness-create\",\"Amount\":-1,\"AnnualRate\":0.06,\"TermMonths\":12}")).Status, 400);
 
 async Task<string?> CheckDescription()
 {
@@ -120,7 +122,7 @@ var checks = new List<(string Name, Func<Task<string?>> Run)>
     ("create answers 201 with a Location header", CheckCreateGoodBody),
     ("create answers 415 for text", CheckCreateRejectsText),
     ("create answers 400 for an amount that is text", CheckCreateRejectsTextAmount),
-    ("create answers 422 for a loan rule", CheckCreateRejectsRule),
+    ("create answers 400 for a loan rule", CheckCreateRejectsRule),
     ("the description is served at /openapi.json", CheckDescription),
 };
 
@@ -149,3 +151,5 @@ foreach (var (name, run) in checks)
 Console.WriteLine($"{checks.Count - failed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;
 ```
+
+~~~

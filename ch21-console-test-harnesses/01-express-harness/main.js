@@ -1,6 +1,6 @@
 // The console harness for the Express host. It sends the requests, checks each answer, and prints a PASS or a FAIL for each check.
-// Start the Express host first, from its Chapter 16 project: node server.js. Then run this file: node harness.js
-const BASE = process.env.BASE_URL ?? "http://localhost:5000";
+// Start the Express host first, from the Express host project: node server.js. Then run this file: node harness.js
+const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5000";
 const SEED = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const MISSING = "00000000-0000-4000-8000-0000000000ff";
 
@@ -72,7 +72,7 @@ async function checkCreateRejectsTextAmount() {
 }
 
 async function checkCreateRejectsRule() {
-  return expectStatus((await send("POST", "/loan-quotes", { RequestId: "harness-create", Amount: -1, AnnualRate: 0.06, TermMonths: 12 })).status, 422);
+  return expectStatus((await send("POST", "/loan-quotes", { RequestId: "harness-create", Amount: -1, AnnualRate: 0.06, TermMonths: 12 })).status, 400);
 }
 
 async function checkDescription() {
@@ -92,7 +92,7 @@ const checks = [
   ["create answers 201 with a Location header", checkCreateGoodBody],
   ["create answers 415 for text", checkCreateRejectsText],
   ["create answers 400 for an amount that is text", checkCreateRejectsTextAmount],
-  ["create answers 422 for a loan rule", checkCreateRejectsRule],
+  ["create answers 400 for a loan rule", checkCreateRejectsRule],
   ["the description is served at /openapi.json", checkDescription],
 ];
 

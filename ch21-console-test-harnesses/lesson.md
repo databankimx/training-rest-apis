@@ -10,8 +10,8 @@ Each host gets its own harness, in the host's language:
 * ASP.NET Core MVC, with a C# console project.
 * ASP.NET Core Minimal APIs, with a C# console project.
 
-The checks are the same in every language. Each one covers a part of the contract from Chapters 16 to 20: the ping and test routes, reading one quote, creating a quote, the answers for a bad body and a rule-breaking loan, and the description. A harness that passes on one host should pass on every host, which is the point of having one contract.
+The checks are the same in every language. Each one covers a part of the contract: the ping and test routes, reading one quote, creating a quote, the answers for a bad body and a rule-breaking loan, and the description. A harness that passes on one host should pass on every host, which is the point of having one contract.
 
-Start the host first, in its project from the host's own chapter, on port 5000. Then run the harness from a second terminal. The harness reads `BASE_URL` if you set it, so you can point it at another address. Without it, the harness uses `http://localhost:5000`.
+Start the host first, in its own project, on port 5000. Then run the harness from a second terminal. The harness reads `BASE_URL` if you set it, so you can point it at another address. Without it, the harness uses `http://127.0.0.1:5000`.
 
 Each harness exits with 0 when every check passes, and with 1 when any check fails. A continuous integration pipeline can run the harness and fail the build on a 1.

@@ -20,7 +20,7 @@ A FAIL that could come from either request makes the learner read the code to fi
 
 ## Item 3: A staging server
 
-A team wants the harness to run against a staging server, not localhost. How would you point it there, and what should stay the same in the checks?
+A team wants the harness to run against a staging server, not the local machine. How would you point it there, and what should stay the same in the checks?
 
 ~~~spoiler
 Set BASE_URL to the staging address, and the harness needs no other change. The expected status codes and the contract checks stay the same, because the contract is the reference. The seed quote Id exists only in the local store, so a check that reads it may fail on staging, and that is a finding, not a reason to weaken the check.

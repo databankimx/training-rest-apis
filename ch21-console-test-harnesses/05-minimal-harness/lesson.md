@@ -1,31 +1,36 @@
-# ASP.NET Core Minimal API Console Harness
+# Minimal API Console Harness
 
-The Minimal API host from Chapter 20 answers the same contract as the MVC host. This harness is the same C# console project as the MVC one, and it checks the Minimal API host from outside.
+The Minimal API host answers the same contract as the others. This harness is a C# console project, and it checks the host the same way a caller would, over HTTP. It's the same program as the MVC harness, because the contract is the same.
 
 The complete files for this step are in the Complete files lesson after this one.
 
 ## Start the host
 
-Start the Minimal API host from its Chapter 20 project in one terminal:
-
-```pwsh
-dotnet run
-```
+Start the Minimal API host from its own project, the one from Deploying the Minimal API Host, with `dotnet run` in one pwsh window. Leave it running.
 
 ## Run the harness
 
-In a second terminal, from the folder that holds `Harness.csproj`:
+In a second pwsh window, from the harness project folder:
 
 ```pwsh
 dotnet run
 ```
 
-You should see a PASS or a FAIL for each of the twelve checks.
+You should see a PASS or a FAIL for each of the twelve checks, and a total at the end.
 
-## Why the harness doesn't change
+## The shape of a check
 
-The harness knows nothing about how the host is built. It sends HTTP requests and reads the answers, so the MVC and Minimal API hosts pass the same checks. That is what the contract is for. A difference the harness finds is a difference in the host, not in the harness.
+```csharp
+async Task<string?> CheckCreateRejectsRule() => ExpectStatus((await Send(HttpMethod.Post, "/loan-quotes", "{\"RequestId\":\"harness-create\",\"Amount\":-1,\"AnnualRate\":0.06,\"TermMonths\":12}")).Status, 400);
+```
 
-## Read the exit code
+* The check sends the same body as the MVC harness, and compares the status with the contract's answer.
+* The harness doesn't know which framework the host uses. Only the answers matter.
 
-`return failed == 0 ? 0 : 1;` sets the exit code, the same as in the MVC harness.
+## The list of checks and the exit code
+
+The list pairs each name with its check. The loop runs every check and keeps going after a failure. The exit code is 0 when every check passes, and 1 when one fails.
+
+## Connection errors
+
+When the host isn't running, the request throws an `HttpRequestException`. The harness reports "could not reach the host" for that check.

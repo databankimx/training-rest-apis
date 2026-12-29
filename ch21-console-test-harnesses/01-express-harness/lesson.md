@@ -1,12 +1,12 @@
 # Express Console Harness
 
-The Express host from Chapter 16 answers the same contract as the others. This harness checks it from outside, the way a caller would. It sends each request, reads the answer, and prints one line for each check.
+The Express host answers the same contract as the others. This harness checks it from outside, the way a caller would. It sends each request, reads the answer, and prints one line for each check.
 
 The complete files for this step are in the Complete files lesson after this one.
 
 ## Start the host
 
-Start the Express host from its Chapter 16 project in one terminal:
+Start the Express host from its own project, the one from Deploying the Express Host, in one pwsh window:
 
 ```pwsh
 node server.js
@@ -16,7 +16,7 @@ Leave it running. The harness sends its requests to that host.
 
 ## Run the harness
 
-In a second terminal, from the folder that holds `harness.js`:
+In a second pwsh window, from the folder that holds `harness.js`:
 
 ```pwsh
 node harness.js
@@ -28,7 +28,7 @@ You should see a PASS or a FAIL for each of the twelve checks, and a total at th
 
 ```javascript
 async function checkCreateRejectsRule() {
-  return expectStatus((await send("POST", "/loan-quotes", { RequestId: "harness-create", Amount: -1, AnnualRate: 0.06, TermMonths: 12 })).status, 422);
+  return expectStatus((await send("POST", "/loan-quotes", { RequestId: "harness-create", Amount: -1, AnnualRate: 0.06, TermMonths: 12 })).status, 400);
 }
 ```
 

@@ -1,20 +1,16 @@
 # FastAPI Console Harness
 
-The FastAPI host from Chapter 17 answers the same contract as the other hosts. This harness checks it from outside, using only the Python standard library, so there is nothing to install.
+The FastAPI host answers the same contract as the others. This harness checks it from outside, the way a caller would. It uses only the Python standard library, so there is nothing to install.
 
 The complete files for this step are in the Complete files lesson after this one.
 
 ## Start the host
 
-Start the FastAPI host from its Chapter 17 project in one terminal:
-
-```pwsh
-python -m ch15_reference_server.app
-```
+Start the FastAPI host from its own project, the one from Deploying the FastAPI Host, in one pwsh window. Leave it running.
 
 ## Run the harness
 
-In a second terminal, from the folder that holds `harness.py`:
+In a second pwsh window, from the folder that holds `harness.py`:
 
 ```pwsh
 python harness.py
@@ -27,21 +23,28 @@ You should see a PASS or a FAIL for each of the twelve checks, and a total at th
 ```python
 def check_create_rejects_rule():
     status, _, _ = send("POST", "/loan-quotes", {"RequestId": "harness-create", "Amount": -1, "AnnualRate": 0.06, "TermMonths": 12})
-    return expect_status(status, 422)
+    return expect_status(status, 400)
 ```
 
-* `send` uses `urllib`, which comes with Python. A body that is a dictionary is sent as JSON.
-* `urllib` raises an error for a 4xx or 5xx answer. `send` catches it and returns the status and the body, so the check can read them.
-* A check returns `None` when it passes, and a message when it fails.
+* `send` makes one request and returns the status, the text, and the Location header.
+* `expect_status` returns `None` when the status matches, and a message when it doesn't. A check returns `None` when it passes.
+* Each check reads one answer, so a FAIL names the part that is wrong.
 
 ## The list of checks
 
-`CHECKS` pairs each name with its check. The loop runs every check and prints one line for each.
+```python
+CHECKS = [
+    ("ping answers with the online text", check_ping),
+    # ...
+]
+```
+
+* The list pairs each name with its check. The `main` function runs them in order, and it keeps going after a failure.
 
 ## Read the exit code
 
-`main` returns 0 when every check passes and 1 when one fails. `raise SystemExit(main())` passes that number to the terminal.
+`main` returns 0 when every check passes, and 1 when one fails. The file ends by passing that number to `sys.exit`, so a script can read it.
 
 ## Connection errors
 
-When the host isn't running, `urllib` raises an `OSError`. The harness catches it, so you see "could not reach the host" rather than a stack trace.
+When the host isn't running, the request raises an error. The harness catches it and prints "could not reach the host" for that check, so a stopped host is easy to tell from a wrong answer.

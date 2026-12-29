@@ -4,6 +4,6 @@
   "minutes": 25,
   "objective": "Judge what a harness can and cannot prove, and how to point one at a host that is not on your computer.",
   "prerequisites": [
-    "ASP.NET Core Minimal API Console Harness"
+    "Minimal API Console Harness"
   ]
 }

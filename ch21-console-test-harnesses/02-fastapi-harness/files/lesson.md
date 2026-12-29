@@ -1,13 +1,15 @@
 # Complete Files for FastAPI Console Harness
 
-Copy the files below into a folder of their own. They are complete, so each one replaces the copy you have from an earlier step.
+~~~paths
+@all
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier lesson.
 
 ### `harness.py`
 
 ```python
 """The console harness for the FastAPI host. It sends the requests, checks each answer, and prints a PASS or a FAIL for each check.
 
-Start the host first, from its Chapter 17 project: python -m ch15_reference_server.app
+Start the host first, from the FastAPI host project: python -m ch15_reference_server.app
 Then run this file from a second terminal: python harness.py
 """
 import json
@@ -15,7 +17,7 @@ import os
 import urllib.error
 import urllib.request
 
-BASE = os.environ.get("BASE_URL", "http://localhost:5000")
+BASE = os.environ.get("BASE_URL", "http://127.0.0.1:5000")
 SEED = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 MISSING = "00000000-0000-4000-8000-0000000000ff"
 
@@ -98,7 +100,7 @@ def check_create_rejects_text_amount():
 
 def check_create_rejects_rule():
     status, _, _ = send("POST", "/loan-quotes", {"RequestId": "harness-create", "Amount": -1, "AnnualRate": 0.06, "TermMonths": 12})
-    return expect_status(status, 422)
+    return expect_status(status, 400)
 
 
 def check_description():
@@ -119,7 +121,7 @@ CHECKS = [
     ("create answers 201 with a Location header", check_create_good_body),
     ("create answers 415 for text", check_create_rejects_text),
     ("create answers 400 for an amount that is text", check_create_rejects_text_amount),
-    ("create answers 422 for a loan rule", check_create_rejects_rule),
+    ("create answers 400 for a loan rule", check_create_rejects_rule),
     ("the description is served at /openapi.json", check_description),
 ]
 
@@ -143,3 +145,5 @@ def main() -> int:
 if __name__ == "__main__":
     raise SystemExit(main())
 ```
+
+~~~
