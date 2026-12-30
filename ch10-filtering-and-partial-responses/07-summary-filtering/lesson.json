@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Filtering and Partial Responses",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Recall the filters and fields the list takes, the order it applies them in, and what a real server would change.",
+  "prerequisites": [
+    "Homework: Filtering and Partial Responses"
+  ]
+}

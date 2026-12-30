@@ -1,0 +1,9 @@
+{
+  "title": "Homework: The Shared Contract",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Decide which proposed host changes break the contract and which stay within the framework's choices.",
+  "prerequisites": [
+    "What a Host May Change"
+  ]
+}

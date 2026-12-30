@@ -1,0 +1,26 @@
+{
+  "title": "The Swagger UI Page",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Serve a Swagger UI page at /docs that reads the description from /openapi.json.",
+  "prerequisites": [
+    "One Route in OpenAPI"
+  ],
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/docs"
+    }
+  }
+}

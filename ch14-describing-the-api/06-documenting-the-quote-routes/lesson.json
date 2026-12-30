@@ -1,0 +1,26 @@
+{
+  "title": "Documenting the Quote Routes",
+  "runtime": "none",
+  "minutes": 30,
+  "objective": "Document every quote route under both versions, with its headers, status codes, and version 2 field name.",
+  "prerequisites": [
+    "Documenting the Core Routes and Shared Errors"
+  ],
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/v2/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  }
+}

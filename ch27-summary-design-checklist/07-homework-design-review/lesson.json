@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Design Review",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Answer three design review questions, then check your answers.",
+  "prerequisites": [
+    "Worked Review of the Loan Calculator"
+  ]
+}

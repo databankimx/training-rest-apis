@@ -1,0 +1,9 @@
+{
+  "title": "The Quote and Its Fields",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Name the fields of a quote, and say which ones the caller sends and which the server sets.",
+  "prerequisites": [
+    "The Routes Every Host Answers"
+  ]
+}

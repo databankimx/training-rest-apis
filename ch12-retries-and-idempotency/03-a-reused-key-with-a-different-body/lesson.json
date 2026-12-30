@@ -1,0 +1,28 @@
+{
+  "title": "A Reused Key with a Different Body",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Refuse a reused key that comes with a different request, answer 422, and create nothing.",
+  "prerequisites": [
+    "An Idempotency Key on Create"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      },
+      "headers": {
+        "Idempotency-Key": "demo-2"
+      }
+    }
+  }
+}

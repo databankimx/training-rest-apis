@@ -1,0 +1,15 @@
+{
+  "title": "What a Trigger Receives",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Build the request object an HTTP trigger receives, in code, and read its method, URL, headers and body.",
+  "prerequisites": [
+    "The Same Rule on a Different Host"
+  ],
+  "languages": [
+    "csharp",
+    "python",
+    "javascript"
+  ],
+  "packages": []
+}

@@ -1,0 +1,9 @@
+{
+  "title": "One Contract, Many Hosts",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Explain what the shared contract covers and what it leaves to each host.",
+  "prerequisites": [
+    "Describing the API"
+  ]
+}

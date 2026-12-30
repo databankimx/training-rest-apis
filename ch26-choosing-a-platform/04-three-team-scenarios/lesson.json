@@ -1,0 +1,9 @@
+{
+  "title": "Three Team Scenarios",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Work through three team scenarios and give the reasons for each choice.",
+  "prerequisites": [
+    "When Each Host Fits"
+  ]
+}

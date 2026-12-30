@@ -1,0 +1,9 @@
+{
+  "title": "Homework: The Minimal API Host",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Explain how the Minimal API host keeps JSON names and hides unfinished routes from its description.",
+  "prerequisites": [
+    "Deploying the Minimal API Host"
+  ]
+}

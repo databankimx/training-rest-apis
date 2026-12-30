@@ -1,0 +1,26 @@
+{
+  "title": "Check Each Loan Term",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Check that each loan term is present and is a number, and that TermMonths is a whole number, and return each problem in one 400 response.",
+  "prerequisites": [
+    "Read the Loan Terms"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/calculate-payment",
+      "body": {
+        "RequestId": "",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

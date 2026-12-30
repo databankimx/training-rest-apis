@@ -1,0 +1,9 @@
+{
+  "title": "The Response Envelope",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Describe the three fields of the response base and when each one is set.",
+  "prerequisites": [
+    "The Quote and Its Fields"
+  ]
+}

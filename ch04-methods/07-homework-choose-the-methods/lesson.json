@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Choose the Methods",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Choose the methods and URLs for a nested resource, and decide whether a repeated call is safe to make.",
+  "prerequisites": [
+    "Choosing a Method"
+  ]
+}

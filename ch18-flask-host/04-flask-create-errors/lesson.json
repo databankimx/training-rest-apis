@@ -1,0 +1,25 @@
+{
+  "title": "Errors on Create in Flask",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Check the create body by hand, so bad bodies get 415 or 400 with every problem listed.",
+  "prerequisites": [
+    "Create a Quote in Flask"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch15_reference_server.app"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "RequestId": "lesson-create",
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

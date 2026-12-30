@@ -1,0 +1,9 @@
+{
+  "title": "Homework: The Express Host",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Explain which parts of the Express host may differ from the contract and which must match it.",
+  "prerequisites": [
+    "Deploying the Express Host"
+  ]
+}

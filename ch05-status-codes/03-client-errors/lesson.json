@@ -1,0 +1,9 @@
+{
+  "title": "Client Errors",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Use 400 for a bad loan request and 404 for an address with no quote behind it.",
+  "prerequisites": [
+    "Success Codes"
+  ]
+}

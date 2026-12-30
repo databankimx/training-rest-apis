@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Azure Functions",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall what a trigger receives and returns, and what an in-process check can and can't show.",
+  "prerequisites": [
+    "Homework: Azure Functions"
+  ]
+}

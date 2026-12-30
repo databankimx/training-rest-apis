@@ -1,0 +1,9 @@
+{
+  "title": "Choosing a Design",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Use a simple rule to choose between an action and a resource for a given piece of behavior.",
+  "prerequisites": [
+    "Two Designs Side by Side"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "title": "What the Function Returns",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Build the response an HTTP trigger returns, with a status code, a content type and a string body.",
+  "prerequisites": [
+    "What a Trigger Receives"
+  ],
+  "languages": [
+    "csharp",
+    "python",
+    "javascript"
+  ],
+  "packages": []
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Homework: HTML and JavaScript Clients",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Weigh where a page is served from, how much CORS to allow, and why a relative address can break a page.",
+  "prerequisites": [
+    "Open the Page from a File"
+  ]
+}

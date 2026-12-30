@@ -1,0 +1,9 @@
+{
+  "title": "Homework: The ASP.NET Core MVC Host",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Explain which parts of the MVC host may differ from the contract and how the description filter keeps the page accurate.",
+  "prerequisites": [
+    "Deploying the ASP.NET Core MVC Host"
+  ]
+}

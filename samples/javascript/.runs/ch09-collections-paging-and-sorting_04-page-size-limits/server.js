@@ -1,0 +1,259 @@
+// The reference server for the loan calculator in JavaScript, built on Express.
+// Start it from your project folder with `node server.js`.
+// It listens on http://localhost:5000.
+import express from "express";
+import { monthlyPayment } from "./loancalculator/payment.js";
+import { validateTerms } from "./loancalculator/validation.js";
+import { allQuotes, findQuote, addQuote, replaceQuote, removeQuote, acceptQuote, acceptedAt } from "./store.js";
+
+const app = express();
+
+// Read every body as text, so the checks can run before any parsing.
+app.use(express.text({ type: () => true, limit: "1mb" }));
+
+function isJson(req) {
+  return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
+}
+
+function rejected(res, status, requestId, errors) {
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  body.Success = false;
+  body.Errors = errors;
+  res.status(status).json(body);
+}
+
+app.get("/", (req, res) => {
+  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
+});
+
+app.get("/ping", (req, res) => {
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
+});
+
+// The one answer both Test endpoints give: the same RequestId, back as a successful response.
+function testAnswer(res, requestId) {
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+}
+
+app.post("/test", (req, res) => {
+  if (!isJson(req)) {
+    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    return rejected(res, 400, null, ["The body must be valid JSON."]);
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return rejected(res, 400, null, ["The body must be a JSON object."]);
+  }
+  return testAnswer(res, body.RequestId);
+});
+
+app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
+
+// Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
+function checkTermsPresent(body) {
+  const errors = [];
+  for (const name of ["Amount", "AnnualRate", "TermMonths"]) {
+    const value = body[name];
+    if (!(name in body)) errors.push(`${name} is required.`);
+    else if (typeof value !== "number") errors.push(`${name} must be a number.`);
+    else if (name === "TermMonths" && !Number.isInteger(value)) errors.push("TermMonths must be a whole number.");
+  }
+  return errors;
+}
+
+// POST /calculate-payment checks the body and the loan terms, and then works out the monthly payment.
+app.post("/calculate-payment", (req, res) => {
+  if (!isJson(req)) {
+    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    return rejected(res, 400, null, ["The body must be valid JSON."]);
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return rejected(res, 400, null, ["The body must be a JSON object."]);
+  }
+  const requestId = body.RequestId;
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  let errors = checkTermsPresent(body);
+  if (errors.length === 0) errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (errors.length > 0) return rejected(res, 400, requestId, errors);
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  res.json({ RequestId: requestId, Success: true, Errors: [], MonthlyPayment: Number(payment.toString()) });
+});
+
+// The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
+// The response base comes first, then the answer's own data.
+function answer(requestId, data) {
+  return { RequestId: requestId, Success: true, Errors: [], ...data };
+}
+
+// Checks each term that's present is a number. When required is true, a missing term also adds its message.
+function checkTerms(body, required) {
+  const errors = [];
+  for (const name of ["Amount", "AnnualRate", "TermMonths"]) {
+    if (!(name in body)) {
+      if (required) errors.push(`${name} is required.`);
+      continue;
+    }
+    const value = body[name];
+    if (typeof value !== "number") errors.push(`${name} must be a number.`);
+    else if (name === "TermMonths" && !Number.isInteger(value)) errors.push("TermMonths must be a whole number.");
+  }
+  return errors;
+}
+
+// Reads a JSON object with a RequestId. Returns the object, or null after it has written the error answer.
+function readBody(req, res) {
+  if (!isJson(req)) {
+    rejected(res, 415, null, ["The Content-Type must be application/json."]);
+    return null;
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    rejected(res, 400, null, ["The body must be valid JSON."]);
+    return null;
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    rejected(res, 400, null, ["The body must be a JSON object."]);
+    return null;
+  }
+  if (typeof body.RequestId !== "string" || body.RequestId.trim() === "") {
+    rejected(res, 400, null, ["RequestId is required."]);
+    return null;
+  }
+  return body;
+}
+
+const SORTABLE = ["Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment"];
+const SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths or MonthlyPayment, with a - in front to reverse the order.";
+
+function compareValues(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Returns the quotes in the order asked for, or null when the field isn't one we can sort by.
+// Sorting by Id first means quotes with the same value keep their Id order.
+function sortQuotes(quotes, text) {
+  if (text === undefined || text === "") return quotes;
+  if (typeof text !== "string") return null;
+  const descending = text.startsWith("-");
+  const field = descending ? text.slice(1) : text;
+  if (!SORTABLE.includes(field)) return null;
+  const direction = descending ? -1 : 1;
+  const byId = [...quotes].sort((a, b) => compareValues(a.Id, b.Id));
+  return byId.sort((a, b) => direction * compareValues(a[field], b[field]));
+}
+
+const DEFAULT_PAGE_SIZE = 10;
+const MAX_PAGE_SIZE = 100;
+
+// Returns the number and any errors. An empty value means the default.
+function parsePositive(text, name, fallback, maximum) {
+  if (text === undefined || text === "") return { value: fallback, errors: [] };
+  if (typeof text !== "string" || !/^\d+$/.test(text) || Number(text) < 1) {
+    return { value: null, errors: [`${name} must be a whole number of 1 or more.`] };
+  }
+  if (maximum !== undefined && Number(text) > maximum) {
+    return { value: null, errors: [`${name} must be ${maximum} or less.`] };
+  }
+  return { value: Number(text), errors: [] };
+}
+
+app.get("/loan-quotes", (req, res) => {
+  const page = parsePositive(req.query.page, "page", 1);
+  const size = parsePositive(req.query.pageSize, "pageSize", DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
+  const quotes = sortQuotes(allQuotes(), req.query.sort);
+  const errors = [...page.errors, ...size.errors, ...(quotes === null ? [SORT_MESSAGE] : [])];
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  const start = (page.value - 1) * size.value;
+  res.json(answer(null, { Quotes: quotes.slice(start, start + size.value), Page: page.value, PageSize: size.value, TotalCount: quotes.length }));
+});
+
+app.post("/loan-quotes", (req, res) => {
+  const body = readBody(req, res);
+  if (body === null) return;
+  const requestId = body.RequestId;
+  let errors = checkTerms(body, true);
+  if (errors.length > 0) return rejected(res, 400, requestId, errors);
+  errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (errors.length > 0) return rejected(res, 422, requestId, errors);
+  const payment = Number(monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths).toString());
+  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, payment);
+  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(requestId, quote));
+});
+
+app.get("/loan-quotes/:quoteId", (req, res) => {
+  const quote = findQuote(req.params.quoteId);
+  if (quote === null) return rejected(res, 404, null, ["No quote has that Id."]);
+  res.json(answer(null, quote));
+});
+
+function changeQuote(req, res, quoteId, replacing) {
+  const body = readBody(req, res);
+  if (body === null) return;
+  const requestId = body.RequestId;
+  const quote = findQuote(quoteId);
+  if (quote === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
+  if (quote.Status === "Accepted") {
+    return rejected(res, 409, requestId, ["The quote has been accepted, so its terms can't change."]);
+  }
+  const errors = checkTerms(body, replacing);
+  if (errors.length > 0) return rejected(res, 400, requestId, errors);
+  const amount = body.Amount ?? quote.Amount;
+  const annualRate = body.AnnualRate ?? quote.AnnualRate;
+  const termMonths = body.TermMonths ?? quote.TermMonths;
+  const rules = validateTerms(amount, annualRate, termMonths);
+  if (rules.length > 0) return rejected(res, 422, requestId, rules);
+  const payment = Number(monthlyPayment(amount, annualRate, termMonths).toString());
+  const updated = replaceQuote(quoteId, amount, annualRate, termMonths, payment);
+  res.json(answer(requestId, updated));
+}
+
+app.put("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, true));
+app.patch("/loan-quotes/:quoteId", (req, res) => changeQuote(req, res, req.params.quoteId, false));
+
+app.delete("/loan-quotes/:quoteId", (req, res) => {
+  if (!removeQuote(req.params.quoteId)) return rejected(res, 404, null, ["No quote has that Id."]);
+  res.status(204).end();
+});
+
+app.post("/loan-quotes/:quoteId/acceptance", (req, res) => {
+  const body = readBody(req, res);
+  if (body === null) return;
+  const requestId = body.RequestId;
+  const quoteId = req.params.quoteId;
+  if (findQuote(quoteId) === null) return rejected(res, 404, requestId, ["No quote has that Id."]);
+  if (acceptedAt(quoteId) !== null) return rejected(res, 409, requestId, ["The quote has already been accepted."]);
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  acceptQuote(quoteId, stamp);
+  res
+    .status(201)
+    .set("Location", `/loan-quotes/${quoteId}/acceptance`)
+    .json(answer(requestId, { QuoteId: quoteId, AcceptedAt: stamp }));
+});
+
+app.get("/loan-quotes/:quoteId/acceptance", (req, res) => {
+  const stamp = acceptedAt(req.params.quoteId);
+  if (stamp === null) return rejected(res, 404, null, ["No quote has been accepted with that Id."]);
+  res.json(answer(null, { QuoteId: req.params.quoteId, AcceptedAt: stamp }));
+});
+
+app.listen(5000, "localhost", () => {
+  console.log("Now listening on http://localhost:5000");
+});

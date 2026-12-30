@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Design Checklist",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall the order of the decisions, the four parts of the checklist, and how to use it on a new API.",
+  "prerequisites": [
+    "Homework: Design Review"
+  ]
+}

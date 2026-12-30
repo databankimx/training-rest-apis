@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Paging",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Recall how the list is sorted and paged, the rules that keep pages honest, and what a real server would change.",
+  "prerequisites": [
+    "Homework: The Last Page"
+  ]
+}

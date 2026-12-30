@@ -1,0 +1,186 @@
+// The reference server for the loan calculator in JavaScript, built on Express.
+// Start it from your project folder with `node server.js`.
+// It listens on http://localhost:5000.
+import express from "express";
+import { monthlyPayment } from "./loancalculator/payment.js";
+import { validateTerms } from "./loancalculator/validation.js";
+import { addQuote, allQuotes } from "./store.js";
+
+const app = express();
+app.disable("x-powered-by");
+
+// Read every body as text, so the checks can run before any parsing.
+app.use(express.text({ type: () => true, limit: "1mb" }));
+
+function isJson(req) {
+  return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
+}
+
+function rejected(res, status, requestId, errors) {
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  body.Success = false;
+  body.Errors = errors;
+  res.status(status).json(body);
+}
+
+app.get("/", (req, res) => {
+  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
+});
+
+app.get("/ping", (req, res) => {
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
+});
+
+// The one answer both Test endpoints give: the same RequestId, back as a successful response.
+function testAnswer(res, requestId) {
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+}
+
+app.post("/test", (req, res) => {
+  if (!isJson(req)) {
+    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    return rejected(res, 400, null, ["The body must be valid JSON."]);
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return rejected(res, 400, null, ["The body must be a JSON object."]);
+  }
+  return testAnswer(res, body.RequestId);
+});
+
+app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
+
+// Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message.
+function checkTermsPresent(body) {
+  const errors = [];
+  for (const name of ["Amount", "AnnualRate", "TermMonths"]) {
+    const value = body[name];
+    if (!(name in body)) errors.push(`${name} is required.`);
+    else if (typeof value !== "number") errors.push(`${name} must be a number.`);
+    else if (name === "TermMonths" && !Number.isInteger(value)) errors.push("TermMonths must be a whole number.");
+  }
+  return errors;
+}
+
+// POST /calculate-payment checks the body and the loan terms, and then works out the monthly payment.
+app.post("/calculate-payment", (req, res) => {
+  if (!isJson(req)) {
+    return rejected(res, 415, null, ["The Content-Type must be application/json."]);
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    return rejected(res, 400, null, ["The body must be valid JSON."]);
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return rejected(res, 400, null, ["The body must be a JSON object."]);
+  }
+  const requestErrors = [];
+  const requestId = readRequestId(body, requestErrors);
+  if (requestErrors.length > 0) return rejected(res, 400, null, requestErrors);
+  let errors = checkTermsPresent(body);
+  if (errors.length === 0) errors = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (errors.length > 0) return rejected(res, 400, requestId, errors);
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  res.json({ ...answer(requestId, {}), MonthlyPayment: Number(payment.toString()) });
+});
+
+// The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
+// The response base comes first, then the answer's own data. RequestId appears only when the request sent one.
+function answer(requestId, data) {
+  const base = requestId === null ? {} : { RequestId: requestId };
+  return { ...base, Success: true, Errors: [], ...data };
+}
+
+// RequestId is optional in a body. When the body has one, it must be text that isn't blank.
+function readRequestId(body, errors) {
+  if (!("RequestId" in body)) return null;
+  const value = body.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+// A GET has no body, so RequestId comes from the query string. It's optional, with the same rule.
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+// Checks each term that's present is a number. When required is true, a missing term also adds its message.
+function checkTerms(body, required) {
+  const errors = [];
+  for (const name of ["Amount", "AnnualRate", "TermMonths"]) {
+    if (!(name in body)) {
+      if (required) errors.push(`${name} is required.`);
+      continue;
+    }
+    const value = body[name];
+    if (typeof value !== "number") errors.push(`${name} must be a number.`);
+    else if (name === "TermMonths" && !Number.isInteger(value)) errors.push("TermMonths must be a whole number.");
+  }
+  return errors;
+}
+
+// Reads a JSON object. Returns the object, or null after it has written the error answer.
+function readBody(req, res) {
+  if (!isJson(req)) {
+    rejected(res, 415, null, ["The Content-Type must be application/json."]);
+    return null;
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    rejected(res, 400, null, ["The body must be valid JSON."]);
+    return null;
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    rejected(res, 400, null, ["The body must be a JSON object."]);
+    return null;
+  }
+  return body;
+}
+
+app.post("/loan-quotes", (req, res) => {
+  // Read the body. readBody sends the error answer itself when the content type or the JSON is wrong.
+  const body = readBody(req, res);
+  if (body === null) return;
+  // Check the optional RequestId. If it's present, it must be text that isn't blank.
+  const errors = [];
+  const requestId = readRequestId(body, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  // Check that each term is present and is a number. Then check the rules, but only when the shapes are right.
+  let problems = checkTerms(body, true);
+  if (problems.length === 0) problems = validateTerms(body.Amount, body.AnnualRate, body.TermMonths);
+  if (problems.length > 0) return rejected(res, 400, requestId, problems);
+  // Work out the payment, then store the new quote. Its status starts as Open.
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  // Answer 201 Created, and point the Location header at the new quote.
+  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(requestId, quote));
+});
+
+app.get("/loan-quotes", (req, res) => {
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  res.json(answer(requestId, { Quotes: allQuotes() }));
+});
+
+app.listen(5000, "localhost", () => {
+  console.log("Now listening on http://localhost:5000");
+});

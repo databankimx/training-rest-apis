@@ -1,0 +1,16 @@
+{
+  "title": "The Ping Endpoint",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Add the Ping endpoint to the server, and check that it answers with the online line.",
+  "prerequisites": [
+    "The Start-Up Code"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping"
+  }
+}

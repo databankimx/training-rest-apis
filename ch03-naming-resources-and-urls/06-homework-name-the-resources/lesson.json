@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Name the Resources",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Design the URLs for a small resource API, and review a set of URLs for the patterns from this chapter.",
+  "prerequisites": [
+    "URLs to Avoid"
+  ]
+}

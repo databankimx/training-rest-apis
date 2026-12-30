@@ -1,0 +1,9 @@
+{
+  "title": "Homework: AWS Lambda",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Weigh the saved-event tests against a real deployment, and decide where state would have to live.",
+  "prerequisites": [
+    "Deployment Review: AWS Lambda"
+  ]
+}

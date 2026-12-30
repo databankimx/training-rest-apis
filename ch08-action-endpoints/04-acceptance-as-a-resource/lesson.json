@@ -1,0 +1,25 @@
+{
+  "title": "Acceptance as a Resource",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Explain why accepting a quote is a sub-resource with a noun address, and check that a second accept answers 409.",
+  "prerequisites": [
+    "When an Action Fits"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

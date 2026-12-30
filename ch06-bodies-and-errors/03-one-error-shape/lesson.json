@@ -1,0 +1,9 @@
+{
+  "title": "One Error Shape",
+  "runtime": "none",
+  "minutes": 16,
+  "objective": "Read any error answer in this API from its status and its base fields, and explain why every problem is listed in one answer.",
+  "prerequisites": [
+    "Request Bodies"
+  ]
+}

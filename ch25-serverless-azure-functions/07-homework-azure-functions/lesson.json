@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Azure Functions",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Answer three design questions about triggers, packaging and state, then check your answers.",
+  "prerequisites": [
+    "Deployment Review: Azure Functions"
+  ]
+}

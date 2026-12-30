@@ -1,0 +1,9 @@
+{
+  "title": "What a Host May Change",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Sort each part of a host into what the framework may choose and what the contract fixes.",
+  "prerequisites": [
+    "The Checks and Their Order"
+  ]
+}

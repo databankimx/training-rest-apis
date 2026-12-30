@@ -1,0 +1,9 @@
+{
+  "title": "The Order of Decisions",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Place each design decision in the order a designer meets it, and name the chapter that taught it.",
+  "prerequisites": [
+    "Choosing a Platform"
+  ]
+}

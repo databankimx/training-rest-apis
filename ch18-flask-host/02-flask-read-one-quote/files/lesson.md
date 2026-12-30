@@ -1,0 +1,494 @@
+# Complete Files for Read One Quote in Flask
+
+~~~paths
+@all
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier lesson.
+### `tests\test.py`
+
+```python
+"""Automatic checks for this step. The server must already be running; BASE_URL sets its address."""
+import json
+import os
+import urllib.error
+import urllib.request
+
+BASE = os.environ.get("BASE_URL", "http://localhost:5000")
+
+# The seed quote the store holds when the server starts.
+SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+
+def send(method, path, body=None, content_type="application/json"):
+    """Send one request. Returns (status, content type, text, headers)."""
+    data = None
+    headers = {}
+    if body is not None:
+        data = body.encode("utf-8") if isinstance(body, str) else json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = content_type
+    request = urllib.request.Request(f"{BASE}{path}", data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.headers.get("Content-Type", ""), response.read().decode("utf-8"), response.headers
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers.get("Content-Type", ""), error.read().decode("utf-8"), error.headers
+
+
+def as_json(text):
+    return json.loads(text)
+
+
+def test_ping_answers_with_plain_text_and_the_online_message():
+    status, kind, text, _ = send("GET", "/ping")
+    assert status == 200
+    assert "text/plain" in kind
+    assert text.endswith(" - Loan Calculator is online")
+
+
+def test_post_test_sends_the_request_id_back():
+    status, _, text, _ = send("POST", "/test", {"RequestId": "123ABC"})
+    assert status == 200
+    assert as_json(text) == {"RequestId": "123ABC", "Success": True, "Errors": []}
+
+
+def test_post_test_refuses_a_body_that_is_not_json_with_415():
+    status, _, text, _ = send("POST", "/test", "RequestId=123", content_type="text/plain")
+    assert status == 415
+    assert as_json(text)["Success"] is False
+
+
+def test_post_test_refuses_a_missing_request_id_with_400():
+    status, _, text, _ = send("POST", "/test", {})
+    assert status == 400
+    assert as_json(text)["Errors"] == ["RequestId is required."]
+
+
+def test_get_test_by_url_sends_the_request_id_back():
+    status, _, text, _ = send("GET", "/test/xyz789")
+    assert status == 200
+    assert as_json(text) == {"RequestId": "xyz789", "Success": True, "Errors": []}
+
+
+def test_get_one_quote_returns_the_seed_quote_with_total_paid():
+    status, _, text, _ = send("GET", f"/loan-quotes/{SEED_ID}")
+    quote = as_json(text)
+    assert status == 200
+    assert quote["Id"] == SEED_ID
+    assert quote["Amount"] == 10000
+    assert abs(quote["AnnualRate"] - 0.06) < 1e-9
+    assert quote["TermMonths"] == 12
+    assert abs(quote["MonthlyPayment"] - 860.66) < 0.005
+    assert quote["Status"] == "Open"
+    assert abs(quote["TotalPaid"] - 10327.92) < 0.005
+    assert quote["Success"] is True
+
+
+def test_get_one_quote_echoes_a_request_id_from_the_query_string():
+    _, _, text, _ = send("GET", f"/loan-quotes/{SEED_ID}?RequestId=abc")
+    assert as_json(text)["RequestId"] == "abc"
+
+
+def test_get_one_quote_refuses_a_blank_request_id_with_400():
+    status, _, text, _ = send("GET", f"/loan-quotes/{SEED_ID}?RequestId=%20")
+    assert status == 400
+    assert as_json(text)["Errors"] == ["RequestId must be text that isn't blank."]
+
+
+def test_get_one_quote_answers_404_for_an_unknown_id():
+    status, _, text, _ = send("GET", "/loan-quotes/no-such-id")
+    assert status == 404
+    assert as_json(text)["Errors"] == ["No quote has the Id no-such-id."]
+```
+
+### `ch15_reference_server\__init__.py`
+
+```python
+
+```
+
+### `ch15_reference_server\app.py`
+
+```python
+"""The Flask host for the loan calculator, in Python. This step adds the read-one route.
+
+Start it from your project folder with `python -m ch15_reference_server.app`.
+It listens on http://localhost:5000.
+"""
+import json
+from datetime import datetime, timezone
+
+from flask import Flask, Response, request
+
+from ch15_reference_server import store
+
+app = Flask(__name__)
+
+def is_json() -> bool:
+    return request.headers.get("Content-Type", "").lower().startswith("application/json")
+
+
+def json_response(body: dict, status: int = 200) -> Response:
+    return Response(json.dumps(body), status=status, mimetype="application/json")
+
+
+def rejected(status: int, request_id, errors: list) -> Response:
+    body = {}
+    if request_id is not None:
+        body["RequestId"] = request_id
+    body["Success"] = False
+    body["Errors"] = errors
+    return json_response(body, status)
+
+
+def read_body():
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
+    if not is_json():
+        return None, rejected(415, None, ["The Content-Type must be application/json."])
+    try:
+        body = json.loads(request.get_data())
+    except ValueError:
+        return None, rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return None, rejected(400, None, ["The body must be a JSON object."])
+    return body, None
+
+
+def test_answer(request_id) -> Response:
+    """The one answer both Test routes give: the same RequestId, back as a successful response."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return json_response({"RequestId": request_id, "Success": True, "Errors": []})
+
+
+@app.get("/")
+def index():
+    return Response("Loan Calculator reference server. Try GET /ping.", mimetype="text/plain")
+
+
+@app.get("/ping")
+def ping():
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return Response(f"{stamp} - Loan Calculator is online", mimetype="text/plain")
+
+
+@app.post("/test")
+def test():
+    body, error = read_body()
+    if error is not None:
+        return error
+    return test_answer(body.get("RequestId"))
+
+
+@app.get("/test/<request_id>")
+def test_by_url(request_id: str):
+    return test_answer(request_id)
+
+
+def envelope(request_id, **data) -> dict:
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
+
+
+def view(quote: dict) -> dict:
+    """The quote as a caller sees it. TotalPaid is the monthly payment times the number of months, rounded to cents."""
+    shown = dict(quote)
+    shown["TotalPaid"] = round(float(quote["MonthlyPayment"]) * quote["TermMonths"], 2)
+    return shown
+
+
+def read_query_request_id(errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, but a blank one is refused."""
+    if "RequestId" not in request.args:
+        return None
+    value = request.args["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+@app.get("/loan-quotes/<quote_id>")
+def get_quote(quote_id: str):
+    errors = []
+    request_id = read_query_request_id(errors)
+    if errors:
+        return rejected(400, None, errors)
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    return json_response(envelope(request_id, **view(quote)))
+
+
+if __name__ == "__main__":
+    app.run(host="localhost", port=5000)
+```
+
+### `ch15_reference_server\seed-quotes.json`
+
+```python
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
+```
+
+### `ch15_reference_server\store.py`
+
+```python
+"""The in-memory store for loan quotes. It lives as long as the server process does."""
+import json
+import uuid
+from pathlib import Path
+
+# The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+# The quotes the store holds when the server starts. They come from seed-quotes.json, so every lesson starts from the same data.
+SEED_FILE = Path(__file__).parent / "seed-quotes.json"
+_quotes: dict[str, dict] = {quote["Id"]: quote for quote in json.loads(SEED_FILE.read_text(encoding="utf-8"))}
+
+
+def all_quotes() -> list[dict]:
+    return list(_quotes.values())
+
+
+def find(quote_id: str) -> dict | None:
+    return _quotes.get(quote_id)
+
+
+def replace(quote_id: str, amount, annual_rate, term_months, payment: float) -> dict:
+    quote = {
+        "Id": quote_id,
+        "Amount": amount,
+        "AnnualRate": annual_rate,
+        "TermMonths": term_months,
+        "MonthlyPayment": payment,
+        "Status": _quotes[quote_id]["Status"],
+    }
+    _quotes[quote_id] = quote
+    return quote
+
+
+def remove(quote_id: str) -> bool:
+    return _quotes.pop(quote_id, None) is not None
+
+
+def accept(quote_id: str) -> dict:
+    quote = {**_quotes[quote_id], "Status": "Accepted"}
+    _quotes[quote_id] = quote
+    return quote
+
+
+def add(amount, annual_rate, term_months, payment: float) -> dict:
+    quote_id = str(uuid.uuid4())
+    quote = {
+        "Id": quote_id,
+        "Amount": amount,
+        "AnnualRate": annual_rate,
+        "TermMonths": term_months,
+        "MonthlyPayment": payment,
+        "Status": "Open",
+    }
+    _quotes[quote_id] = quote
+    return quote
+```
+
+~~~

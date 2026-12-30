@@ -1,0 +1,9 @@
+{
+  "title": "The Status Codes Every Host Returns",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "List the status codes the host chapters must return and say what each one means.",
+  "prerequisites": [
+    "The Response Envelope"
+  ]
+}

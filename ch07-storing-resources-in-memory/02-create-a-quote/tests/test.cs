@@ -1,0 +1,75 @@
+using System.Text;
+using System.Text.Json;
+using NUnit.Framework;
+
+namespace LoanCalculator.Ch07.Tests;
+
+[TestFixture]
+public class QuoteTests
+{
+    private static readonly HttpClient Client = new() { BaseAddress = new Uri("http://localhost:5000") };
+
+    private static async Task<(int Status, string? Location, JsonElement Body)> Send(HttpMethod method, string path, string? json = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+        var response = await Client.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        JsonElement body = text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+        return ((int)response.StatusCode, response.Headers.Location?.ToString(), body);
+    }
+
+    private static async Task<string> CreateQuote()
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        return body.GetProperty("Id").GetString()!;
+    }
+
+    [Test]
+    public async Task List_answers_with_the_quotes_it_holds()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("Quotes").ValueKind, Is.EqualTo(JsonValueKind.Array));
+        Assert.That(body.TryGetProperty("RequestId", out _), Is.False);
+    }
+
+    [Test]
+    public async Task List_repeats_the_request_id_when_one_is_sent()
+    {
+        var (status, _, body) = await Send(HttpMethod.Get, "/loan-quotes?RequestId=123ABC");
+        Assert.That(status, Is.EqualTo(200));
+        Assert.That(body.GetProperty("RequestId").GetString(), Is.EqualTo("123ABC"));
+    }
+
+    [Test]
+    public async Task Create_answers_201_with_a_location_and_the_quote()
+    {
+        var (status, location, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        Assert.That(location, Is.EqualTo($"/loan-quotes/{body.GetProperty("Id").GetString()}"));
+        Assert.That(body.GetProperty("RequestId").GetString(), Is.EqualTo("123ABC"));
+        Assert.That(body.GetProperty("MonthlyPayment").GetDecimal(), Is.EqualTo(860.66m));
+        Assert.That(body.GetProperty("Status").GetString(), Is.EqualTo("Open"));
+    }
+
+    [Test]
+    public async Task Create_without_a_request_id_still_creates_the_quote()
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"Amount":10000,"AnnualRate":0.06,"TermMonths":12}""");
+        Assert.That(status, Is.EqualTo(201));
+        Assert.That(body.TryGetProperty("RequestId", out _), Is.False);
+    }
+
+    [Test]
+    public async Task Create_with_a_term_outside_its_limit_answers_400()
+    {
+        var (status, _, body) = await Send(HttpMethod.Post, "/loan-quotes", """{"RequestId":"123ABC","Amount":10000,"AnnualRate":0.06,"TermMonths":0}""");
+        Assert.That(status, Is.EqualTo(400));
+        Assert.That(body.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()), Does.Contain("TermMonths must be between 1 and 600."));
+    }
+}

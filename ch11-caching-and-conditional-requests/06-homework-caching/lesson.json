@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Caching and Conditional Requests",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Work out which status a conditional request gets, why the ETag check comes before the conflict check, and what no-cache is for.",
+  "prerequisites": [
+    "If-Match on Accept"
+  ]
+}

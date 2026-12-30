@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Versioning and Change",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Decide which changes are safe, which version answers when the address and header disagree, and why a versioned read needs Vary and its own ETag.",
+  "prerequisites": [
+    "An Unknown Version"
+  ]
+}

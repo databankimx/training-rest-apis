@@ -1,0 +1,16 @@
+{
+  "title": "Ping and Test in Minimal APIs",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Start an ASP.NET Core Minimal API host with Ping and Test, and send the same requests as the other hosts.",
+  "prerequisites": [
+    "What a Host May Change"
+  ],
+  "server": {
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/ping"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "title": "DELETE Removes",
+  "runtime": "none",
+  "minutes": 14,
+  "objective": "Explain why DELETE is idempotent in its effect on the server, and what a 404 on a retried DELETE means.",
+  "prerequisites": [
+    "PUT and PATCH"
+  ]
+}

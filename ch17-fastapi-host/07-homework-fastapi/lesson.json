@@ -1,0 +1,9 @@
+{
+  "title": "Homework: The FastAPI Host",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Explain why the FastAPI host checks bodies by hand, and which parts of the host may differ from the contract.",
+  "prerequisites": [
+    "Deploying the FastAPI Host"
+  ]
+}

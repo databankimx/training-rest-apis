@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Console Test Harnesses",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall how a harness sends requests, checks each answer, and reports the result.",
+  "prerequisites": [
+    "Homework: Console Test Harnesses"
+  ]
+}

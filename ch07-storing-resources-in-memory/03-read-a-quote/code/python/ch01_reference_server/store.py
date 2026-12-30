@@ -1,0 +1,30 @@
+"""The in-memory store for loan quotes. It lives as long as the server process does."""
+import uuid
+
+# The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+_quotes: dict[str, dict] = {
+    SEED_ID: {"Id": SEED_ID, "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12, "MonthlyPayment": 860.66, "Status": "Open"},
+}
+
+
+def all_quotes() -> list[dict]:
+    return list(_quotes.values())
+
+
+def find(quote_id: str) -> dict | None:
+    return _quotes.get(quote_id)
+
+
+def add(amount, annual_rate, term_months, payment: float) -> dict:
+    quote_id = str(uuid.uuid4())
+    quote = {
+        "Id": quote_id,
+        "Amount": amount,
+        "AnnualRate": annual_rate,
+        "TermMonths": term_months,
+        "MonthlyPayment": payment,
+        "Status": "Open",
+    }
+    _quotes[quote_id] = quote
+    return quote

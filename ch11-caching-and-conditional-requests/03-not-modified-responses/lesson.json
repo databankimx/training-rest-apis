@@ -1,0 +1,23 @@
+{
+  "title": "Not Modified Responses",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Answer 304 Not Modified when the client's ETag still matches, and the full quote when it doesn't.",
+  "prerequisites": [
+    "An ETag for Each Quote"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "headers": {
+        "If-None-Match": "\"2a1eaf35788b6d36\""
+      }
+    }
+  }
+}

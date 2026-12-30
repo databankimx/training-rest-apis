@@ -1,0 +1,9 @@
+{
+  "title": "Summary: HTML and JavaScript Clients",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall how a page calls the API, why the browser allows or blocks the call, and what CORS adds.",
+  "prerequisites": [
+    "Homework: HTML and JavaScript Clients"
+  ]
+}

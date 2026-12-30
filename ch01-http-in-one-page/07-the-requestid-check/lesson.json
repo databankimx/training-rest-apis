@@ -1,0 +1,21 @@
+{
+  "title": "The RequestId Check",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Require RequestId as a non-blank string, and see the 400 answer when it is missing or wrong.",
+  "prerequisites": [
+    "The Body Check"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/test",
+      "field": "RequestId"
+    }
+  }
+}

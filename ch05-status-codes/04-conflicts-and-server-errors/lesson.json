@@ -1,0 +1,9 @@
+{
+  "title": "Conflicts and Server Errors",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Use 409 when a valid request clashes with a quote's state, and 500 when the server fails.",
+  "prerequisites": [
+    "Client Errors"
+  ]
+}

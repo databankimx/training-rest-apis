@@ -1,0 +1,9 @@
+{
+  "title": "When an Action Fits",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Decide whether a job is an action or a resource by asking whether the server keeps the result.",
+  "prerequisites": [
+    "The Same Loan, Two Designs"
+  ]
+}

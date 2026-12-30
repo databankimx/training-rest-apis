@@ -1,0 +1,499 @@
+# Complete Files for Create a Quote in Express
+
+~~~paths
+@all
+Copy the files below into your project. Each file is complete, so it replaces the copy you have from an earlier lesson.
+### `server.js`
+
+```javascript
+// The reference server for the loan calculator in JavaScript, built on Express.
+// Start it from your project folder with `node server.js`.
+// It listens on http://127.0.0.1:5000.
+
+import express from "express";
+import { monthlyPayment } from "./loancalculator/payment.js";
+import { addQuote, findQuote } from "./store.js";
+
+const app = express();
+app.disable("x-powered-by");
+
+// Read every body as text, so the checks can run before any JSON is parsed.
+app.use(express.text({ type: () => true, limit: "1mb" }));
+
+// True when the request says its body is JSON.
+function isJson(req) {
+  return (req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
+}
+
+// Every error answer has the same shape: RequestId when the request had one, Success set to false, and Errors.
+function rejected(res, status, requestId, errors) {
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  body.Success = false;
+  body.Errors = errors;
+  res.status(status).json(body);
+}
+
+// Read the body as JSON. If the content type or the JSON is wrong, send the error answer and return null.
+function readBody(req, res) {
+  if (!isJson(req)) {
+    rejected(res, 415, null, ["The Content-Type must be application/json."]);
+    return null;
+  }
+  let body;
+  try {
+    body = JSON.parse(req.body ?? "");
+  } catch {
+    rejected(res, 400, null, ["The body must be valid JSON."]);
+    return null;
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    rejected(res, 400, null, ["The body must be a JSON object."]);
+    return null;
+  }
+  return body;
+}
+
+// The one answer both Test routes give: the same RequestId, back as a successful answer.
+function testAnswer(res, requestId) {
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return rejected(res, 400, null, ["RequestId is required."]);
+  }
+  res.json({ RequestId: requestId, Success: true, Errors: [] });
+}
+
+app.get("/", (req, res) => {
+  res.type("text/plain").send("Loan Calculator reference server. Try GET /ping.");
+});
+
+app.get("/ping", (req, res) => {
+  const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  res.type("text/plain").send(`${stamp} - Loan Calculator is online`);
+});
+
+app.post("/test", (req, res) => {
+  const body = readBody(req, res);
+  if (body === null) return;
+  testAnswer(res, body.RequestId);
+});
+
+app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
+
+// Every successful answer starts with RequestId when there is one, then Success and Errors, then the data.
+function answer(requestId, data) {
+  const body = {};
+  if (requestId !== null) body.RequestId = requestId;
+  return { ...body, Success: true, Errors: [], ...data };
+}
+
+// The quote as a caller sees it. TotalPaid is the monthly payment times the number of months, rounded to cents.
+function view(quote) {
+  return { ...quote, TotalPaid: Number((quote.MonthlyPayment * quote.TermMonths).toFixed(2)) };
+}
+
+// A GET has no body, so its RequestId comes from the query string. It's optional, but a blank one is refused.
+function readQueryRequestId(req, errors) {
+  if (!("RequestId" in req.query)) return null;
+  const value = req.query.RequestId;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  errors.push("RequestId must be text that isn't blank.");
+  return null;
+}
+
+app.get("/loan-quotes/:id", (req, res) => {
+  const errors = [];
+  const requestId = readQueryRequestId(req, errors);
+  if (errors.length > 0) return rejected(res, 400, null, errors);
+  const quote = findQuote(req.params.id);
+  if (!quote) return rejected(res, 404, requestId, [`No quote has the Id ${req.params.id}.`]);
+  res.json(answer(requestId, view(quote)));
+});
+
+// Step 4 adds the checks. For now the body is trusted, so a bad body is not yet answered with an error.
+app.post("/loan-quotes", (req, res) => {
+  const body = readBody(req, res);
+  if (body === null) return;
+  const payment = monthlyPayment(body.Amount, body.AnnualRate, body.TermMonths);
+  const quote = addQuote(body.Amount, body.AnnualRate, body.TermMonths, Number(payment.toString()));
+  res.status(201).set("Location", `/loan-quotes/${quote.Id}`).json(answer(body.RequestId ?? null, view(quote)));
+});
+
+app.listen(5000, "127.0.0.1", () => {
+  console.log("Now listening on http://127.0.0.1:5000");
+});
+```
+
+### `store.js`
+
+```javascript
+// The in-memory store for loan quotes. It lives as long as the server process does.
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+// The quote that is here when the server starts. The lessons use its Id, so each request has a quote to work on.
+const SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+// The quotes the store holds when the server starts. They come from seed-quotes.json, so every lesson starts from the same data.
+const seed = JSON.parse(readFileSync(new URL("./seed-quotes.json", import.meta.url), "utf8"));
+const quotes = new Map(seed.map((quote) => [quote.Id, quote]));
+
+export function allQuotes() {
+  return [...quotes.values()];
+}
+
+export function findQuote(id) {
+  return quotes.get(id);
+}
+
+export function replaceQuote(id, amount, annualRate, termMonths, payment) {
+  const quote = {
+    Id: id,
+    Amount: amount,
+    AnnualRate: annualRate,
+    TermMonths: termMonths,
+    MonthlyPayment: payment,
+    Status: quotes.get(id).Status,
+  };
+  quotes.set(id, quote);
+  return quote;
+}
+
+export function removeQuote(id) {
+  return quotes.delete(id);
+}
+
+export function acceptQuote(id) {
+  const quote = { ...quotes.get(id), Status: "Accepted" };
+  quotes.set(id, quote);
+  return quote;
+}
+
+export function addQuote(amount, annualRate, termMonths, payment) {
+  const quote = {
+    Id: randomUUID(),
+    Amount: amount,
+    AnnualRate: annualRate,
+    TermMonths: termMonths,
+    MonthlyPayment: payment,
+    Status: "Open",
+  };
+  quotes.set(quote.Id, quote);
+  return quote;
+}
+```
+
+### `seed-quotes.json`
+
+```javascript
+[
+  {
+    "Id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "Amount": 10000,
+    "AnnualRate": 0.06,
+    "TermMonths": 12,
+    "MonthlyPayment": 860.66,
+    "Status": "Open"
+  },
+  {
+    "Id": "1a373aef-31f4-51b6-bf79-3b0a6e2971cd",
+    "Amount": 5000,
+    "AnnualRate": 0.045,
+    "TermMonths": 24,
+    "MonthlyPayment": 218.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b28b368a-c083-566a-acdb-387a7813eeb2",
+    "Amount": 7500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 36,
+    "MonthlyPayment": 225.62,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a9d82d6-6c4a-5b81-b670-12de3dcb2bf1",
+    "Amount": 12000,
+    "AnnualRate": 0.06,
+    "TermMonths": 48,
+    "MonthlyPayment": 281.82,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f21497-bd34-5490-b4cc-80d912da75ba",
+    "Amount": 15000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 60,
+    "MonthlyPayment": 298.79,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "39f8327d-ea4d-5393-ae17-797929c5fd28",
+    "Amount": 18500,
+    "AnnualRate": 0.035,
+    "TermMonths": 72,
+    "MonthlyPayment": 285.24,
+    "Status": "Open"
+  },
+  {
+    "Id": "b3bc8e82-1814-515a-bd8d-f79d2a8922c4",
+    "Amount": 20000,
+    "AnnualRate": 0.045,
+    "TermMonths": 84,
+    "MonthlyPayment": 278.0,
+    "Status": "Open"
+  },
+  {
+    "Id": "4222bbe7-759c-525d-8081-329434dbd275",
+    "Amount": 22500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 96,
+    "MonthlyPayment": 287.53,
+    "Status": "Open"
+  },
+  {
+    "Id": "0ed6b2c2-c13e-5aef-b039-2620217d20d5",
+    "Amount": 27500,
+    "AnnualRate": 0.06,
+    "TermMonths": 120,
+    "MonthlyPayment": 305.31,
+    "Status": "Open"
+  },
+  {
+    "Id": "6c01aa4c-2532-5f00-b554-198c73394410",
+    "Amount": 30000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 144,
+    "MonthlyPayment": 312.53,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "7d1f144a-0101-597c-a8cd-21d78bf380d6",
+    "Amount": 35000,
+    "AnnualRate": 0.035,
+    "TermMonths": 180,
+    "MonthlyPayment": 250.21,
+    "Status": "Open"
+  },
+  {
+    "Id": "a564ef2e-68da-5b96-957c-5b2c8df9cd25",
+    "Amount": 40000,
+    "AnnualRate": 0.045,
+    "TermMonths": 240,
+    "MonthlyPayment": 253.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "5a358646-7d6f-598c-84d6-7666846230e5",
+    "Amount": 42500,
+    "AnnualRate": 0.0525,
+    "TermMonths": 300,
+    "MonthlyPayment": 254.68,
+    "Status": "Open"
+  },
+  {
+    "Id": "6333058d-cc73-5fb4-a00c-320155e3962d",
+    "Amount": 50000,
+    "AnnualRate": 0.06,
+    "TermMonths": 360,
+    "MonthlyPayment": 299.78,
+    "Status": "Open"
+  },
+  {
+    "Id": "d10bd2e5-fc86-562a-a3e2-73f7a766fc11",
+    "Amount": 62000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 12,
+    "MonthlyPayment": 5371.81,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "4f04ca31-67d9-5149-be26-05658a533ab3",
+    "Amount": 75000,
+    "AnnualRate": 0.035,
+    "TermMonths": 24,
+    "MonthlyPayment": 3240.2,
+    "Status": "Open"
+  },
+  {
+    "Id": "a9689856-63d4-5fa8-9e49-333c0ea5e007",
+    "Amount": 88000,
+    "AnnualRate": 0.045,
+    "TermMonths": 36,
+    "MonthlyPayment": 2617.73,
+    "Status": "Open"
+  },
+  {
+    "Id": "d4f9922f-6f11-5514-9aa1-c995b16d6c8a",
+    "Amount": 95000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 48,
+    "MonthlyPayment": 2198.56,
+    "Status": "Open"
+  },
+  {
+    "Id": "ca1a651c-7e78-5e98-a7e7-a8e4155faf82",
+    "Amount": 120000,
+    "AnnualRate": 0.06,
+    "TermMonths": 60,
+    "MonthlyPayment": 2319.94,
+    "Status": "Open"
+  },
+  {
+    "Id": "9daf2324-ce00-5c3f-8de4-f316ce7d36db",
+    "Amount": 150000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 72,
+    "MonthlyPayment": 2575.4,
+    "Status": "Accepted"
+  },
+  {
+    "Id": "e7a7d0ed-5367-571d-b71a-d1061da3d204",
+    "Amount": 180000,
+    "AnnualRate": 0.035,
+    "TermMonths": 84,
+    "MonthlyPayment": 2419.17,
+    "Status": "Open"
+  },
+  {
+    "Id": "0f67d7b9-5de8-5f75-a92c-28a97f517dc1",
+    "Amount": 200000,
+    "AnnualRate": 0.045,
+    "TermMonths": 96,
+    "MonthlyPayment": 2484.65,
+    "Status": "Open"
+  },
+  {
+    "Id": "f1d23553-ddf6-5ded-b5ee-43862ba191b0",
+    "Amount": 225000,
+    "AnnualRate": 0.0525,
+    "TermMonths": 120,
+    "MonthlyPayment": 2414.06,
+    "Status": "Open"
+  },
+  {
+    "Id": "20d64562-5601-52b7-b67b-2ff2afe4aaa4",
+    "Amount": 250000,
+    "AnnualRate": 0.06,
+    "TermMonths": 144,
+    "MonthlyPayment": 2439.63,
+    "Status": "Open"
+  },
+  {
+    "Id": "33731d78-6e03-5abf-abdb-c19b98005a59",
+    "Amount": 300000,
+    "AnnualRate": 0.0725,
+    "TermMonths": 180,
+    "MonthlyPayment": 2738.59,
+    "Status": "Accepted"
+  }
+]
+```
+
+### `tests\test.js`
+
+```javascript
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+// The server must already be running at this address.
+const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5000";
+
+// Send one request and return the status, the content type and the body.
+async function send(method, path, body, contentType = "application/json") {
+  const options = { method, headers: {} };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = contentType;
+    options.body = typeof body === "string" ? body : JSON.stringify(body);
+  }
+  const response = await fetch(BASE + path, options);
+  const text = await response.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: response.status, type: response.headers.get("content-type") ?? "", text, json, headers: response.headers };
+}
+
+// The quote in the seed data, with the values Chapter 14 documented.
+const SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+test("GET /ping answers with plain text and the online message", async () => {
+  const r = await send("GET", "/ping");
+  assert.equal(r.status, 200);
+  assert.match(r.type, /text\/plain/);
+  assert.match(r.text, /^\d{4}-\d{2}-\d{2}T.* - Loan Calculator is online$/);
+});
+
+test("POST /test sends the RequestId back as a success", async () => {
+  const r = await send("POST", "/test", { RequestId: "123ABC" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { RequestId: "123ABC", Success: true, Errors: [] });
+});
+
+test("POST /test refuses a body that is not JSON with 415", async () => {
+  const r = await send("POST", "/test", "RequestId=123", "text/plain");
+  assert.equal(r.status, 415);
+  assert.equal(r.json.Success, false);
+});
+
+test("POST /test refuses a missing RequestId with 400", async () => {
+  const r = await send("POST", "/test", {});
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.json.Errors, ["RequestId is required."]);
+});
+
+test("GET /test/{RequestId} sends the RequestId back as a success", async () => {
+  const r = await send("GET", "/test/xyz789");
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { RequestId: "xyz789", Success: true, Errors: [] });
+});
+
+test("GET /loan-quotes/{id} returns a seed quote with TotalPaid", async () => {
+  const r = await send("GET", `/loan-quotes/${SEED_ID}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.Id, SEED_ID);
+  assert.equal(r.json.Amount, 10000);
+  assert.equal(r.json.AnnualRate, 0.06);
+  assert.equal(r.json.TermMonths, 12);
+  assert.equal(r.json.MonthlyPayment, 860.66);
+  assert.equal(r.json.Status, "Open");
+  assert.equal(r.json.TotalPaid, 10327.92);
+  assert.equal(r.json.Success, true);
+  assert.deepEqual(r.json.Errors, []);
+});
+
+test("GET /loan-quotes/{id} echoes a RequestId from the query string", async () => {
+  const r = await send("GET", `/loan-quotes/${SEED_ID}?RequestId=abc`);
+  assert.equal(r.json.RequestId, "abc");
+});
+
+test("GET /loan-quotes/{id} refuses a blank RequestId with 400", async () => {
+  const r = await send("GET", `/loan-quotes/${SEED_ID}?RequestId=%20`);
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.json.Errors, ["RequestId must be text that isn't blank."]);
+});
+
+test("GET /loan-quotes/{id} answers 404 for an unknown Id", async () => {
+  const r = await send("GET", "/loan-quotes/no-such-id");
+  assert.equal(r.status, 404);
+  assert.deepEqual(r.json.Errors, ["No quote has the Id no-such-id."]);
+});
+
+test("POST /loan-quotes creates a quote with 201 and a Location", async () => {
+  const r = await send("POST", "/loan-quotes", { RequestId: "make-1", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 });
+  assert.equal(r.status, 201);
+  assert.match(r.headers.get("location"), /^\/loan-quotes\/.+/);
+  assert.equal(r.json.RequestId, "make-1");
+  assert.equal(r.json.Status, "Open");
+  assert.equal(r.json.MonthlyPayment, 860.66);
+  assert.equal(r.json.TotalPaid, 10327.92);
+});
+
+test("the quote from POST can be read back with GET", async () => {
+  const created = await send("POST", "/loan-quotes", { Amount: 5000, AnnualRate: 0.05, TermMonths: 24 });
+  const id = created.json.Id;
+  const read = await send("GET", `/loan-quotes/${id}`);
+  assert.equal(read.status, 200);
+  assert.equal(read.json.Id, id);
+  assert.equal(read.json.Amount, 5000);
+});
+```
+
+~~~

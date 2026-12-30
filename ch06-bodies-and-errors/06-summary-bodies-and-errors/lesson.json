@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Bodies and Errors",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall the response shape, the content-type rules, and the error shape the tutorial uses.",
+  "prerequisites": [
+    "Homework: Error Answers"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Summary: AWS Lambda",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall why an invocation keeps no state, what a handler receives and returns, and what a saved-event test can and can't show.",
+  "prerequisites": [
+    "Homework: AWS Lambda"
+  ]
+}

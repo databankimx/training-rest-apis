@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Action Endpoints",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall when a job is an action, how it names its address, and how acceptance is modeled as a resource.",
+  "prerequisites": [
+    "Homework: Compare Terms"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "title": "Page Size Limits",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Set a largest page size of 100 for the list, and see the 400 answer a page size above the limit gets.",
+  "prerequisites": [
+    "Offset Paging"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/loan-quotes?pageSize=101"
+    }
+  }
+}

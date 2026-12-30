@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Storing Resources in Memory",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall the status codes and the store's limits that this chapter taught.",
+  "prerequisites": [
+    "Homework: Quote Lifecycle"
+  ]
+}

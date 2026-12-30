@@ -1,0 +1,6 @@
+{
+  "title": "Complete files",
+  "runtime": "none",
+  "objective": "Copy the complete files for the Test endpoint, without checks, into your project.",
+  "prerequisites": []
+}

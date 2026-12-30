@@ -1,0 +1,20 @@
+{
+  "title": "An Unknown Version",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Refuse a version the server does not have, with an answer that names the versions that exist.",
+  "prerequisites": [
+    "A Breaking Change Behind a New Version"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "GET",
+      "path": "/v1/loan-quotes/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  }
+}

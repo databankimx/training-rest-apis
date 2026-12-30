@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Pick the Code",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Choose the status code for a set of requests, and explain why an always-200 API hides failures.",
+  "prerequisites": [
+    "A 200 With an Error Is Wrong"
+  ]
+}

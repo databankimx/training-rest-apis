@@ -1,0 +1,29 @@
+{
+  "title": "Too Many Requests, with Retry-After",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Limit a client to a set number of creates per window, answer 429 with Retry-After when it is full, and keep replayed retries from counting.",
+  "prerequisites": [
+    "A Reused Key with a Different Body"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/loan-quotes",
+      "body": {
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      },
+      "headers": {
+        "Idempotency-Key": "demo-3",
+        "X-Client-Id": "demo-client"
+      }
+    }
+  }
+}

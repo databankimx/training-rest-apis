@@ -1,0 +1,24 @@
+{
+  "title": "The Function",
+  "runtime": "none",
+  "minutes": 30,
+  "objective": "Write the HTTP-triggered function for the calculation action and call it with a request built in code.",
+  "prerequisites": [
+    "What the Function Returns"
+  ],
+  "languages": [
+    "csharp",
+    "python",
+    "javascript"
+  ],
+  "packages": [
+    {
+      "name": "Microsoft.Azure.Functions.Worker",
+      "version": "2.52.0"
+    },
+    {
+      "name": "Microsoft.Azure.Functions.Worker.Extensions.Http",
+      "version": "3.3.0"
+    }
+  ]
+}

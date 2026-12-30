@@ -1,0 +1,16 @@
+{
+  "name": "loan-calculator-express",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/test.js",
+    "harness": "node harness.js"
+  },
+  "dependencies": {
+    "decimal.js": "10.6.0",
+    "express": "^5.3.0",
+    "swagger-ui-express": "^5.0.1",
+    "yaml": "^2.9.1"
+  }
+}

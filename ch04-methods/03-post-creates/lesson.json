@@ -1,0 +1,9 @@
+{
+  "title": "POST Creates",
+  "runtime": "none",
+  "minutes": 12,
+  "objective": "Use POST to create a new resource and explain why two identical POSTs make two records.",
+  "prerequisites": [
+    "GET Reads Safely"
+  ]
+}

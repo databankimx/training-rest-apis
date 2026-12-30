@@ -1,0 +1,9 @@
+{
+  "title": "Deployment Review: Azure Functions",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Describe what a real Azure deployment adds: the function app, host settings, routing, application settings, and what in-process checks leave out.",
+  "prerequisites": [
+    "Testing with a Built Request"
+  ]
+}

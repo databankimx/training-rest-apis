@@ -1,0 +1,9 @@
+{
+  "title": "Checklist: Bodies, Storage and Actions",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Use the checklist for bodies, errors, storage and action endpoints.",
+  "prerequisites": [
+    "Checklist: Resources, Methods and Status Codes"
+  ]
+}

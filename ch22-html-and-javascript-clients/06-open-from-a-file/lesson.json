@@ -1,0 +1,55 @@
+{
+  "title": "Open the Page from a File",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Open the page from a file, see why the browser blocks its calls, and add the headers that let the host answer them.",
+  "prerequisites": [
+    "Show the Errors"
+  ],
+  "languages": [
+    "javascript"
+  ],
+  "packages": [
+    {
+      "name": "Swashbuckle.AspNetCore",
+      "version": "11.0.1"
+    }
+  ],
+  "page": {
+    "path": "/",
+    "ready": "http://localhost:5000/ping",
+    "openFrom": "file",
+    "hosts": [
+      {
+        "key": "express",
+        "label": "Express",
+        "language": "javascript",
+        "entry": "server.js"
+      },
+      {
+        "key": "fastapi",
+        "label": "FastAPI",
+        "language": "python",
+        "entry": "ch15_reference_server.app"
+      },
+      {
+        "key": "flask",
+        "label": "Flask",
+        "language": "python",
+        "entry": "ch15_reference_server.app"
+      },
+      {
+        "key": "mvc",
+        "label": "ASP.NET Core MVC",
+        "language": "csharp",
+        "entry": ""
+      },
+      {
+        "key": "minimal",
+        "label": "ASP.NET Core Minimal API",
+        "language": "csharp",
+        "entry": ""
+      }
+    ]
+  }
+}

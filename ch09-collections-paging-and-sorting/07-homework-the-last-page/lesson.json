@@ -1,0 +1,9 @@
+{
+  "title": "Homework: The Last Page",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Work out page counts, the meaning of a null Next, and why a cursor can't follow a changing sort.",
+  "prerequisites": [
+    "Cursor Paging"
+  ]
+}

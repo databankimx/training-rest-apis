@@ -1,0 +1,9 @@
+{
+  "title": "Summary: The Flask Host",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Review the rules the Flask host follows and check your understanding of its description and deployment.",
+  "prerequisites": [
+    "Homework: The Flask Host"
+  ]
+}

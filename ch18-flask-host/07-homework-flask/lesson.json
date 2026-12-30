@@ -1,0 +1,9 @@
+{
+  "title": "Homework: The Flask Host",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Explain the trade-off between hand-written checks and a validation library, and why the Flask description needs a blueprint.",
+  "prerequisites": [
+    "Deploying the Flask Host"
+  ]
+}

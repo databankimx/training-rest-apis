@@ -1,0 +1,9 @@
+{
+  "title": "The Five Classes",
+  "runtime": "none",
+  "minutes": 8,
+  "objective": "Read the first digit of a status code to learn what kind of answer came back.",
+  "prerequisites": [
+    "Summary: The Specification"
+  ]
+}

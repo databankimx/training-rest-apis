@@ -1,0 +1,369 @@
+"""The reference server for the loan calculator in Python, built on FastAPI.
+
+Start it from your project folder with `python -m ch01_reference_server.app`.
+It listens on http://localhost:5000.
+"""
+from urllib.parse import urlencode
+import json
+from datetime import datetime, timezone
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi import Response
+from fastapi.responses import JSONResponse, PlainTextResponse
+from loancalculator.payment import monthly_payment
+from loancalculator.validation import validate_terms
+from ch01_reference_server import store
+
+# Without this setting, GET /test/ would redirect to /test. With it, a missing value gets a 404.
+app = FastAPI(title="Loan Calculator", version="1.0", redirect_slashes=False)
+
+
+def is_json(request: Request) -> bool:
+    return request.headers.get("content-type", "").lower().startswith("application/json")
+
+
+def rejected(status: int, request_id: str | None, errors: list) -> JSONResponse:
+    body = {}
+    if request_id is not None:
+        body["RequestId"] = request_id
+    body["Success"] = False
+    body["Errors"] = errors
+    return JSONResponse(body, status_code=status)
+
+
+def unsupported_type() -> JSONResponse:
+    return rejected(415, None, ["The Content-Type must be application/json."])
+
+
+@app.get("/")
+def index():
+    return PlainTextResponse("Loan Calculator reference server. Try GET /ping.")
+
+
+@app.get("/ping")
+def ping():
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return PlainTextResponse(f"{stamp} - Loan Calculator is online")
+
+
+def test_answer(request_id) -> JSONResponse:
+    """The one answer both Test endpoints give: the same RequestId, back as a successful response."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
+@app.post("/test")
+async def test(request: Request):
+    if not is_json(request):
+        return unsupported_type()
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return rejected(400, None, ["The body must be a JSON object."])
+    return test_answer(body.get("RequestId"))
+
+
+@app.get("/test/{request_id}")
+def test_by_url(request_id: str):
+    return test_answer(request_id)
+
+
+def check_terms_present(body: dict) -> list:
+    """Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message."""
+    errors = []
+    for name in ("Amount", "AnnualRate", "TermMonths"):
+        if name not in body:
+            errors.append(f"{name} is required.")
+        elif isinstance(body[name], bool) or not isinstance(body[name], (int, float)):
+            errors.append(f"{name} must be a number.")
+        elif name == "TermMonths" and not isinstance(body[name], int):
+            errors.append("TermMonths must be a whole number.")
+    return errors
+
+
+@app.post("/calculate-payment")
+async def calculate_payment(request: Request):
+    if not is_json(request):
+        return unsupported_type()
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return rejected(400, None, ["The body must be a JSON object."])
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    errors = check_terms_present(body)
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    return JSONResponse({**envelope(request_id), "MonthlyPayment": float(payment)})
+
+
+# The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
+
+def envelope(request_id, **data) -> dict:
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
+
+
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def read_query_request_id(request: Request, errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, with the same rule."""
+    if "RequestId" not in request.query_params:
+        return None
+    value = request.query_params["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def check_terms(body: dict, required: bool) -> list:
+    """Checks each term that's present is a number. When required is True, a missing term also adds its message."""
+    errors = []
+    for name in ("Amount", "AnnualRate", "TermMonths"):
+        if name not in body:
+            if required:
+                errors.append(f"{name} is required.")
+            continue
+        value = body[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            errors.append(f"{name} must be a number.")
+        elif name == "TermMonths" and not isinstance(value, int):
+            errors.append("TermMonths must be a whole number.")
+    return errors
+
+
+async def read_body(request: Request):
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
+    if not is_json(request):
+        return None, unsupported_type()
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return None, rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return None, rejected(400, None, ["The body must be a JSON object."])
+    return body, None
+
+
+@app.post("/loan-quotes")
+async def create_quote(request: Request):
+    # Read the body. This returns an error answer when the content type or the JSON is wrong.
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    # Check the optional RequestId. If it's present, it must be text that isn't blank.
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Check that each term is present and is a number.
+    errors = check_terms(body, required=True)
+    # Check the rules for the terms. Skip them when a term is missing or isn't a number.
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    # Work out the payment, then store the new quote. Its status starts as Open.
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
+    # Answer 201 Created, and point the Location header at the new quote.
+    return JSONResponse(envelope(request_id, **quote), status_code=201, headers={"Location": f"/loan-quotes/{quote['Id']}"})
+
+
+SORT_FIELDS = ("Id", "Amount", "AnnualRate", "TermMonths", "MonthlyPayment")
+SORT_MESSAGE = "sort must be Id, Amount, AnnualRate, TermMonths, or MonthlyPayment, with an optional leading -."
+LIST_QUERY_NAMES = ("sort", "page", "pageSize", "after", "Status", "TermMonths", "RequestId")
+STATUS_MESSAGE = "Status must be Open or Accepted."
+TERM_MESSAGE = "TermMonths must be a whole number."
+
+
+def next_address(request, **changes):
+    """Build the address of the next page. It keeps every query value the caller sent, except the paging values, which change."""
+    kept = [(name, value) for name, value in request.query_params.multi_items() if name not in ("page", "after", "pageSize")]
+    return "/loan-quotes?" + urlencode(kept + list(changes.items()))
+PAGE_MESSAGE = "page must be a whole number of 1 or more."
+PAGE_SIZE_MESSAGE = "pageSize must be a whole number from 1 to 100."
+AFTER_BLANK_MESSAGE = "after must be the Id of a quote, not blank."
+AFTER_PAGE_MESSAGE = "after can't be used with page. Send only the Next address to move through the list."
+AFTER_SORT_MESSAGE = "after works only in Id order. Leave out sort, or use sort=Id."
+
+
+@app.get("/loan-quotes")
+def list_quotes(request: Request):
+    # The RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # sort names the field to order by. A leading - sorts descending. The default is Id.
+    sort_value = request.query_params.get("sort", "Id")
+    descending = sort_value.startswith("-")
+    field = sort_value[1:] if descending else sort_value
+    if field not in SORT_FIELDS:
+        return rejected(400, request_id, [SORT_MESSAGE])
+    # Order by Id first, so ties keep the Id order. Python's sort is stable, so the second sort keeps that order.
+    # Each query name must be one the list takes. A name it doesn't know is refused, so a typo can't pass silently.
+    for name in request.query_params.keys():
+        if name not in LIST_QUERY_NAMES:
+            return rejected(400, request_id, [f"{name} is not a query name the list takes."])
+    # Filters keep only the quotes that match. They run before sorting and paging, so TotalCount counts matches only.
+    quotes = store.all_quotes()
+    if "Status" in request.query_params:
+        status = request.query_params["Status"]
+        if status not in ("Open", "Accepted"):
+            return rejected(400, request_id, [STATUS_MESSAGE])
+        quotes = [quote for quote in quotes if quote["Status"] == status]
+    if "TermMonths" in request.query_params:
+        term_text = request.query_params["TermMonths"]
+        if not term_text.isdigit():
+            return rejected(400, request_id, [TERM_MESSAGE])
+        quotes = [quote for quote in quotes if quote["TermMonths"] == int(term_text)]
+    by_id = sorted(quotes, key=lambda quote: quote["Id"])
+    ordered = sorted(by_id, key=lambda quote: quote[field], reverse=descending)
+    # page picks which slice of the sorted list to answer, counting from 1. pageSize says how many quotes a slice holds.
+    page_text = request.query_params.get("page", "1")
+    page_size_text = request.query_params.get("pageSize", "10")
+    if not page_text.isdigit() or int(page_text) < 1:
+        return rejected(400, request_id, [PAGE_MESSAGE])
+    if not page_size_text.isdigit() or not 1 <= int(page_size_text) <= 100:
+        return rejected(400, request_id, [PAGE_SIZE_MESSAGE])
+    page = int(page_text)
+    page_size = int(page_size_text)
+    # after is a cursor: the Id of the last quote the caller saw. It works only in Id order, and it replaces page.
+    if "after" in request.query_params:
+        after = request.query_params.get("after", "")
+        if after.strip() == "":
+            return rejected(400, request_id, [AFTER_BLANK_MESSAGE])
+        if "page" in request.query_params:
+            return rejected(400, request_id, [AFTER_PAGE_MESSAGE])
+        if "sort" in request.query_params and sort_value != "Id":
+            return rejected(400, request_id, [AFTER_SORT_MESSAGE])
+        # Ids are compared as text, which keeps the same order as the Id sort above.
+        remaining = [quote for quote in by_id if quote["Id"] > after]
+        items = remaining[:page_size]
+        next_link = None
+        if len(remaining) > page_size:
+            next_link = next_address(request, after=items[-1]["Id"], pageSize=page_size)
+        return JSONResponse(envelope(request_id, Quotes=items, Page=None, PageSize=page_size, TotalCount=len(ordered), Next=next_link))
+    # Skip the quotes on the earlier pages, then take one page's worth. A page past the end is empty.
+    start = (page - 1) * page_size
+    items = ordered[start:start + page_size]
+    # Next is the address of the page after this one, or null when this is the last page. It keeps the sort and the page size.
+    next_link = None
+    if start + page_size < len(ordered):
+        next_link = next_address(request, page=page + 1, pageSize=page_size)
+    return JSONResponse(envelope(request_id, Quotes=items, Page=page, PageSize=page_size, TotalCount=len(ordered), Next=next_link))
+
+
+@app.get("/loan-quotes/{quote_id}")
+def get_quote(quote_id: str, request: Request):
+    # A GET has no body, so the RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Look up the quote by its Id. None means the store doesn't hold it.
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # Answer 200 OK with the quote.
+    return JSONResponse(envelope(request_id, **quote))
+
+
+@app.put("/loan-quotes/{quote_id}")
+async def change_quote(quote_id: str, request: Request):
+    # Read the body, as the create route does.
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    # Check the optional RequestId.
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # The quote must exist before it can be changed.
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # An accepted quote can't be changed.
+    if quote["Status"] == "Accepted":
+        return rejected(409, request_id, ["An accepted quote can't be changed."])
+    # A PUT replaces all three terms, so each one must be present and a number.
+    errors = check_terms(body, required=True)
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    # Work out the payment for the new terms, and replace the quote. The status is kept.
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    changed = store.replace(quote_id, body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
+    # Answer 200 OK with the changed quote.
+    return JSONResponse(envelope(request_id, **changed))
+
+
+@app.delete("/loan-quotes/{quote_id}")
+def delete_quote(quote_id: str, request: Request):
+    # A DELETE has no body, so the RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Remove the quote. remove returns False when the store didn't hold it.
+    if not store.remove(quote_id):
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # A 204 has no body, so the RequestId goes in a header, and only when the request sent one.
+    headers = {} if request_id is None else {"RequestId": request_id}
+    # Answer 204 No Content.
+    return Response(status_code=204, headers=headers)
+
+
+@app.post("/loan-quotes/{quote_id}/acceptance")
+async def accept_quote(quote_id: str, request: Request):
+    # The body is optional. Read it only when the request sent one.
+    body = {}
+    if (await request.body()).strip():
+        body, error = await read_body(request)
+        if error is not None:
+            return error
+    # Check the optional RequestId.
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # The quote must exist.
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # A quote can only be accepted once.
+    if quote["Status"] == "Accepted":
+        return rejected(409, request_id, ["This quote has already been accepted."])
+    # Accept the quote, and answer 200 OK with the accepted quote.
+    accepted = store.accept(quote_id)
+    return JSONResponse(envelope(request_id, **accepted))
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="localhost", port=5000)

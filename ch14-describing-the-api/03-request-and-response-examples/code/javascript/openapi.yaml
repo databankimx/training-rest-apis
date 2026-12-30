@@ -1,0 +1,74 @@
+openapi: 3.1.0
+info:
+  title: Loan Calculator
+  version: "1.0"
+  description: Quotes for loans. Each quote has an Id, and you use that Id in its address.
+paths:
+  /loan-quotes/{quoteId}:
+    get:
+      summary: Read one loan quote
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          description: The Id the server gave the quote.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The quote.
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                Success: true
+                Errors: []
+                Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                Amount: 10000
+                AnnualRate: 0.06
+                TermMonths: 12
+                MonthlyPayment: 860.66
+                TotalPaid: 10327.92
+                Status: Open
+        "404":
+          description: No quote has that Id.
+  /loan-quotes:
+    post:
+      summary: Create a loan quote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "201":
+          description: The quote was created. The Location header holds its address.
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                Success: true
+                Errors: []
+                Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                Amount: 10000
+                AnnualRate: 0.06
+                TermMonths: 12
+                MonthlyPayment: 860.66
+                TotalPaid: 10327.92
+                Status: Open
+        "400":
+          description: A term is missing or has the wrong type.
+          content:
+            application/json:
+              example:
+                Success: false
+                Errors:
+                  - TermMonths must be a whole number.

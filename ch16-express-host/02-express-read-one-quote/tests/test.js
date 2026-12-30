@@ -1,0 +1,84 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+// The server must already be running at this address.
+const BASE = process.env.BASE_URL ?? "http://127.0.0.1:5000";
+
+// Send one request and return the status, the content type and the body.
+async function send(method, path, body, contentType = "application/json") {
+  const options = { method, headers: {} };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = contentType;
+    options.body = typeof body === "string" ? body : JSON.stringify(body);
+  }
+  const response = await fetch(BASE + path, options);
+  const text = await response.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: response.status, type: response.headers.get("content-type") ?? "", text, json, headers: response.headers };
+}
+
+// The quote in the seed data, with the values Chapter 14 documented.
+const SEED_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+test("GET /ping answers with plain text and the online message", async () => {
+  const r = await send("GET", "/ping");
+  assert.equal(r.status, 200);
+  assert.match(r.type, /text\/plain/);
+  assert.match(r.text, /^\d{4}-\d{2}-\d{2}T.* - Loan Calculator is online$/);
+});
+
+test("POST /test sends the RequestId back as a success", async () => {
+  const r = await send("POST", "/test", { RequestId: "123ABC" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { RequestId: "123ABC", Success: true, Errors: [] });
+});
+
+test("POST /test refuses a body that is not JSON with 415", async () => {
+  const r = await send("POST", "/test", "RequestId=123", "text/plain");
+  assert.equal(r.status, 415);
+  assert.equal(r.json.Success, false);
+});
+
+test("POST /test refuses a missing RequestId with 400", async () => {
+  const r = await send("POST", "/test", {});
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.json.Errors, ["RequestId is required."]);
+});
+
+test("GET /test/{RequestId} sends the RequestId back as a success", async () => {
+  const r = await send("GET", "/test/xyz789");
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { RequestId: "xyz789", Success: true, Errors: [] });
+});
+
+test("GET /loan-quotes/{id} returns a seed quote with TotalPaid", async () => {
+  const r = await send("GET", `/loan-quotes/${SEED_ID}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.Id, SEED_ID);
+  assert.equal(r.json.Amount, 10000);
+  assert.equal(r.json.AnnualRate, 0.06);
+  assert.equal(r.json.TermMonths, 12);
+  assert.equal(r.json.MonthlyPayment, 860.66);
+  assert.equal(r.json.Status, "Open");
+  assert.equal(r.json.TotalPaid, 10327.92);
+  assert.equal(r.json.Success, true);
+  assert.deepEqual(r.json.Errors, []);
+});
+
+test("GET /loan-quotes/{id} echoes a RequestId from the query string", async () => {
+  const r = await send("GET", `/loan-quotes/${SEED_ID}?RequestId=abc`);
+  assert.equal(r.json.RequestId, "abc");
+});
+
+test("GET /loan-quotes/{id} refuses a blank RequestId with 400", async () => {
+  const r = await send("GET", `/loan-quotes/${SEED_ID}?RequestId=%20`);
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.json.Errors, ["RequestId must be text that isn't blank."]);
+});
+
+test("GET /loan-quotes/{id} answers 404 for an unknown Id", async () => {
+  const r = await send("GET", "/loan-quotes/no-such-id");
+  assert.equal(r.status, 404);
+  assert.deepEqual(r.json.Errors, ["No quote has the Id no-such-id."]);
+});

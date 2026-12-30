@@ -1,0 +1,25 @@
+{
+  "title": "The Same Loan, Two Designs",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "Send the same loan to the calculation action and to the quote resource, and compare the payment, the status code, and what the server keeps.",
+  "prerequisites": [
+    "The Calculation as an Action"
+  ],
+  "server": {
+    "entry": {
+      "python": "ch01_reference_server.app",
+      "javascript": "server.js"
+    },
+    "ready": "http://localhost:5000/ping",
+    "request": {
+      "method": "POST",
+      "path": "/calculate-payment",
+      "body": {
+        "Amount": 10000,
+        "AnnualRate": 0.06,
+        "TermMonths": 12
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+TAP version 13
+# Subtest: GET /ping answers with plain text and the online message
+ok 1 - GET /ping answers with plain text and the online message
+  ---
+  duration_ms: 55.9864
+  type: 'test'
+  ...
+# Subtest: POST /test sends the RequestId back as a success
+ok 2 - POST /test sends the RequestId back as a success
+  ---
+  duration_ms: 21.8995
+  type: 'test'
+  ...
+# Subtest: POST /test refuses a body that is not JSON with 415
+ok 3 - POST /test refuses a body that is not JSON with 415
+  ---
+  duration_ms: 2.1035
+  type: 'test'
+  ...
+# Subtest: POST /test refuses a missing RequestId with 400
+ok 4 - POST /test refuses a missing RequestId with 400
+  ---
+  duration_ms: 1.8127
+  type: 'test'
+  ...
+# Subtest: GET /test/{RequestId} sends the RequestId back as a success
+ok 5 - GET /test/{RequestId} sends the RequestId back as a success
+  ---
+  duration_ms: 1.6563
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 227.4272

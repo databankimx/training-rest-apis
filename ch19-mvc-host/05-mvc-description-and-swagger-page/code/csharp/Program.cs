@@ -1,0 +1,36 @@
+using Microsoft.OpenApi;
+
+// The reference server for the loan calculator on ASP.NET Core MVC, with controllers.
+// Start it with `dotnet run` from the project folder. It listens on http://127.0.0.1:5000.
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://127.0.0.1:5000");
+
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    // Send property names exactly as they are written in C#.
+    options.JsonSerializerOptions.PropertyNamingPolicy = null;
+});
+
+// Swagger writes the description from the routes and the ProducesResponseType attributes on them.
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("openapi", new OpenApiInfo
+    {
+        Title = "Loan Calculator",
+        Version = "1.0",
+        Description = "Quotes for loans. Each quote has an Id, and you use that Id in its address.",
+    });
+});
+
+var app = builder.Build();
+app.MapControllers();
+// Serve the description as JSON at /openapi.json.
+app.UseSwagger(options => options.RouteTemplate = "{documentName}.json");
+// Swagger UI reads the description and shows it at /docs.
+app.UseSwaggerUI(options =>
+{
+    options.SwaggerEndpoint("/openapi.json", "Loan Calculator");
+    options.RoutePrefix = "docs";
+});
+app.Run();

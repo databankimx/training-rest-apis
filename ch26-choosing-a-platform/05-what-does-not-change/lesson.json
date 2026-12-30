@@ -1,0 +1,9 @@
+{
+  "title": "What Does Not Change",
+  "runtime": "none",
+  "minutes": 15,
+  "objective": "List the parts of the design that stay the same when the host changes.",
+  "prerequisites": [
+    "Three Team Scenarios"
+  ]
+}

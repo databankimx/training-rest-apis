@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Filtering and Partial Responses",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Work out filtered page counts, why filtering comes before paging, why a minimum above the maximum is refused, and why Id always comes back.",
+  "prerequisites": [
+    "Partial Responses"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Compare Terms",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Compare three loan terms with the calculation action, predict how the payment and total change, and argue whether the comparison should be an action or a resource.",
+  "prerequisites": [
+    "Acceptance as a Resource"
+  ]
+}

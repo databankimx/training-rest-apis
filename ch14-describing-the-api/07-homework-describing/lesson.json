@@ -1,0 +1,9 @@
+{
+  "title": "Homework: Describing the API",
+  "runtime": "none",
+  "minutes": 25,
+  "objective": "Decide how the description should name versions, how to document an added field, and what a failing check means.",
+  "prerequisites": [
+    "Documenting the Quote Routes"
+  ]
+}

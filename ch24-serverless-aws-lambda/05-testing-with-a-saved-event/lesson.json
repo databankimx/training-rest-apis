@@ -1,0 +1,24 @@
+{
+  "title": "Testing with a Saved Event",
+  "runtime": "none",
+  "minutes": 20,
+  "objective": "Check the handler's answers for valid terms, a loan rule, a missing term, and text that is not JSON.",
+  "prerequisites": [
+    "The Handler"
+  ],
+  "languages": [
+    "csharp",
+    "python",
+    "javascript"
+  ],
+  "packages": [
+    {
+      "name": "Amazon.Lambda.Core",
+      "version": "2.8.0"
+    },
+    {
+      "name": "Amazon.Lambda.APIGatewayEvents",
+      "version": "3.0.0"
+    }
+  ]
+}

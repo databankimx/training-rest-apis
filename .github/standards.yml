@@ -1,0 +1,7 @@
+# DataBank Standards Policy Configuration
+# See Custom-Dev-Developer-Guide.md for full rule documentation.
+#
+# This repository contains REST API training lessons (C#, Python, and
+# JavaScript), a loan calculator sample, and a JavaScript (Electron) lesson
+# runner. No paths are currently excluded from standards enforcement. Add
+# language-specific excluded_globs here if that changes.

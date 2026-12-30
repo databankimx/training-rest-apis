@@ -1,0 +1,219 @@
+"""The reference server for the loan calculator in Python, built on FastAPI.
+
+Start it from your project folder with `python -m ch01_reference_server.app`.
+It listens on http://localhost:5000.
+"""
+import json
+from datetime import datetime, timezone
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+from loancalculator.payment import monthly_payment
+from loancalculator.validation import validate_terms
+from ch01_reference_server import store
+
+# Without this setting, GET /test/ would redirect to /test. With it, a missing value gets a 404.
+app = FastAPI(title="Loan Calculator", version="1.0", redirect_slashes=False)
+
+
+def is_json(request: Request) -> bool:
+    return request.headers.get("content-type", "").lower().startswith("application/json")
+
+
+def rejected(status: int, request_id: str | None, errors: list) -> JSONResponse:
+    body = {}
+    if request_id is not None:
+        body["RequestId"] = request_id
+    body["Success"] = False
+    body["Errors"] = errors
+    return JSONResponse(body, status_code=status)
+
+
+def unsupported_type() -> JSONResponse:
+    return rejected(415, None, ["The Content-Type must be application/json."])
+
+
+@app.get("/")
+def index():
+    return PlainTextResponse("Loan Calculator reference server. Try GET /ping.")
+
+
+@app.get("/ping")
+def ping():
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return PlainTextResponse(f"{stamp} - Loan Calculator is online")
+
+
+def test_answer(request_id) -> JSONResponse:
+    """The one answer both Test endpoints give: the same RequestId, back as a successful response."""
+    if not (isinstance(request_id, str) and request_id.strip()):
+        return rejected(400, None, ["RequestId is required."])
+    return JSONResponse({"RequestId": request_id, "Success": True, "Errors": []})
+
+
+@app.post("/test")
+async def test(request: Request):
+    if not is_json(request):
+        return unsupported_type()
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return rejected(400, None, ["The body must be a JSON object."])
+    return test_answer(body.get("RequestId"))
+
+
+@app.get("/test/{request_id}")
+def test_by_url(request_id: str):
+    return test_answer(request_id)
+
+
+def check_terms_present(body: dict) -> list:
+    """Checks that each loan term is present and a number. A missing term, or one of the wrong type, adds its message."""
+    errors = []
+    for name in ("Amount", "AnnualRate", "TermMonths"):
+        if name not in body:
+            errors.append(f"{name} is required.")
+        elif isinstance(body[name], bool) or not isinstance(body[name], (int, float)):
+            errors.append(f"{name} must be a number.")
+        elif name == "TermMonths" and not isinstance(body[name], int):
+            errors.append("TermMonths must be a whole number.")
+    return errors
+
+
+@app.post("/calculate-payment")
+async def calculate_payment(request: Request):
+    if not is_json(request):
+        return unsupported_type()
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return rejected(400, None, ["The body must be a JSON object."])
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    errors = check_terms_present(body)
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    return JSONResponse({**envelope(request_id), "MonthlyPayment": float(payment)})
+
+
+# The loan quote endpoints. The quotes live in the store, so they last only as long as the server runs.
+
+def envelope(request_id, **data) -> dict:
+    """The response base comes first, then the answer's own data. RequestId appears only when the request sent one."""
+    answer = {} if request_id is None else {"RequestId": request_id}
+    answer.update({"Success": True, "Errors": [], **data})
+    return answer
+
+
+def read_request_id(body: dict, errors: list) -> str | None:
+    """RequestId is optional in a body. When the body has one, it must be text that isn't blank."""
+    if "RequestId" not in body:
+        return None
+    value = body["RequestId"]
+    if isinstance(value, str) and value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def read_query_request_id(request: Request, errors: list) -> str | None:
+    """A GET has no body, so RequestId comes from the query string. It's optional, with the same rule."""
+    if "RequestId" not in request.query_params:
+        return None
+    value = request.query_params["RequestId"]
+    if value.strip():
+        return value
+    errors.append("RequestId must be text that isn't blank.")
+    return None
+
+
+def check_terms(body: dict, required: bool) -> list:
+    """Checks each term that's present is a number. When required is True, a missing term also adds its message."""
+    errors = []
+    for name in ("Amount", "AnnualRate", "TermMonths"):
+        if name not in body:
+            if required:
+                errors.append(f"{name} is required.")
+            continue
+        value = body[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            errors.append(f"{name} must be a number.")
+        elif name == "TermMonths" and not isinstance(value, int):
+            errors.append("TermMonths must be a whole number.")
+    return errors
+
+
+async def read_body(request: Request):
+    """Reads a JSON object. Returns (body, None), or (None, the error answer)."""
+    if not is_json(request):
+        return None, unsupported_type()
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        return None, rejected(400, None, ["The body must be valid JSON."])
+    if not isinstance(body, dict):
+        return None, rejected(400, None, ["The body must be a JSON object."])
+    return body, None
+
+
+@app.post("/loan-quotes")
+async def create_quote(request: Request):
+    # Read the body. This returns an error answer when the content type or the JSON is wrong.
+    body, error = await read_body(request)
+    if error is not None:
+        return error
+    # Check the optional RequestId. If it's present, it must be text that isn't blank.
+    errors = []
+    request_id = read_request_id(body, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Check that each term is present and is a number.
+    errors = check_terms(body, required=True)
+    # Check the rules for the terms. Skip them when a term is missing or isn't a number.
+    if not errors:
+        errors = validate_terms(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    if errors:
+        return rejected(400, request_id, errors)
+    # Work out the payment, then store the new quote. Its status starts as Open.
+    payment = monthly_payment(body["Amount"], body["AnnualRate"], body["TermMonths"])
+    quote = store.add(body["Amount"], body["AnnualRate"], body["TermMonths"], float(payment))
+    # Answer 201 Created, and point the Location header at the new quote.
+    return JSONResponse(envelope(request_id, **quote), status_code=201, headers={"Location": f"/loan-quotes/{quote['Id']}"})
+
+
+@app.get("/loan-quotes")
+def list_quotes(request: Request):
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    return JSONResponse(envelope(request_id, Quotes=store.all_quotes()))
+
+
+@app.get("/loan-quotes/{quote_id}")
+def get_quote(quote_id: str, request: Request):
+    # A GET has no body, so the RequestId comes from the query string. It's optional.
+    errors = []
+    request_id = read_query_request_id(request, errors)
+    if errors:
+        return rejected(400, None, errors)
+    # Look up the quote by its Id. None means the store doesn't hold it.
+    quote = store.find(quote_id)
+    if quote is None:
+        return rejected(404, request_id, [f"No quote has the Id {quote_id}."])
+    # Answer 200 OK with the quote.
+    return JSONResponse(envelope(request_id, **quote))
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="localhost", port=5000)

@@ -1,0 +1,9 @@
+{
+  "title": "Summary: Completed Applications",
+  "runtime": "none",
+  "minutes": 10,
+  "objective": "Recall why each completed project has separate parts for the host, the tests, and the harness, and what the checks need before they run.",
+  "prerequisites": [
+    "Homework: Completed Applications"
+  ]
+}

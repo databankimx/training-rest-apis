@@ -1,0 +1,781 @@
+openapi: 3.1.0
+info:
+  title: Loan Calculator
+  version: "1.0"
+  description: Quotes for loans. Each quote has an Id, and you use that Id in its address.
+paths:
+  /:
+    get:
+      summary: Say hello
+      responses:
+        "200":
+          $ref: "#/components/responses/TextAnswer"
+  /ping:
+    get:
+      summary: Check that the server is online
+      responses:
+        "200":
+          $ref: "#/components/responses/TextAnswer"
+  /test:
+    post:
+      summary: Send a RequestId and get it back
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+      responses:
+        "200":
+          description: The same RequestId, sent back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Answer"
+              example:
+                RequestId: lesson-1
+                Success: true
+                Errors: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /test/{requestId}:
+    get:
+      summary: Send a RequestId in the address and get it back
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The same RequestId, sent back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Answer"
+  /calculate-payment:
+    post:
+      summary: Work out the monthly payment for loan terms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "200":
+          description: The monthly payment for the terms.
+          content:
+            application/json:
+              example:
+                Success: true
+                Errors: []
+                MonthlyPayment: 860.66
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /v1/loan-quotes:
+    get:
+      summary: List loan quotes (version 1)
+      parameters:
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/After"
+        - $ref: "#/components/parameters/Status"
+        - $ref: "#/components/parameters/TermMonths"
+        - $ref: "#/components/parameters/AmountMin"
+        - $ref: "#/components/parameters/AmountMax"
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/RequestIdQuery"
+      responses:
+        "200":
+          $ref: "#/components/responses/ListV1"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    post:
+      summary: Create a loan quote (version 1)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ClientId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "201":
+          $ref: "#/components/responses/CreatedV1"
+        "400":
+          $ref: "#/components/responses/CreateBadRequest"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ReusedKey"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /v2/loan-quotes:
+    get:
+      summary: List loan quotes (version 2)
+      parameters:
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/After"
+        - $ref: "#/components/parameters/Status"
+        - $ref: "#/components/parameters/TermMonths"
+        - $ref: "#/components/parameters/AmountMin"
+        - $ref: "#/components/parameters/AmountMax"
+        - $ref: "#/components/parameters/FieldsV2"
+        - $ref: "#/components/parameters/RequestIdQuery"
+      responses:
+        "200":
+          $ref: "#/components/responses/ListV2"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    post:
+      summary: Create a loan quote (version 2)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/ClientId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "201":
+          $ref: "#/components/responses/CreatedV2"
+        "400":
+          $ref: "#/components/responses/CreateBadRequest"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ReusedKey"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /v1/loan-quotes/{quoteId}:
+    get:
+      summary: Read one loan quote (version 1)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+        - $ref: "#/components/parameters/IfNoneMatch"
+        - $ref: "#/components/parameters/RequestIdQuery"
+      responses:
+        "200":
+          $ref: "#/components/responses/QuoteV1"
+        "304":
+          $ref: "#/components/responses/NotModified"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      summary: Replace the terms of a loan quote (version 1)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "200":
+          $ref: "#/components/responses/QuoteV1"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+    patch:
+      summary: Change some terms of a loan quote (version 1)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 5000
+      responses:
+        "200":
+          $ref: "#/components/responses/QuoteV1"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+    delete:
+      summary: Delete a loan quote (version 1)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+        - $ref: "#/components/parameters/RequestIdQuery"
+      responses:
+        "204":
+          $ref: "#/components/responses/Deleted"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v2/loan-quotes/{quoteId}:
+    get:
+      summary: Read one loan quote (version 2)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+        - $ref: "#/components/parameters/IfNoneMatch"
+        - $ref: "#/components/parameters/RequestIdQuery"
+      responses:
+        "200":
+          $ref: "#/components/responses/QuoteV2"
+        "304":
+          $ref: "#/components/responses/NotModified"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      summary: Replace the terms of a loan quote (version 2)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 10000
+              AnnualRate: 0.06
+              TermMonths: 12
+      responses:
+        "200":
+          $ref: "#/components/responses/QuoteV2"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+    patch:
+      summary: Change some terms of a loan quote (version 2)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+              Amount: 5000
+      responses:
+        "200":
+          $ref: "#/components/responses/QuoteV2"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+    delete:
+      summary: Delete a loan quote (version 2)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+        - $ref: "#/components/parameters/RequestIdQuery"
+      responses:
+        "204":
+          $ref: "#/components/responses/Deleted"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/loan-quotes/{quoteId}/acceptance:
+    get:
+      summary: Read when a loan quote was accepted (version 1)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+      responses:
+        "200":
+          $ref: "#/components/responses/AcceptanceRead"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      summary: Accept a loan quote (version 1)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+      responses:
+        "200":
+          $ref: "#/components/responses/AcceptedV1"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /v2/loan-quotes/{quoteId}/acceptance:
+    get:
+      summary: Read when a loan quote was accepted (version 2)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+      responses:
+        "200":
+          $ref: "#/components/responses/AcceptanceRead"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      summary: Accept a loan quote (version 2)
+      parameters:
+        - $ref: "#/components/parameters/QuoteIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              RequestId: lesson-1
+      responses:
+        "200":
+          $ref: "#/components/responses/AcceptedV2"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+components:
+  schemas:
+    Answer:
+      type: object
+      required: [Success, Errors]
+      properties:
+        RequestId:
+          type: ["string", "null"]
+        Success:
+          type: boolean
+        Errors:
+          type: array
+          items:
+            type: string
+  parameters:
+    QuoteIdPath:
+      name: quoteId
+      in: path
+      required: true
+      description: The Id the server gave the quote.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: A key that makes a retry safe. A repeat with the same key and the same request gets the first answer back.
+      schema:
+        type: string
+    ClientId:
+      name: X-Client-Id
+      in: header
+      required: false
+      description: Names the client for the create limit. A client without one is named anonymous.
+      schema:
+        type: string
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: The ETag of a copy you already have. When it still matches, the answer is 304 Not Modified.
+      schema:
+        type: string
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: The ETag of the quote you read. When it no longer matches, the accept is refused with 412.
+      schema:
+        type: string
+    RequestIdQuery:
+      name: RequestId
+      in: query
+      required: false
+      description: An optional id, sent back in the answer.
+      schema:
+        type: string
+    Sort:
+      name: sort
+      in: query
+      required: false
+      description: "The field to order by: Id, Amount, AnnualRate, TermMonths, or MonthlyPayment. A leading - sorts descending."
+      schema:
+        type: string
+    Page:
+      name: page
+      in: query
+      required: false
+      description: The page to answer, counting from 1.
+      schema:
+        type: string
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: How many quotes a page holds, from 1 to 100.
+      schema:
+        type: string
+    After:
+      name: after
+      in: query
+      required: false
+      description: The Id of the last quote you saw. Use it instead of page, and sort only by Id.
+      schema:
+        type: string
+    Status:
+      name: Status
+      in: query
+      required: false
+      description: Open or Accepted.
+      schema:
+        type: string
+    TermMonths:
+      name: TermMonths
+      in: query
+      required: false
+      description: Only the quotes with this term, in months.
+      schema:
+        type: string
+    AmountMin:
+      name: AmountMin
+      in: query
+      required: false
+      description: Only the quotes at or above this amount.
+      schema:
+        type: string
+    AmountMax:
+      name: AmountMax
+      in: query
+      required: false
+      description: Only the quotes at or below this amount.
+      schema:
+        type: string
+    Fields:
+      name: fields
+      in: query
+      required: false
+      description: The fields to show, separated by commas. Id always shows.
+      schema:
+        type: string
+    FieldsV2:
+      name: fields
+      in: query
+      required: false
+      description: The fields to show, separated by commas. Id always shows. Use PaymentAmount for the payment.
+      schema:
+        type: string
+  responses:
+    TextAnswer:
+      description: A plain text answer.
+      content:
+        text/plain:
+          schema:
+            type: string
+    BadRequest:
+      description: The request isn't valid. Errors says what to fix.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Answer"
+    CreateBadRequest:
+      description: A term is missing, has the wrong type, or breaks a rule, or the Idempotency-Key is blank.
+      content:
+        application/json:
+          example:
+            Success: false
+            Errors:
+              - TermMonths must be a whole number.
+    UnsupportedMediaType:
+      description: The Content-Type isn't application/json.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Answer"
+    NotFound:
+      description: No quote has that Id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Answer"
+    Conflict:
+      description: The quote has been accepted, so it can't change, or it was accepted already.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Answer"
+    PreconditionFailed:
+      description: The quote changed after the ETag in If-Match was read, so nothing was accepted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Answer"
+    ReusedKey:
+      description: A reused Idempotency-Key came with a different request.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Answer"
+    TooManyRequests:
+      description: Too many quotes were created in a short time. Retry-After says how many seconds to wait.
+      headers:
+        Retry-After:
+          description: Seconds to wait before creating another quote.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Answer"
+    NotModified:
+      description: The copy you sent still matches. The body is empty.
+    Deleted:
+      description: The quote was deleted. A RequestId header comes back when the request sent one.
+    QuoteV1:
+      description: The quote, with the payment named MonthlyPayment.
+      headers:
+        Cache-Control:
+          description: How long a cache may keep the answer.
+          schema:
+            type: string
+        ETag:
+          description: A fingerprint of the quote. Send it back in If-None-Match or If-Match.
+          schema:
+            type: string
+        Vary:
+          description: Says the answer depends on the API-Version header.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+          example:
+            Success: true
+            Errors: []
+            Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+            Amount: 10000
+            AnnualRate: 0.06
+            TermMonths: 12
+            MonthlyPayment: 860.66
+            TotalPaid: 10327.92
+            Status: Open
+    QuoteV2:
+      description: The quote, with the payment named PaymentAmount.
+      headers:
+        Cache-Control:
+          description: How long a cache may keep the answer.
+          schema:
+            type: string
+        ETag:
+          description: A fingerprint of the quote. Send it back in If-None-Match or If-Match.
+          schema:
+            type: string
+        Vary:
+          description: Says the answer depends on the API-Version header.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+          example:
+            Success: true
+            Errors: []
+            Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+            Amount: 10000
+            AnnualRate: 0.06
+            TermMonths: 12
+            PaymentAmount: 860.66
+            TotalPaid: 10327.92
+            Status: Open
+    CreatedV1:
+      description: The quote was created. The Location header holds its address.
+      headers:
+        Location:
+          description: The address of the new quote.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+          example:
+            Success: true
+            Errors: []
+            Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+            Amount: 10000
+            AnnualRate: 0.06
+            TermMonths: 12
+            MonthlyPayment: 860.66
+            TotalPaid: 10327.92
+            Status: Open
+    CreatedV2:
+      description: The quote was created. The Location header holds its address.
+      headers:
+        Location:
+          description: The address of the new quote.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+          example:
+            Success: true
+            Errors: []
+            Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+            Amount: 10000
+            AnnualRate: 0.06
+            TermMonths: 12
+            PaymentAmount: 860.66
+            TotalPaid: 10327.92
+            Status: Open
+    ListV1:
+      description: A page of quotes, with the payment named MonthlyPayment.
+      content:
+        application/json:
+          example:
+            Success: true
+            Errors: []
+            Quotes:
+              - Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                Amount: 10000
+                AnnualRate: 0.06
+                TermMonths: 12
+                MonthlyPayment: 860.66
+                TotalPaid: 10327.92
+                Status: Open
+            Page: 1
+            PageSize: 10
+            TotalCount: 25
+            Next: /loan-quotes?page=2&pageSize=10
+    ListV2:
+      description: A page of quotes, with the payment named PaymentAmount.
+      content:
+        application/json:
+          example:
+            Success: true
+            Errors: []
+            Quotes:
+              - Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                Amount: 10000
+                AnnualRate: 0.06
+                TermMonths: 12
+                PaymentAmount: 860.66
+                TotalPaid: 10327.92
+                Status: Open
+            Page: 1
+            PageSize: 10
+            TotalCount: 25
+            Next: /loan-quotes?page=2&pageSize=10
+    AcceptedV1:
+      description: The accepted quote.
+      headers:
+        Cache-Control:
+          description: The answer must not be reused from a cache.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+          example:
+            Success: true
+            Errors: []
+            Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+            Amount: 10000
+            AnnualRate: 0.06
+            TermMonths: 12
+            MonthlyPayment: 860.66
+            TotalPaid: 10327.92
+            Status: Accepted
+    AcceptedV2:
+      description: The accepted quote.
+      headers:
+        Cache-Control:
+          description: The answer must not be reused from a cache.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+          example:
+            Success: true
+            Errors: []
+            Id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+            Amount: 10000
+            AnnualRate: 0.06
+            TermMonths: 12
+            PaymentAmount: 860.66
+            TotalPaid: 10327.92
+            Status: Accepted
+    AcceptanceRead:
+      description: When the quote was accepted.
+      content:
+        application/json:
+          example:
+            Success: true
+            Errors: []
+            QuoteId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+            AcceptedAt: "2026-12-28T15:00:00Z"
