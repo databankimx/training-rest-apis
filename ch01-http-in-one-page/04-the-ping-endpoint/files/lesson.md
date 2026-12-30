@@ -99,6 +99,7 @@ if __name__ == "__main__":
 import express from "express";
 
 const app = express();
+app.disable("x-powered-by");
 
 // GET / answers with a short hint, so a browser has something to show.
 app.get("/", (req, res) => {

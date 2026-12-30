@@ -54,7 +54,7 @@ const results = [];
 const good = await calculatePayment(build(JSON.stringify({ RequestId: "lesson-1", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 })));
 const goodBody = JSON.parse(good.body);
 results.push(check("valid request returns 200", good.status === 200));
-results.push(check("valid request has the monthly payment", goodBody.MonthlyPayment === 860.66));
+results.push(check("valid request has the monthly payment", Math.abs(goodBody.MonthlyPayment - 860.66) < 0.005));
 results.push(check("RequestId is echoed", goodBody.RequestId === "lesson-1"));
 const bad = await calculatePayment(build(JSON.stringify({ RequestId: "lesson-2", Amount: -5, AnnualRate: 0.06, TermMonths: 12 })));
 results.push(check("negative amount returns 400", bad.status === 400));

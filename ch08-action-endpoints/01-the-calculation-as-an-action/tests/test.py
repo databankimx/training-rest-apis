@@ -26,7 +26,7 @@ def create_quote():
 def test_calculation_answers_the_payment():
     status, _, answer = call("POST", "/calculate-payment", {"RequestId": "123ABC", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12})
     assert status == 200
-    assert answer["MonthlyPayment"] == 860.66
+    assert abs(answer["MonthlyPayment"] - 860.66) < 0.005
     assert answer["RequestId"] == "123ABC"
 
 

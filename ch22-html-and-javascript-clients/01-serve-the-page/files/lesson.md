@@ -56,6 +56,7 @@ import { validateTerms } from "./loancalculator/validation.js";
 import { addQuote, findQuote } from "./store.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // The page in the static folder: index.html at / and its scripts under /static.
 const STATIC = fileURLToPath(new URL("./static", import.meta.url));

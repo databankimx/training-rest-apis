@@ -29,8 +29,8 @@ TERMS = {"Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}
 def test_both_designs_give_the_same_payment():
     _, _, calc = call("POST", "/calculate-payment", TERMS)
     _, _, quote = call("POST", "/loan-quotes", TERMS)
-    assert calc["MonthlyPayment"] == 860.66
-    assert quote["MonthlyPayment"] == 860.66
+    assert abs(calc["MonthlyPayment"] - 860.66) < 0.005
+    assert abs(quote["MonthlyPayment"] - 860.66) < 0.005
 
 
 def test_the_action_answers_200_and_the_resource_answers_201():

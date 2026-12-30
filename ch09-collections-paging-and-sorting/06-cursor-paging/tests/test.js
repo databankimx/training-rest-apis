@@ -133,7 +133,7 @@ test("a cursor returns quotes after the given id in id order", async () => {
   const { answer } = await call("GET", `/loan-quotes?after=${CURSOR_START}&pageSize=5`);
   const ids = answer.Quotes.map((quote) => quote.Id);
   assert.equal(ids.length, 5);
-  assert.deepEqual(ids, [...ids].sort());
+  assert.deepEqual(ids, [...ids].sort((a, b) => a.localeCompare(b)));
   assert.equal(answer.Page, null);
 });
 
@@ -195,7 +195,7 @@ test("ties are broken by id", async () => {
   const { answer } = await call("GET", "/loan-quotes?sort=-Amount&pageSize=100");
   const ids = answer.Quotes.filter((quote) => quote.Amount === 999999).map((quote) => quote.Id);
   assert.ok(ids.length >= 2);
-  assert.deepEqual(ids, [...ids].sort());
+  assert.deepEqual(ids, [...ids].sort((a, b) => a.localeCompare(b)));
 });
 
 test("an unknown sort answers 400", async () => {

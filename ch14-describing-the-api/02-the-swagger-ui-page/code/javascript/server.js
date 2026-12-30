@@ -11,6 +11,7 @@ import { validateTerms } from "./loancalculator/validation.js";
 import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Express adds an ETag of its own unless told not to. This server writes its own, so Express's is turned off.
 app.set("etag", false);

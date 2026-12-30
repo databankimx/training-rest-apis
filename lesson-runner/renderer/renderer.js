@@ -97,7 +97,7 @@
     document.body.classList.toggle('light', light);
     ui.theme.checked = light;
     localStorage.setItem('theme', light ? 'light' : 'dark');
-    if (ui.lesson) renderDiagrams();
+    if (ui.lesson) renderDiagrams().catch(reportFailure);
   }
 
   function setupTheme() {
@@ -507,7 +507,7 @@
     const code = state.code;
     if (code === null) return;
     if (code.server) {
-      showServerCode(code);
+      showServerCode(code).catch(reportFailure);
       return;
     }
     ui.solutionsToggle.textContent = code.solutionsOpen
@@ -520,7 +520,7 @@
     if (code.solutionsOpen && code.file !== 'prompt') {
       ui.editor.hidden = true;
       ui.solutions.hidden = false;
-      showSolution(code);
+      showSolution(code).catch(reportFailure);
       ui.promptView.hidden = true;
       ui.modified.hidden = true;
       ui.resetSource.disabled = true;
@@ -539,7 +539,7 @@
     ui.editor.value = onPrompt ? '' : onReadOnly ? readOnlyText(code) : code.active ? code.edits[code.active] : '';
     ui.resetSource.hidden = onPrompt || onReadOnly || code.edit === 'none';
     updateDirty();
-    refreshHighlight();
+    refreshHighlight().catch(reportFailure);
     setRunEnabled(code.active !== null && !state.running);
   }
 
@@ -621,7 +621,7 @@
   function setupSource() {
     ui.editor.addEventListener('input', () => {
       saveEditorText();
-      refreshHighlight();
+      refreshHighlight().catch(reportFailure);
       updateDirty();
     });
     ui.editor.addEventListener('scroll', syncHighlightScroll);
@@ -632,18 +632,18 @@
       if (key === null || key === 'prompt') return;
       code.edits[key] = normalizeLineEndings(code.starters[key] ?? '');
       ui.editor.value = code.edits[key];
-      refreshHighlight();
+      refreshHighlight().catch(reportFailure);
       updateDirty();
     });
     ui.fileSelect.addEventListener('change', () => selectFile(ui.fileSelect.value));
     ui.solutionsToggle.addEventListener('click', () => {
-      toggleSolutions();
+      toggleSolutions().catch(reportFailure);
     });
     ui.run.addEventListener('click', () => {
-      runCode();
+      runCode().catch(reportFailure);
     });
     ui.check.addEventListener('click', () => {
-      checkCode();
+      checkCode().catch(reportFailure);
     });
     // A new host means the running page is the wrong host, so the server stops and Run is offered again.
     ui.pageHost.addEventListener('change', () => {
@@ -720,7 +720,7 @@
     state.activeOutput = null;
     setRunning(true);
     try {
-      await window.runner.runCode(state.current.id, code.active, source);
+      await window.runner.runCode(state.current.id, code.active, source).catch(reportFailure);
     } catch (error) {
       appendOutput(`${error.message}\n`, 'error');
       setRunning(false);
@@ -875,7 +875,7 @@
     ui.editor.readOnly = true;
     ui.editor.value = code.projectText[key];
     renderServerFileSelect(code);
-    refreshHighlight();
+    refreshHighlight().catch(reportFailure);
     if (!state.running) updateServerButtons();
   }
 
@@ -995,7 +995,7 @@
     send.addEventListener('click', submit);
     close.addEventListener('click', () => dialog.close());
     editor.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && event.ctrlKey) submit();
+      if (event.key === 'Enter' && event.ctrlKey) submit().catch(reportFailure);
     });
     dialog.append(title, hint, sentHeaders, editor, buttons, result);
     return dialog;
@@ -1172,7 +1172,7 @@
       }
       row.addEventListener('click', () => {
         if (step.files) openFileGroups.add(step.id);
-        openLesson(step.id);
+        openLesson(step.id).catch(reportFailure);
       });
       ui.lessons.append(row);
       if (expanded) {
@@ -1206,7 +1206,7 @@
     const request = ++lessonRequest;
     let lesson;
     try {
-      lesson = await window.runner.openLesson(id);
+      lesson = await window.runner.openLesson(id).catch(reportFailure);
     } catch (error) {
       showToast(error.message);
       return;
@@ -1280,7 +1280,7 @@
     buildSamples(ui.lesson);
     decorateCodeBlocks(ui.lesson);
     renderMath(ui.lesson);
-    renderDiagrams();
+    renderDiagrams().catch(reportFailure);
     applyLanguage(currentLanguage());
     restoreProgress(lesson.progress || { quizzes: {}, spoilers: {} });
     ui.output.textContent = outputMessage(lesson);
@@ -1291,7 +1291,7 @@
     ui.previous.title = lesson.previous ? `Previous: ${lesson.previous.title}` : 'This is the first lesson.';
     ui.previousHint.textContent = lesson.previous ? lesson.previous.title : '';
 
-    renderSource(lesson);
+    renderSource(lesson).catch(reportFailure);
     showTab(activeTab());
     ui.lesson.scrollTop = scrollPositions.get(lesson.id) || 0;
     renderNavigation();
@@ -1363,9 +1363,9 @@
     open.textContent = 'Open';
     open.addEventListener('click', () => {
       if (selected.text && checkbox.checked) {
-        openDataFileInEditor(selected.name);
+        openDataFileInEditor(selected.name).catch(reportFailure);
       } else {
-        openDataFile(selected.name);
+        openDataFile(selected.name).catch(reportFailure);
       }
     });
     wrap.append(open);
@@ -1374,7 +1374,7 @@
 
   async function openDataFile(name) {
     try {
-      await window.runner.openDataFile(name);
+      await window.runner.openDataFile(name).catch(reportFailure);
     } catch (error) {
       showToast(error.message);
     }
@@ -1382,7 +1382,7 @@
 
   async function openDataFileInEditor(name) {
     try {
-      await window.runner.openDataFileInEditor(name);
+      await window.runner.openDataFileInEditor(name).catch(reportFailure);
     } catch (error) {
       showToast(error.message);
     }
@@ -1567,7 +1567,7 @@
       });
       reset.addEventListener('click', () => {
         editor.value = source;
-        refresh();
+        refresh().catch(reportFailure);
       });
       run.addEventListener('click', async () => {
         if (state.running || state.current === null) return;
@@ -1586,7 +1586,7 @@
       frame.append(pre, editor);
       sample.replaceChildren(frame, actions, output);
       addCopyGlyph(frame, () => editor.value);
-      refresh();
+      refresh().catch(reportFailure);
     }
   }
 
@@ -1669,11 +1669,11 @@
   // ---- Next, Previous, the keyboard, and the buttons ----
 
   ui.next.addEventListener('click', () => {
-    if (state.next) openLesson(state.next.id);
+    if (state.next) openLesson(state.next.id).catch(reportFailure);
   });
 
   ui.previous.addEventListener('click', () => {
-    if (state.previous) openLesson(state.previous.id);
+    if (state.previous) openLesson(state.previous.id).catch(reportFailure);
   });
 
   // Ctrl+Left and Ctrl+Right move the cursor by word inside the editor, so they only change lesson elsewhere.
@@ -1681,8 +1681,8 @@
     if (event.key === 'F5') {
       // F5 runs the step, and Ctrl+F5 checks it. Both do what the buttons do, and the browser's reload is turned off.
       event.preventDefault();
-      if (event.ctrlKey) checkCode();
-      else runCode();
+      if (event.ctrlKey) checkCode().catch(reportFailure);
+      else runCode().catch(reportFailure);
       return;
     }
     if (event.key === 'Escape' && state.running) {
@@ -1693,10 +1693,10 @@
     if (event.target === ui.editor) return;
     if (event.key === 'ArrowRight' && state.next) {
       event.preventDefault();
-      openLesson(state.next.id);
+      openLesson(state.next.id).catch(reportFailure);
     } else if (event.key === 'ArrowLeft' && state.previous) {
       event.preventDefault();
-      openLesson(state.previous.id);
+      openLesson(state.previous.id).catch(reportFailure);
     }
   });
 
@@ -1712,7 +1712,7 @@
     });
     if (window.runner) {
       window.runner.onProgressReset(() => {
-        redrawCurrent();
+        redrawCurrent().catch(reportFailure);
         showToast('Progress reset');
       });
       window.runner.onRunEvent((event) => handleRunEvent(event));
@@ -1754,7 +1754,7 @@
     });
     // The pop-out moved to another lesson. Follow it, unless the main window already shows that lesson.
     window.runner.onPageNavigated((id) => {
-      if (!state.current || state.current.id !== id) openLesson(id);
+      if (!state.current || state.current.id !== id) openLesson(id).catch(reportFailure);
     });
   }
 
@@ -1827,6 +1827,11 @@
     })());
   }
 
+  // Async calls from event handlers end here, so a failure is logged instead of going unhandled.
+  function reportFailure(error) {
+    console.error(error);
+  }
+
   async function start() {
     setupGlyphs();
     setupTheme();
@@ -1849,7 +1854,7 @@
       window.runner.onShowLesson((id) => {
         // The main window's sync arrives for the lesson already shown after a pop-out move. Ignore it, so the two
         // windows don't loop. A sync for another lesson is shown without being reported back.
-        if (!state.current || state.current.id !== id) openLesson(id, { fromMain: true });
+        if (!state.current || state.current.id !== id) openLesson(id, { fromMain: true }).catch(reportFailure);
       });
       await openLesson(startLesson || (await firstLessonId()));
       return;
@@ -1874,7 +1879,7 @@
       );
       const saved = await window.runner.getState();
       const startId = saved.lastStep && known.has(saved.lastStep) ? saved.lastStep : state.catalog[0].id;
-      await openLesson(startId);
+      await openLesson(startId).catch(reportFailure);
     } catch (error) {
       ui.title.textContent = 'The course could not be loaded.';
       showToast(error.message);
@@ -1894,5 +1899,5 @@
     });
   }
 
-  start();
+  start().catch(reportFailure);
 })();

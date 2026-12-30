@@ -18,4 +18,4 @@ def post(body):
 def test_zero_interest_divides_the_amount_evenly():
     status, answer = post({"RequestId": "123ABC", "Amount": 10000, "AnnualRate": 0, "TermMonths": 12})
     assert status == 200
-    assert answer["MonthlyPayment"] == 833.33
+    assert abs(answer["MonthlyPayment"] - 833.33) < 0.005

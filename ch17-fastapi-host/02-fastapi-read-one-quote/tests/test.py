@@ -66,11 +66,11 @@ def test_get_one_quote_returns_the_seed_quote_with_total_paid():
     assert status == 200
     assert quote["Id"] == SEED_ID
     assert quote["Amount"] == 10000
-    assert quote["AnnualRate"] == 0.06
+    assert abs(quote["AnnualRate"] - 0.06) < 1e-9
     assert quote["TermMonths"] == 12
-    assert quote["MonthlyPayment"] == 860.66
+    assert abs(quote["MonthlyPayment"] - 860.66) < 0.005
     assert quote["Status"] == "Open"
-    assert quote["TotalPaid"] == 10327.92
+    assert abs(quote["TotalPaid"] - 10327.92) < 0.005
     assert quote["Success"] is True
 
 

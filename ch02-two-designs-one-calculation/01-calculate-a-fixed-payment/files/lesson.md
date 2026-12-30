@@ -357,7 +357,7 @@ def test_calculate_payment_answers_with_the_monthly_payment():
     with urllib.request.urlopen(request, timeout=5) as response:
         assert response.status == 200
         answer = json.loads(response.read().decode("utf-8"))
-    assert answer["MonthlyPayment"] == 860.66
+    assert abs(answer["MonthlyPayment"] - 860.66) < 0.005
 ```
 
 @javascript
@@ -370,6 +370,7 @@ import express from "express";
 import { monthlyPayment } from "./loancalculator/payment.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Read every body as text. JSON.parse turns the text into an object when we need it.
 app.use(express.text({ type: () => true, limit: "1mb" }));

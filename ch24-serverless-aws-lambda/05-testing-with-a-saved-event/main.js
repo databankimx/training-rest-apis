@@ -42,7 +42,7 @@ function check(name, passed) {
 
 const okResponse = await handler({ body: JSON.stringify(saved) });
 check("saved terms answer 200", okResponse.statusCode === 200);
-check("the payment is 860.66", JSON.parse(okResponse.body).MonthlyPayment === 860.66);
+check("the payment is 860.66", Math.abs(JSON.parse(okResponse.body).MonthlyPayment - 860.66) < 0.005);
 check("a loan rule answers 400", (await handler({ body: JSON.stringify({ Amount: -5, AnnualRate: 0.06, TermMonths: 12 }) })).statusCode === 400);
 check("a missing term answers 400", (await handler({ body: JSON.stringify({ Amount: 10000, AnnualRate: 0.06 }) })).statusCode === 400);
 check("text that is not JSON answers 400", (await handler({ body: "not json" })).statusCode === 400);

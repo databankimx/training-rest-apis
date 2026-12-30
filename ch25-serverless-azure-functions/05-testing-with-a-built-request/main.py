@@ -49,7 +49,7 @@ def check(name, ok):
 results = []
 good = calculate_payment(build(json.dumps({"RequestId": "lesson-1", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}).encode()))
 results.append(check("valid request returns 200", good.status_code == 200))
-results.append(check("valid request has the monthly payment", json.loads(good.get_body())["MonthlyPayment"] == 860.66))
+results.append(check("valid request has the monthly payment", abs(json.loads(good.get_body())["MonthlyPayment"] - 860.66) < 0.005))
 results.append(check("RequestId is echoed", json.loads(good.get_body())["RequestId"] == "lesson-1"))
 bad = calculate_payment(build(json.dumps({"RequestId": "lesson-2", "Amount": -5, "AnnualRate": 0.06, "TermMonths": 12}).encode()))
 results.append(check("negative amount returns 400", bad.status_code == 400))

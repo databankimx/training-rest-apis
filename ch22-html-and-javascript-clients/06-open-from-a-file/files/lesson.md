@@ -116,6 +116,7 @@ import { validateTerms } from "./loancalculator/validation.js";
 import { addQuote, findQuote } from "./store.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // A page opened from a file calls this host from another origin, so the host says which methods and headers it accepts.
 // Browsers ask first with an OPTIONS request, and this answers it.

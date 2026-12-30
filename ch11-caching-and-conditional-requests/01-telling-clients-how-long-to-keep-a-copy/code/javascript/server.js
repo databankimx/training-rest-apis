@@ -7,6 +7,7 @@ import { validateTerms } from "./loancalculator/validation.js";
 import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // How long a client may keep a copy of an answer. The routes that send copies set this header.
 const CACHE_HEADERS = { "Cache-Control": "max-age=60" };

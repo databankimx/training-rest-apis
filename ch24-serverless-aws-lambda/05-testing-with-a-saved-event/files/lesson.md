@@ -134,7 +134,7 @@ function check(name, passed) {
 
 const okResponse = await handler({ body: JSON.stringify(saved) });
 check("saved terms answer 200", okResponse.statusCode === 200);
-check("the payment is 860.66", JSON.parse(okResponse.body).MonthlyPayment === 860.66);
+check("the payment is 860.66", Math.abs(JSON.parse(okResponse.body).MonthlyPayment - 860.66) < 0.005);
 check("a loan rule answers 400", (await handler({ body: JSON.stringify({ Amount: -5, AnnualRate: 0.06, TermMonths: 12 }) })).statusCode === 400);
 check("a missing term answers 400", (await handler({ body: JSON.stringify({ Amount: 10000, AnnualRate: 0.06 }) })).statusCode === 400);
 check("text that is not JSON answers 400", (await handler({ body: "not json" })).statusCode === 400);
@@ -192,7 +192,7 @@ def check(name, passed):
 saved = {"RequestId": "lesson-1", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}
 results = [
     check("saved terms answer 200", handler({"body": json.dumps(saved)}, None)["statusCode"] == 200),
-    check("the payment is 860.66", json.loads(handler({"body": json.dumps(saved)}, None)["body"])["MonthlyPayment"] == 860.66),
+    check("the payment is 860.66", abs(json.loads(handler({"body": json.dumps(saved)}, None)["body"])["MonthlyPayment"] - 860.66) < 0.005),
     check("a loan rule answers 400", handler({"body": json.dumps({"Amount": -5, "AnnualRate": 0.06, "TermMonths": 12})}, None)["statusCode"] == 400),
     check("a missing term answers 400", handler({"body": json.dumps({"Amount": 10000, "AnnualRate": 0.06})}, None)["statusCode"] == 400),
     check("text that is not JSON answers 400", handler({"body": "not json"}, None)["statusCode"] == 400),

@@ -750,4 +750,4 @@ def test_the_calculate_example_gives_the_documented_payment():
     example = document["paths"]["/calculate-payment"]["post"]["requestBody"]["content"]["application/json"]["example"]
     status, answer = call("POST", "/calculate-payment", example)
     assert status == 200
-    assert answer["MonthlyPayment"] == 860.66
+    assert abs(answer["MonthlyPayment"] - 860.66) < 0.005

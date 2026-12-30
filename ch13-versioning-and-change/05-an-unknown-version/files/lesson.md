@@ -3477,6 +3477,7 @@ import { validateTerms } from "./loancalculator/validation.js";
 import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Express adds an ETag of its own unless told not to. This server writes its own, so Express's is turned off.
 app.set("etag", false);
@@ -4431,18 +4432,18 @@ test("every filter must match", async () => {
 test("fields keeps only the named fields and id", async () => {
   const { answer } = await call("GET", "/loan-quotes?fields=Amount,Status&pageSize=5");
   assert.ok(answer.Quotes.length > 0);
-  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort(), ["Amount", "Id", "Status"]);
+  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort((a, b) => a.localeCompare(b)), ["Amount", "Id", "Status"]);
 });
 
 test("fields always includes id", async () => {
   const { answer } = await call("GET", "/loan-quotes?fields=Status&pageSize=5");
-  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort(), ["Id", "Status"]);
+  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort((a, b) => a.localeCompare(b)), ["Id", "Status"]);
 });
 
 test("without fields every field shows", async () => {
   const { answer } = await call("GET", "/loan-quotes?pageSize=5");
   for (const quote of answer.Quotes) {
-    assert.deepEqual(Object.keys(quote).sort(), ["Amount", "AnnualRate", "Id", "MonthlyPayment", "Status", "TermMonths", "TotalPaid"]);
+    assert.deepEqual(Object.keys(quote).sort((a, b) => a.localeCompare(b)), ["Amount", "AnnualRate", "Id", "MonthlyPayment", "Status", "TermMonths", "TotalPaid"]);
   }
 });
 
@@ -4779,7 +4780,7 @@ test("total paid is the payment times the months", async () => {
 test("fields can name total paid", async () => {
   const { status, answer } = await call("GET", "/loan-quotes?fields=TotalPaid&pageSize=1");
   assert.equal(status, 200);
-  assert.deepEqual(Object.keys(answer.Quotes[0]).sort(), ["Id", "TotalPaid"]);
+  assert.deepEqual(Object.keys(answer.Quotes[0]).sort((a, b) => a.localeCompare(b)), ["Id", "TotalPaid"]);
 });
 
 test("version two names the payment PaymentAmount", async () => {
@@ -4799,7 +4800,7 @@ test("version one keeps the payment name", async () => {
 test("version two fields use its own names", async () => {
   const named = await call("GET", "/v2/loan-quotes?fields=PaymentAmount&pageSize=1");
   assert.equal(named.status, 200);
-  assert.deepEqual(Object.keys(named.answer.Quotes[0]).sort(), ["Id", "PaymentAmount"]);
+  assert.deepEqual(Object.keys(named.answer.Quotes[0]).sort((a, b) => a.localeCompare(b)), ["Id", "PaymentAmount"]);
   const old = await call("GET", "/v2/loan-quotes?fields=MonthlyPayment&pageSize=1");
   assert.equal(old.status, 400);
 });

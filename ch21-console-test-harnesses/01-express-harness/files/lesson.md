@@ -57,7 +57,7 @@ async function checkTestRejectsBadJson() {
 async function checkReadOneSeed() {
   const r = await send("GET", `/loan-quotes/${SEED}`);
   if (r.status !== 200) return expectStatus(r.status, 200);
-  return JSON.parse(r.text).TotalPaid === 10327.92 ? null : "TotalPaid was not 10327.92";
+  return Math.abs(JSON.parse(r.text).TotalPaid - 10327.92) < 0.005 ? null : "TotalPaid was not 10327.92";
 }
 
 async function checkReadOneMissing() {

@@ -13,6 +13,7 @@ Copy the files below into your project. Each file is complete, so it replaces th
 import express from "express";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Read every body as text, so the checks can run before any JSON is parsed.
 app.use(express.text({ type: () => true, limit: "1mb" }));

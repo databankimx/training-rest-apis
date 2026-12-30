@@ -2351,6 +2351,7 @@ import { validateTerms } from "./loancalculator/validation.js";
 import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // How long a client may keep a copy of an answer. The routes that send copies set this header.
 const CACHE_HEADERS = { "Cache-Control": "max-age=60" };
@@ -3191,18 +3192,18 @@ test("every filter must match", async () => {
 test("fields keeps only the named fields and id", async () => {
   const { answer } = await call("GET", "/loan-quotes?fields=Amount,Status&pageSize=5");
   assert.ok(answer.Quotes.length > 0);
-  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort(), ["Amount", "Id", "Status"]);
+  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort((a, b) => a.localeCompare(b)), ["Amount", "Id", "Status"]);
 });
 
 test("fields always includes id", async () => {
   const { answer } = await call("GET", "/loan-quotes?fields=Status&pageSize=5");
-  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort(), ["Id", "Status"]);
+  for (const quote of answer.Quotes) assert.deepEqual(Object.keys(quote).sort((a, b) => a.localeCompare(b)), ["Id", "Status"]);
 });
 
 test("without fields every field shows", async () => {
   const { answer } = await call("GET", "/loan-quotes?pageSize=5");
   for (const quote of answer.Quotes) {
-    assert.deepEqual(Object.keys(quote).sort(), ["Amount", "AnnualRate", "Id", "MonthlyPayment", "Status", "TermMonths"]);
+    assert.deepEqual(Object.keys(quote).sort((a, b) => a.localeCompare(b)), ["Amount", "AnnualRate", "Id", "MonthlyPayment", "Status", "TermMonths"]);
   }
 });
 

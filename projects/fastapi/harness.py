@@ -62,7 +62,7 @@ def check_read_one_seed():
     status, text, _ = send("GET", f"/loan-quotes/{SEED}")
     if status != 200:
         return expect_status(status, 200)
-    return None if json.loads(text)["TotalPaid"] == 10327.92 else "TotalPaid was not 10327.92"
+    return None if abs(json.loads(text)["TotalPaid"] - 10327.92) < 0.005 else "TotalPaid was not 10327.92"
 
 
 def check_read_one_missing():

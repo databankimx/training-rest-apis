@@ -419,7 +419,7 @@ def post(body):
 def test_zero_interest_divides_the_amount_evenly():
     status, answer = post({"RequestId": "123ABC", "Amount": 10000, "AnnualRate": 0, "TermMonths": 12})
     assert status == 200
-    assert answer["MonthlyPayment"] == 833.33
+    assert abs(answer["MonthlyPayment"] - 833.33) < 0.005
 ```
 
 @javascript
@@ -433,6 +433,7 @@ import { monthlyPayment } from "./loancalculator/payment.js";
 import { validateTerms } from "./loancalculator/validation.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Read every body as text. JSON.parse turns the text into an object when we need it.
 app.use(express.text({ type: () => true, limit: "1mb" }));

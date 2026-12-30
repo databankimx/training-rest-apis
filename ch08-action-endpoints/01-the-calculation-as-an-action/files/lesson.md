@@ -1014,7 +1014,7 @@ def create_quote():
 def test_calculation_answers_the_payment():
     status, _, answer = call("POST", "/calculate-payment", {"RequestId": "123ABC", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12})
     assert status == 200
-    assert answer["MonthlyPayment"] == 860.66
+    assert abs(answer["MonthlyPayment"] - 860.66) < 0.005
     assert answer["RequestId"] == "123ABC"
 
 
@@ -1043,6 +1043,7 @@ import { validateTerms } from "./loancalculator/validation.js";
 import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Read every body as text, so the checks can run before any parsing.
 app.use(express.text({ type: () => true, limit: "1mb" }));

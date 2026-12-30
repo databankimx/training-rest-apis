@@ -42,7 +42,7 @@ def test_create_answers_201_with_a_location_and_the_quote():
     assert status == 201
     assert headers["Location"] == f"/loan-quotes/{answer['Id']}"
     assert answer["RequestId"] == "123ABC"
-    assert answer["MonthlyPayment"] == 860.66
+    assert abs(answer["MonthlyPayment"] - 860.66) < 0.005
     assert answer["Status"] == "Open"
 
 

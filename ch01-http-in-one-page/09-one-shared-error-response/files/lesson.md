@@ -222,6 +222,7 @@ if __name__ == "__main__":
 import express from "express";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Read every body as text. JSON.parse turns the text into an object when we need it.
 app.use(express.text({ type: () => true, limit: "1mb" }));

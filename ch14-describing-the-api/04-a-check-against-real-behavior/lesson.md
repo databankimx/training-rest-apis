@@ -32,7 +32,7 @@ test("documented read-one codes match the real answers", async () => {
     String((await call("GET", `/loan-quotes/${SEED_QUOTE}`)).status),
     String((await call("GET", "/loan-quotes/00000000-0000-4000-8000-0000000000ff")).status),
   ]);
-  assert.deepEqual([...seen].sort(), ["200", "404"]);
+  assert.deepEqual([...seen].sort((a, b) => a.localeCompare(b)), ["200", "404"]);
   for (const code of seen) assert.ok(documented.includes(code));
 });
 ```

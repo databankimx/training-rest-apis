@@ -1704,6 +1704,7 @@ import { validateTerms } from "./loancalculator/validation.js";
 import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Read every body as text, so the checks can run before any parsing.
 app.use(express.text({ type: () => true, limit: "1mb" }));
@@ -2351,7 +2352,7 @@ test("ties are broken by id", async () => {
   const { answer } = await call("GET", "/loan-quotes?sort=-Amount&pageSize=100");
   const ids = answer.Quotes.filter((quote) => quote.Amount === 999999).map((quote) => quote.Id);
   assert.ok(ids.length >= 2);
-  assert.deepEqual(ids, [...ids].sort());
+  assert.deepEqual(ids, [...ids].sort((a, b) => a.localeCompare(b)));
 });
 
 test("an unknown sort answers 400", async () => {

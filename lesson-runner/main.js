@@ -206,7 +206,7 @@ function openInBrowser(url) {
     return false;
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-  shell.openExternal(parsed.toString());
+  shell.openExternal(parsed.toString()).catch((error) => console.error(error));
   return true;
 }
 
@@ -1089,7 +1089,7 @@ function createWindow({ mode, lesson, width = 1280, height = 820, saved = null }
   });
   guardWindow(window);
   const query = mode ? { mode, lesson: lesson ?? '' } : undefined;
-  window.loadFile(path.join(rendererDir, 'index.html'), query ? { query } : undefined);
+  window.loadFile(path.join(rendererDir, 'index.html'), query ? { query } : undefined).catch((error) => console.error(error));
   return window;
 }
 
@@ -1108,7 +1108,7 @@ app.whenReady().then(() => {
       mainWindow = createWindow({});
     }
   });
-});
+}).catch((error) => console.error(error));
 
 // The app is quitting: end the server first, and wait for it, so no server is left holding its port.
 app.on('before-quit', () => {

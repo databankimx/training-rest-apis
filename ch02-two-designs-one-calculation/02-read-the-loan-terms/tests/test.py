@@ -11,4 +11,4 @@ def test_calculate_payment_uses_the_terms_it_is_sent():
     with urllib.request.urlopen(request, timeout=5) as response:
         assert response.status == 200
         answer = json.loads(response.read().decode("utf-8"))
-    assert answer["MonthlyPayment"] == 1266.71
+    assert abs(answer["MonthlyPayment"] - 1266.71) < 0.005

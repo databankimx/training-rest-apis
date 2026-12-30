@@ -1204,7 +1204,7 @@ def test_create_answers_201_with_a_location_and_the_quote():
     assert status == 201
     assert headers["Location"] == f"/loan-quotes/{answer['Id']}"
     assert answer["RequestId"] == "123ABC"
-    assert answer["MonthlyPayment"] == 860.66
+    assert abs(answer["MonthlyPayment"] - 860.66) < 0.005
     assert answer["Status"] == "Open"
 
 
@@ -1256,7 +1256,7 @@ def test_put_changes_the_terms_and_recomputes_the_payment():
     assert status == 200
     assert answer["Id"] == quote_id
     assert answer["TermMonths"] == 24
-    assert answer["MonthlyPayment"] == 443.21
+    assert abs(answer["MonthlyPayment"] - 443.21) < 0.005
     assert answer["Status"] == "Open"
 
 
@@ -1361,6 +1361,7 @@ import { validateTerms } from "./loancalculator/validation.js";
 import { acceptQuote, addQuote, allQuotes, findQuote, removeQuote, replaceQuote } from "./store.js";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Read every body as text, so the checks can run before any parsing.
 app.use(express.text({ type: () => true, limit: "1mb" }));
