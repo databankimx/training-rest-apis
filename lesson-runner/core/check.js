@@ -85,7 +85,7 @@ function outputMatches(expected, actual) {
 
 function normalize(text) {
   return String(text)
-    .replace(/\r\n/g, '\n')
+    .replaceAll('\r\n', '\n')
     .split('\n')
     .map((line) => line.trimEnd())
     .join('\n')

@@ -306,7 +306,7 @@ function openPopout(id) {
   }
   const saved = savedPopoutBounds();
   popoutWindow = createWindow({ mode: 'lesson', lesson: id, width: 900, height: 700, saved });
-  if (saved && saved.maximized) popoutWindow.maximize();
+  if (saved?.maximized) popoutWindow.maximize();
   rememberPopout(popoutWindow);
   popoutWindow.on('closed', () => {
     popoutWindow = null;
@@ -330,7 +330,7 @@ function serverLanguages(item) {
 // The host a step's program runs against: the step's own server, or the host step it names in its lesson.json.
 function hostFor(id, language) {
   const item = findItem(id);
-  if (!item || item.kind !== 'step') throw new Error('This step has no host.');
+  if (item?.kind !== 'step') throw new Error('This step has no host.');
   if (!item.host) return serverStep(id, language);
   if (!LANGUAGES.includes(language)) throw new Error(`The runner has no project for ${language}.`);
   if (listProjectFiles(projectFolderFor(item.host.dir, language)).length === 0) {
@@ -342,7 +342,7 @@ function hostFor(id, language) {
 // The step, checked to have a server and a project in this language.
 function serverStep(id, language) {
   const item = findItem(id);
-  if (!item || item.kind !== 'step' || !item.server) throw new Error('This step has no server.');
+  if (item?.kind !== 'step' || !item.server) throw new Error('This step has no server.');
   if (!LANGUAGES.includes(language)) throw new Error(`The runner has no project for ${language}.`);
   if (listProjectFiles(projectFolderFor(item.dir, language)).length === 0) {
     throw new Error('This step has no project in that language.');
@@ -435,7 +435,7 @@ async function startServer(sender, id, language) {
   stopActiveRun();
   stopServer();
   const tool = (await toolchains())[language];
-  if (!tool || !tool.available) throw new Error(`${language} is not installed on this computer.`);
+  if (!tool?.available) throw new Error(`${language} is not installed on this computer.`);
   const problem = prerequisiteProblem(language, courseRoot);
   if (problem) throw new Error(problem);
   // A console step's host gets its own run folder, so the learner's program never overwrites the host's files.
@@ -565,13 +565,13 @@ async function runServerTests(sender, id, language) {
 // folder as main.js, and opens the page once the host answers.
 async function startPageHost(sender, id, hostKey, source) {
   const item = findItem(id);
-  if (!item || item.kind !== 'step' || !item.page) throw new Error('This step has no page.');
+  if (item?.kind !== 'step' || !item.page) throw new Error('This step has no page.');
   const host = item.page.hosts.find((candidate) => candidate.key === hostKey);
   if (!host) throw new Error('This step has no host with that name.');
   if (typeof source !== 'string' || source.length > 200000) throw new Error('The code is too long to run.');
   const language = host.language;
   const tool = (await toolchains())[language];
-  if (!tool || !tool.available) throw new Error(`${language} is not installed on this computer.`);
+  if (!tool?.available) throw new Error(`${language} is not installed on this computer.`);
   const hostDir = path.join(item.page.codeDir, 'code', host.key);
   if (!fs.existsSync(hostDir)) throw new Error('This step has no project for that host.');
   stopActiveRun();
@@ -652,13 +652,13 @@ async function startRun(sender, lessonId, language, code, sample = false) {
   const item = findItem(lessonId);
   if (sample) {
     if (!item || !SAMPLE_LANGUAGES.includes(language)) throw new Error('This example has no code in that language.');
-  } else if (!item || item.kind !== 'step' || !codeLanguages(item).includes(language)) {
+  } else if (item?.kind !== 'step' || !codeLanguages(item).includes(language)) {
     throw new Error('This step has no code in that language.');
   }
   if (typeof code !== 'string' || code.length > 200000) throw new Error('The code is too long to run.');
 
   const tool = (await toolchains())[language];
-  if (!tool || !tool.available) throw new Error(`${language} is not installed on this computer.`);
+  if (!tool?.available) throw new Error(`${language} is not installed on this computer.`);
 
   stopActiveRun();
   const problem = prerequisiteProblem(language, courseRoot);
@@ -710,8 +710,8 @@ async function startRun(sender, lessonId, language, code, sample = false) {
     clearTimeout(timer);
     if (activeRun === child) activeRun = null;
     if (startedHost) stopServer();
-    if (testRun && testRun.reportFile) tidyReportFile(path.join(dir, testRun.reportFile));
-    const reportPath = testRun && testRun.reportFile ? path.join(dir, testRun.reportFile) : null;
+    if (testRun?.reportFile) tidyReportFile(path.join(dir, testRun.reportFile));
+    const reportPath = testRun?.reportFile ? path.join(dir, testRun.reportFile) : null;
     const hasReport = Boolean(reportPath && fs.existsSync(reportPath));
     if (hasReport) lastReportPath = reportPath;
     let outputFiles = [];
@@ -750,7 +750,7 @@ function changedFiles(before, after, excluded) {
 // Writes the learner's code into the run folder, for one step and language.
 function writeSource(lessonId, language, code) {
   const item = findItem(lessonId);
-  if (!item || item.kind !== 'step' || !codeLanguages(item).includes(language)) {
+  if (item?.kind !== 'step' || !codeLanguages(item).includes(language)) {
     throw new Error('This step has no code in that language.');
   }
   if (typeof code !== 'string' || code.length > 200000) throw new Error('The code is too long to check.');
@@ -796,7 +796,7 @@ function runToEnd(command, args, cwd, timeoutMs) {
 async function checkSource(lessonId, language, code) {
   const { item, dir, file } = writeSource(lessonId, language, code);
   const tool = (await toolchains())[language];
-  if (!tool || !tool.available) throw new Error(`${language} is not installed on this computer.`);
+  if (!tool?.available) throw new Error(`${language} is not installed on this computer.`);
 
   const syntax = syntaxCommand(language, file, isTestStep(item));
   const syntaxResult = await runToEnd(syntax.command, syntax.args, dir, TIME_LIMIT_MS[language]);

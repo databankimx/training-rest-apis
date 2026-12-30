@@ -113,10 +113,10 @@ function runnableCode(language, code) {
 
 function csharpProjectText(libraryProject, options = {}) {
   const reference = libraryProject
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
   // A server needs the web SDK, which brings the ASP.NET Core types. Other projects use the console SDK.
   const sdk = options.web ? 'Microsoft.NET.Sdk.Web' : 'Microsoft.NET.Sdk';
   const lines = [

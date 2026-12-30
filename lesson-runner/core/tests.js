@@ -60,11 +60,11 @@ function decodeXml(text) {
   return text
     .replace(/&#x([0-9a-fA-F]+);/g, (_, code) => String.fromCodePoint(parseInt(code, 16)))
     .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
 }
 
 function xmlAttribute(attributes, name) {
@@ -100,7 +100,7 @@ function parseJUnit(xml) {
 function parseTap(text) {
   const tests = [];
   let current = null;
-  for (const line of text.replace(/\r\n/g, '\n').split('\n')) {
+  for (const line of text.replaceAll('\r\n', '\n').split('\n')) {
     const start = /^(not ok|ok) \d+ - (.*?)(?: # (SKIP|TODO).*)?$/.exec(line);
     if (start) {
       current = {

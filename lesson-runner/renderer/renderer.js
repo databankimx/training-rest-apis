@@ -205,7 +205,7 @@
 
   function activeTab() {
     const active = document.querySelector('.tab.active');
-    return active && active.dataset.tab === 'lesson' ? 'lesson' : 'source';
+    return active?.dataset.tab === 'lesson' ? 'lesson' : 'source';
   }
 
   function setupTabs() {
@@ -371,7 +371,7 @@
   }
 
   function canRun(language) {
-    return Boolean(state.toolchains && state.toolchains[language] && state.toolchains[language].available);
+    return Boolean(state.toolchains?.[language]?.available);
   }
 
   function setRunButtonsVisible(visible) {
@@ -884,7 +884,7 @@
   function renderRequestPanel(lesson) {
     const panel = ui.requestPanel;
     panel.replaceChildren();
-    panel.hidden = !(lesson.server && lesson.server.request);
+    panel.hidden = !(lesson.server?.request);
     if (panel.hidden) return;
     const request = lesson.server.request;
     const open = document.createElement('button');
@@ -1135,13 +1135,13 @@
     ui.lessons.replaceChildren();
     const chapter = state.catalog.find((candidate) => candidate.id === state.chapterId);
     if (!chapter) return;
-    const current = state.current && state.current.id;
+    const current = state.current?.id;
     const group = chapter.steps.find((step) => step.id === current || (step.files && step.files.id === current));
     const groupId = group ? group.id : null;
     if (groupId !== selectedGroup) {
       selectedGroup = groupId;
       openFileGroups.clear();
-      if (group && group.files) openFileGroups.add(group.id);
+      if (group?.files) openFileGroups.add(group.id);
     }
     for (const step of chapter.steps) {
       const expanded = Boolean(step.files) && openFileGroups.has(step.id);

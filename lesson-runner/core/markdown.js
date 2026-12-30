@@ -211,7 +211,7 @@ function fadeGhostText(html) {
 // A shadow block: the typed code is normal, and the suggestion is faded. With a language, the code is colored, and the
 // faded parts keep their colors.
 function renderShadow(md, source, language) {
-  const marked = source.replace(/\{\{ghost\}\}/g, GHOST_START).replace(/\{\{\/ghost\}\}/g, GHOST_END);
+  const marked = source.replaceAll('{{ghost}}', GHOST_START).replaceAll('{{/ghost}}', GHOST_END);
   const body = language ? highlightCode(marked, language) : md.utils.escapeHtml(marked);
   return `<pre class="shadow"><code>${fadeGhostText(body)}</code></pre>\n`;
 }
