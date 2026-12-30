@@ -25,8 +25,8 @@
     'triangle-right': '<polygon points="7,4 13,9 7,14" fill="currentColor" stroke="none"/>',
   };
 
-  window.icon = function icon(name, size) {
-    const pixels = size || 16;
+  window.icon = function icon(name, size = 16) {
+    const pixels = size;
     return (
       '<svg class="icon" viewBox="0 0 18 18" width="' + pixels + '" height="' + pixels + '" fill="none" ' +
       'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +

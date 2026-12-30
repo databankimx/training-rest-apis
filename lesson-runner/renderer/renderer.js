@@ -1462,8 +1462,8 @@
 
   // The text style shared by a sample's highlighted view and its editor, so the two line up exactly.
   function sampleTextStyle(extra) {
-    return Object.assign(
-      {
+    return {
+      ...{
         fontFamily: 'Consolas, "Cascadia Mono", monospace',
         // Relative to the lesson text, so Ctrl+wheel zoom changes the samples along with the rest of the lesson.
         fontSize: '0.93em',
@@ -1476,8 +1476,8 @@
         boxSizing: 'border-box',
         wordBreak: 'normal',
       },
-      extra,
-    );
+      ...extra,
+    };
   }
 
   // Turns each sample in a lesson's examples into an editor. The highlighted code sits under a transparent text area,
