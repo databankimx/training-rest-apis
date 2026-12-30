@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 3,
+  "name": "REST APIs",
+  "folder": "training-rest-apis",
+  "repoUrl": "https://github.com/databankimx/training-rest-apis.git",
+  "branch": "main",
+  "baseDirectory": "C:\\Development\\training",
+  "runTests": true,
+  "installs": {
+    "git": { "install": true, "required": true, "description": "Git, used to download and update this tutorial's code.", "winget": "Git.Git" },
+    "powershell7": { "install": true, "required": false, "description": "PowerShell 7, the shell that runs this tutorial's scripts.", "pinned": "7", "winget": "Microsoft.PowerShell" },
+    "node": { "install": true, "required": true, "description": "Node.js 24 or newer, used by the lesson runner, its npm packages, and the JavaScript samples.", "pinned": "24", "orNewer": true, "winget": "OpenJS.NodeJS.LTS" },
+    "python": {
+      "install": true,
+      "required": true,
+      "description": "Python 3.12, used for the Python samples, their tests, and the virtual environment.",
+      "pinned": "3.12",
+      "sideBySide": true,
+      "winget": "Python.Python.3.12"
+    },
+    "dotnet": {
+      "install": true,
+      "required": true,
+      "description": "The .NET 10 SDK, used to build and test the C# samples.",
+      "pinned": "10",
+      "winget": "Microsoft.DotNet.SDK.10"
+    },
+    "vcRuntime": { "install": true, "required": true, "description": "Visual C++ runtime, needed by Node.js and the Electron lesson runner." },
+    "vscode": {
+      "install": true,
+      "required": false,
+      "description": "Visual Studio Code, the editor used in this tutorial, with its extensions.",
+      "winget": "Microsoft.VisualStudioCode",
+      "extensions": [ "ms-dotnettools.csharp", "ms-dotnettools.csdevkit", "ms-python.python" ]
+    },
+    "notepadPlusPlus": { "install": true, "required": false, "description": "Notepad++, a simple text editor for viewing files.", "winget": "Notepad++.Notepad++" },
+    "buildTools": { "install": false, "required": false, "description": "Visual Studio Build Tools with the C++ workload, for native builds." }
+  },
+  "steps": [
+    {
+      "name": "Repository environment (.venv)",
+      "type": "python-venv",
+      "folder": ".",
+      "path": ".venv",
+      "requirements": "requirements.txt",
+      "requires": [ "python" ]
+    },
+    {
+      "name": "npm packages",
+      "type": "npm",
+      "folder": "lesson-runner",
+      "command": "ci",
+      "requires": [ "node" ]
+    },
+    {
+      "name": "Course tests",
+      "type": "npm-run",
+      "folder": "lesson-runner",
+      "script": "test",
+      "runTests": true,
+      "requires": [ "node" ]
+    }
+  ],
+  "launch": {
+    "ide": "vscode",
+    "kind": "electron",
+    "folder": "lesson-runner",
+    "main": "main.js"
+  }
+}
