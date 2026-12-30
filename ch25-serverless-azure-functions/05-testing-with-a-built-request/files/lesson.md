@@ -187,9 +187,11 @@ def check(name, ok):
 
 results = []
 good = calculate_payment(build(json.dumps({"RequestId": "lesson-1", "Amount": 10000, "AnnualRate": 0.06, "TermMonths": 12}).encode()))
-results.append(check("valid request returns 200", good.status_code == 200))
-results.append(check("valid request has the monthly payment", json.loads(good.get_body())["MonthlyPayment"] == 860.66))
-results.append(check("RequestId is echoed", json.loads(good.get_body())["RequestId"] == "lesson-1"))
+results.extend([
+    check("valid request returns 200", good.status_code == 200),
+    check("valid request has the monthly payment", abs(json.loads(good.get_body())["MonthlyPayment"] - 860.66) < 0.005),
+    check("RequestId is echoed", json.loads(good.get_body())["RequestId"] == "lesson-1"),
+])
 bad = calculate_payment(build(json.dumps({"RequestId": "lesson-2", "Amount": -5, "AnnualRate": 0.06, "TermMonths": 12}).encode()))
 results.append(check("negative amount returns 400", bad.status_code == 400))
 notjson = calculate_payment(build(b"not json"))
@@ -255,9 +257,11 @@ function check(name, ok) {
 const results = [];
 const good = await calculatePayment(build(JSON.stringify({ RequestId: "lesson-1", Amount: 10000, AnnualRate: 0.06, TermMonths: 12 })));
 const goodBody = JSON.parse(good.body);
-results.push(check("valid request returns 200", good.status === 200));
-results.push(check("valid request has the monthly payment", Math.abs(goodBody.MonthlyPayment - 860.66) < 0.005));
-results.push(check("RequestId is echoed", goodBody.RequestId === "lesson-1"));
+results.push(
+  check("valid request returns 200", good.status === 200),
+  check("valid request has the monthly payment", Math.abs(goodBody.MonthlyPayment - 860.66) < 0.005),
+  check("RequestId is echoed", goodBody.RequestId === "lesson-1"),
+);
 const bad = await calculatePayment(build(JSON.stringify({ RequestId: "lesson-2", Amount: -5, AnnualRate: 0.06, TermMonths: 12 })));
 results.push(check("negative amount returns 400", bad.status === 400));
 const notJson = await calculatePayment(build("not json"));

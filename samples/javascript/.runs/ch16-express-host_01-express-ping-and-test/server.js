@@ -1,10 +1,11 @@
 // The reference server for the loan calculator in JavaScript, built on Express.
 // Start it from your project folder with `node server.js`.
-// It listens on http://localhost:5000.
+// It listens on http://127.0.0.1:5000.
 
 import express from "express";
 
 const app = express();
+app.disable("x-powered-by");
 
 // Read every body as text, so the checks can run before any JSON is parsed.
 app.use(express.text({ type: () => true, limit: "1mb" }));
@@ -68,6 +69,6 @@ app.post("/test", (req, res) => {
 
 app.get("/test/:requestId", (req, res) => testAnswer(res, req.params.requestId));
 
-app.listen(5000, "localhost", () => {
-  console.log("Now listening on http://localhost:5000");
+app.listen(5000, "127.0.0.1", () => {
+  console.log("Now listening on http://127.0.0.1:5000");
 });

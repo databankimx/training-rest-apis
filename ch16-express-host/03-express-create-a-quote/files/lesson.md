@@ -12,7 +12,6 @@ Copy the files below into your project. Each file is complete, so it replaces th
 
 import express from "express";
 import { monthlyPayment } from "./loancalculator/payment.js";
-import { validateTerms } from "./loancalculator/validation.js";
 import { addQuote, findQuote } from "./store.js";
 
 const app = express();
