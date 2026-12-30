@@ -14,7 +14,7 @@ const FILE_TYPE_KEY = String.raw`HKCR\.txt`;
 // The default value is printed as "(Default)".
 function parseRegistryValue(output, name) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-  const match = new RegExp(`^\\s*${escaped}\\s+REG_\\w+\\s+(.*?)\\s*$`, 'm').exec(String(output));
+  const match = new RegExp(String.raw`^\s*${escaped}\s+REG_\w+\s+(.*?)\s*$`, 'm').exec(String(output));
   return match ? match[1] : null;
 }
 

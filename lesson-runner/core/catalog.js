@@ -85,14 +85,14 @@ function hostFor(meta, courseRoot) {
 // A page step: the learner's code is the script of a web page that a host serves. The page block names the path and the
 // address the runner waits for, and the hosts the learner can pick from. Each host has a folder code/<key> in the step,
 // with its project and its static/index.html. Returns null for a step without a page.
-const PAGE_LANGUAGES = ['csharp', 'python', 'javascript'];
+const PAGE_LANGUAGES = new Set(['csharp', 'python', 'javascript']);
 const STEP_REFERENCE = /^ch\d+[^/\\]*\/\d+[^/\\]*$/;
 
 function parseHosts(list) {
   if (!Array.isArray(list) || list.length === 0) throw new Error('A page needs at least one host.');
   return list.map((host) => {
     if (!host || !/^[a-z]+$/.test(host.key ?? '')) throw new Error('A host key must be lowercase letters.');
-    if (!PAGE_LANGUAGES.includes(host.language)) throw new Error(`Host ${host.key} has an unknown language.`);
+    if (!PAGE_LANGUAGES.has(host.language)) throw new Error(`Host ${host.key} has an unknown language.`);
     if (typeof host.entry !== 'string' || (host.entry === '' && host.language !== 'csharp')) throw new Error(`Host ${host.key} needs an entry.`);
     return { key: host.key, label: typeof host.label === 'string' ? host.label : host.key, language: host.language, entry: host.entry };
   });

@@ -17,7 +17,7 @@ function isTextFile(name) {
 // default value is printed as (Default). Returns null when the value isn't there.
 function registryValue(output, valueName) {
   const escaped = valueName.replace(/[()]/g, String.raw`\$&`);
-  const match = new RegExp(`^\\s*${escaped}\\s+REG_(?:EXPAND_)?SZ\\s+(.+?)\\s*$`, 'm').exec(output);
+  const match = new RegExp(String.raw`^\s*${escaped}\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$`, 'm').exec(output);
   return match ? match[1] : null;
 }
 

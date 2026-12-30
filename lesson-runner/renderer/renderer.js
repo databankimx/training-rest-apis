@@ -11,7 +11,7 @@
   const params = new URLSearchParams(window.location.search);
   const isPopout = params.get('mode') === 'lesson';
   const startLesson = params.get('lesson');
-  const LANGUAGES = ['csharp', 'python', 'javascript'];
+  const LANGUAGES = new Set(['csharp', 'python', 'javascript']);
   const LABELS = { csharp: 'C#', python: 'Python', javascript: 'JavaScript' };
   // The file extension for each language's main file: main.cs, main.py, and main.js.
   const EXTENSIONS = { csharp: 'cs', python: 'py', javascript: 'js' };
@@ -158,7 +158,7 @@
 
   function currentLanguage() {
     const saved = localStorage.getItem('language');
-    return LANGUAGES.includes(saved) ? saved : 'csharp';
+    return LANGUAGES.has(saved) ? saved : 'csharp';
   }
 
   function chooseLanguage(language) {
@@ -1896,7 +1896,7 @@
     Promise.all([window.runner.listCatalog(), window.runner.listParts()]).then(([catalog, parts]) => {
       state.catalog = catalog;
       state.parts = parts;
-    });
+    }).catch(reportFailure);
   }
 
   start().catch(reportFailure);

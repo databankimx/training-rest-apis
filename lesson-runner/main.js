@@ -501,7 +501,7 @@ async function sendServerRequest(sender, id, language, text) {
   try {
     const origin = new URL(item.server.ready).origin;
     // The headers the lesson names are sent with the request. Content-Type is added only when there is a body.
-    const headers = { ...(request.headers ?? {}), ...(hasBody ? { 'Content-Type': 'application/json' } : {}) };
+    const headers = { ...request.headers, ...(hasBody ? { 'Content-Type': 'application/json' } : {}) };
     const response = await fetch(origin + request.path, {
       method: request.method,
       headers,
@@ -744,7 +744,8 @@ function changedFiles(before, after, excluded) {
   for (const [name, stamp] of after) {
     if (!excluded.has(name) && before.get(name) !== stamp) changed.push(name);
   }
-  return changed.sort((a, b) => a.localeCompare(b)).slice(0, OUTPUT_LIMIT);
+  const sorted = [...changed].sort((a, b) => a.localeCompare(b));
+  return sorted.slice(0, OUTPUT_LIMIT);
 }
 
 // Writes the learner's code into the run folder, for one step and language.
@@ -844,7 +845,7 @@ function readLibraryFiles(item, languages) {
     for (const name of item.library) {
       const file = libraryFilePath(courseRoot, language, name);
       if (!file || !fs.existsSync(file)) continue;
-      files[language] = { ...(files[language] ?? {}), [name]: fs.readFileSync(file, 'utf8') };
+      files[language] = { ...files[language], [name]: fs.readFileSync(file, 'utf8') };
     }
   }
   return Object.keys(files).length > 0 ? files : null;

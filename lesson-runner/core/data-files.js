@@ -37,7 +37,7 @@ function escapeRegExp(text) {
 function dataFilesMentioned(texts, names) {
   const combined = texts.join('\n');
   return names.filter((name) => {
-    const pattern = new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(name)}(?!\\.?[A-Za-z0-9_-])`);
+    const pattern = new RegExp(String.raw`(?<![A-Za-z0-9_-])${escapeRegExp(name)}(?!\.?[A-Za-z0-9_-])`);
     return pattern.test(combined);
   });
 }

@@ -68,7 +68,7 @@ function decodeXml(text) {
 }
 
 function xmlAttribute(attributes, name) {
-  const match = new RegExp(`\\b${name}="([^"]*)"`).exec(attributes);
+  const match = new RegExp(String.raw`\b${name}="([^"]*)"`).exec(attributes);
   return match ? decodeXml(match[1]) : null;
 }
 
@@ -116,7 +116,7 @@ function parseTap(text) {
       continue;
     }
     if (!current) continue;
-    if (/^1\.\.\d+/.test(line) || /^# /.test(line)) {
+    if (/^1\.\.\d+/.test(line) || line.startsWith('# ')) {
       current = null;
       continue;
     }
