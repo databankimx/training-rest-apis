@@ -9,7 +9,7 @@
 // Splits text into lines, with line endings normalized and trailing spaces removed. Leading spaces stay, because
 // indentation is part of the code.
 function splitLines(text) {
-  return String(text ?? '').replaceAll('\r\n', '\n').split('\n').map((line) => line.replace(/\s+$/, ''));
+  return String(text ?? '').replaceAll('\r\n', '\n').split('\n').map((line) => line.trimEnd());
 }
 
 // The places where the solution differs from the starter, as { line, before, after }. line is the first line of the
