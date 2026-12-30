@@ -1463,8 +1463,7 @@
   // The text style shared by a sample's highlighted view and its editor, so the two line up exactly.
   function sampleTextStyle(extra) {
     return {
-      ...{
-        fontFamily: 'Consolas, "Cascadia Mono", monospace',
+      fontFamily: 'Consolas, "Cascadia Mono", monospace',
         // Relative to the lesson text, so Ctrl+wheel zoom changes the samples along with the rest of the lesson.
         fontSize: '0.93em',
         lineHeight: '1.5',
@@ -1475,7 +1474,6 @@
         tabSize: '4',
         boxSizing: 'border-box',
         wordBreak: 'normal',
-      },
       ...extra,
     };
   }
