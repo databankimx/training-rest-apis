@@ -23,11 +23,11 @@ function sampleFileNames(dataDir) {
     .readdirSync(dataDir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && isSampleFile(entry.name))
     .map((entry) => entry.name)
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
 }
 
 function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 }
 
 // The names from the list that appear in any of the texts as a whole file name, in list order and reported once.

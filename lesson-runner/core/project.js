@@ -34,7 +34,7 @@ function listProjectFiles(folder) {
     }
   };
   if (fs.existsSync(folder)) walk(folder, '');
-  return found.sort();
+  return found.sort((a, b) => a.localeCompare(b));
 }
 
 // The server settings a lesson declares, or null for a step without a server. The ready address is where the runner

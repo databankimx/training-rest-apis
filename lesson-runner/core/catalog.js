@@ -63,7 +63,7 @@ function listFolders(dir, pattern) {
     .readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && pattern.test(entry.name))
     .map((entry) => entry.name)
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
 }
 
 // A console step is a program that talks to a host the learner already runs. Its lesson.json names that host step as
@@ -77,7 +77,7 @@ function hostFor(meta, courseRoot) {
   const server = serverSettingsFor(hostMeta);
   if (!server) throw new Error(`Host step ${meta.host} has no server.`);
   const packages = Array.isArray(hostMeta.packages)
-    ? hostMeta.packages.filter((p) => p && /^[A-Za-z0-9.]+$/.test(p.name) && /^[A-Za-z0-9.\-]+$/.test(p.version))
+    ? hostMeta.packages.filter((p) => p && /^[A-Za-z0-9.]+$/.test(p.name) && /^[A-Za-z0-9.-]+$/.test(p.version))
     : [];
   return { dir, server, packages };
 }
@@ -101,7 +101,7 @@ function parseHosts(list) {
 // The NuGet packages a step's host project needs, checked the same way as a step's own packages.
 function packagesOf(meta) {
   return Array.isArray(meta.packages)
-    ? meta.packages.filter((p) => p && /^[A-Za-z0-9.]+$/.test(p.name) && /^[A-Za-z0-9.\-]+$/.test(p.version))
+    ? meta.packages.filter((p) => p && /^[A-Za-z0-9.]+$/.test(p.name) && /^[A-Za-z0-9.-]+$/.test(p.version))
     : [];
 }
 
@@ -154,7 +154,7 @@ function loadCatalog(courseRoot) {
         languages: Array.isArray(meta.languages) ? meta.languages : [],
         // NuGet packages the C# project of this step references, as { name, version }. Other languages ignore them.
         packages: Array.isArray(meta.packages)
-          ? meta.packages.filter((p) => p && /^[A-Za-z0-9.]+$/.test(p.name) && /^[A-Za-z0-9.\-]+$/.test(p.version))
+          ? meta.packages.filter((p) => p && /^[A-Za-z0-9.]+$/.test(p.name) && /^[A-Za-z0-9.-]+$/.test(p.version))
           : [],
         expected: typeof meta.expected === 'string' ? meta.expected : null,
         checks: meta.checks === 'tests' ? 'tests' : null,
@@ -242,7 +242,7 @@ function checkParts(parts, chapterIds) {
   const listed = new Set();
   for (const part of parts) {
     if (typeof part.title !== 'string' || !Array.isArray(part.chapters)) {
-      throw new Error('Each part in parts.json needs a "title" and a "chapters" list');
+      throw new TypeError('Each part in parts.json needs a "title" and a "chapters" list');
     }
     for (const id of part.chapters) {
       if (!chapterIds.includes(id)) throw new Error(`parts.json names ${id}, which is not a chapter folder`);

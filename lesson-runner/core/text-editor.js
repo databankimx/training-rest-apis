@@ -16,14 +16,14 @@ function isTextFile(name) {
 // Reads one value from `reg query` output. The data is printed after the value's type, on the same line. The
 // default value is printed as (Default). Returns null when the value isn't there.
 function registryValue(output, valueName) {
-  const escaped = valueName.replace(/[()]/g, '\\$&');
+  const escaped = valueName.replace(/[()]/g, String.raw`\$&`);
   const match = new RegExp(`^\\s*${escaped}\\s+REG_(?:EXPAND_)?SZ\\s+(.+?)\\s*$`, 'm').exec(output);
   return match ? match[1] : null;
 }
 
 // Replaces %NAME% with the value of that environment variable. A name that isn't set is left as it is.
 function expandEnvironment(text, environment) {
-  return text.replace(/%([A-Za-z0-9_]+)%/g, (whole, name) =>
+  return text.replace(/%(\w+)%/g, (whole, name) =>
     environment[name] !== undefined ? environment[name] : whole,
   );
 }

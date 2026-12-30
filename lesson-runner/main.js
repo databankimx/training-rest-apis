@@ -744,7 +744,7 @@ function changedFiles(before, after, excluded) {
   for (const [name, stamp] of after) {
     if (!excluded.has(name) && before.get(name) !== stamp) changed.push(name);
   }
-  return changed.sort().slice(0, OUTPUT_LIMIT);
+  return changed.sort((a, b) => a.localeCompare(b)).slice(0, OUTPUT_LIMIT);
 }
 
 // Writes the learner's code into the run folder, for one step and language.
@@ -892,7 +892,7 @@ async function checkTests(item, language, dir) {
   const tests = parseTestResults(language, { reportText, stdout: result.stdout });
   if (tests.length === 0) {
     const lines = `${result.stderr}\n${result.stdout}`.split('\n').map((line) => line.trim()).filter(Boolean);
-    return { kind: 'diagnostics', items: [{ line: 1, column: 1, message: lines[lines.length - 1] ?? 'No tests ran.' }] };
+    return { kind: 'diagnostics', items: [{ line: 1, column: 1, message: lines.at(-1) ?? 'No tests ran.' }] };
   }
   const reportPath = run.reportFile ? path.join(dir, run.reportFile) : null;
   const hasReport = Boolean(reportPath && fs.existsSync(reportPath));
@@ -911,12 +911,12 @@ function queryRegistry(args) {
 // files is used if they've made one, then the system default for .txt. Notepad is used when neither is set.
 async function textEditorCommand(file) {
   const choice = await queryRegistry([
-    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.txt\\UserChoice',
+    String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.txt\UserChoice`,
     '/v',
     'ProgId',
   ]);
   let progId = registryValue(choice, 'ProgId');
-  if (!progId) progId = registryValue(await queryRegistry(['HKCR\\.txt', '/ve']), '(Default)');
+  if (!progId) progId = registryValue(await queryRegistry([String.raw`HKCR\.txt`, '/ve']), '(Default)');
   if (progId) {
     const line = registryValue(await queryRegistry([`HKCR\\${progId}\\shell\\open\\command`, '/ve']), '(Default)');
     const command = line ? commandFromLine(expandEnvironment(line, process.env), file) : null;

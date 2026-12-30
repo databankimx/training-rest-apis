@@ -195,7 +195,7 @@ function fadeGhostText(html) {
       out += part;
       return;
     }
-    for (const piece of part.split(/(\uE000|\uE001)/)) {
+    for (const piece of part.split(/([\uE000\uE001])/)) {
       if (piece === GHOST_START) {
         ghost = true;
       } else if (piece === GHOST_END) {

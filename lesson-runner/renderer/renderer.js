@@ -893,7 +893,7 @@
     open.textContent = 'Send a request...';
     const dialog = buildRequestDialog(request);
     const editor = dialog.querySelector('textarea');
-    const hasRequestId = Boolean(request.body) && Object.prototype.hasOwnProperty.call(request.body, 'RequestId');
+    const hasRequestId = Boolean(request.body) && Object.hasOwn(request.body, 'RequestId');
     panel.append(open, dialog);
     open.addEventListener('click', () => {
       // Each time the dialog opens, it starts with a new RequestId. Generate replaces it with another one.
@@ -947,7 +947,7 @@
     };
     const buttons = document.createElement('div');
     buttons.className = 'request-buttons';
-    if (hasBody && Object.prototype.hasOwnProperty.call(request.body, 'RequestId')) {
+    if (hasBody && Object.hasOwn(request.body, 'RequestId')) {
       const generate = document.createElement('button');
       generate.type = 'button';
       generate.className = 'text-button';
@@ -1248,7 +1248,7 @@
     const nodes = Array.from(ui.lesson.querySelectorAll('pre.mermaid'));
     if (nodes.length === 0 || !window.mermaid) return;
     nodes.forEach((node) => {
-      node.removeAttribute('data-processed');
+      delete node.dataset.processed;
       node.textContent = node.dataset.source;
     });
     window.mermaid.initialize({

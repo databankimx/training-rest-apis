@@ -58,7 +58,7 @@ function testCommandFor(language, environment) {
 // Reverses the entities that XML uses in attribute values. &amp; is last, so an encoded ampersand is not decoded twice.
 function decodeXml(text) {
   return text
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
     .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
     .replaceAll('&quot;', '"')
     .replaceAll('&apos;', "'")
@@ -120,7 +120,7 @@ function parseTap(text) {
       current = null;
       continue;
     }
-    if (/^  error: \|-/.test(line)) {
+    if (line.startsWith('  error: |-')) {
       current.errorLines = [];
       continue;
     }
@@ -129,11 +129,11 @@ function parseTap(text) {
       continue;
     }
     if (current.errorLines && /^ {4}$|^$/.test(line)) continue;
-    const error = /^  error: (.+)$/.exec(line);
+    const error = /^ {2}error: (.+)$/.exec(line);
     if (error) current.message = error[1].trim();
-    const expected = /^  expected: (.*)$/.exec(line);
+    const expected = /^ {2}expected: (.*)$/.exec(line);
     if (expected) current.expected = expected[1].trim();
-    const actual = /^  actual: (.*)$/.exec(line);
+    const actual = /^ {2}actual: (.*)$/.exec(line);
     if (actual) current.actual = actual[1].trim();
   }
   for (const test of tests) {
@@ -198,7 +198,7 @@ function prettifyXml(xml) {
   for (const token of tokens) {
     if (token.startsWith('<')) {
       const isClose = token.startsWith('</');
-      const isStandalone = token.startsWith('<?') || token.startsWith('<!') || /\/>$/.test(token);
+      const isStandalone = token.startsWith('<?') || token.startsWith('<!') || token.endsWith('/>');
       if (isClose) depth = Math.max(0, depth - 1);
       out += afterText ? token : (out ? '\n' : '') + '  '.repeat(depth) + token;
       afterText = false;

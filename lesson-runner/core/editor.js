@@ -7,13 +7,13 @@
 
 // Where Windows keeps the program the user chose for a file type. UserChoice comes first, because it is set when the user
 // picks a default in Windows settings. The file type's own default is the fallback.
-const USER_CHOICE_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.txt\\UserChoice';
-const FILE_TYPE_KEY = 'HKCR\\.txt';
+const USER_CHOICE_KEY = String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.txt\UserChoice`;
+const FILE_TYPE_KEY = String.raw`HKCR\.txt`;
 
 // `reg query` prints one line per value: name, type, data. Returns the data for the named value, or null.
 // The default value is printed as "(Default)".
 function parseRegistryValue(output, name) {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
   const match = new RegExp(`^\\s*${escaped}\\s+REG_\\w+\\s+(.*?)\\s*$`, 'm').exec(String(output));
   return match ? match[1] : null;
 }
