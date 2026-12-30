@@ -4,7 +4,6 @@
 
 import express from "express";
 import { monthlyPayment } from "./loancalculator/payment.js";
-import { validateTerms } from "./loancalculator/validation.js";
 import { addQuote, findQuote } from "./store.js";
 
 const app = express();
